@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 import type { Padding } from '../shared/model'
 import type { FillArea } from '../core/pixels'
 import type { Fill, Paste } from './BatchFill'
+import { useRedraw } from './Redraw'
+import { DonorCuts, usePiece } from './Piece'
 import { inkBounds } from './layers'
 import { ToolIcon } from './common/ToolIcon'
 import { canvas, type Session } from './session'
@@ -12,7 +14,7 @@ type Patch = { patch: HTMLCanvasElement; box: Box; path: string }
 type Copy = { source: Patch; box: Box; pad?: Padding; original?: Paste['original'] }
 const clipboard = new WeakMap<Session, Copy>()
 // Clipboard coordinates are relative to the original cut, before extra margins.
-function rebase(box: Box, from?: Padding, to?: Padding): Box {
+export function rebase(box: Box, from?: Padding, to?: Padding): Box {
   return {
     ...box,
     x: box.x - (from?.left ?? 0) + (to?.left ?? 0),
@@ -96,31 +98,97 @@ export function useSelection(
   batch: (action: Paste | Fill) => void,
   fill: Fill | undefined,
   replacement: Pick<Fill, 'color' | 'opacity' | 'tolerance'>,
+  merged: RefObject<HTMLCanvasElement | null>,
   renderStack: () => void
 ) {
   const picture = s.ink
   const { width, height } = picture
   const [part, set] = useState<Patch & { base: HTMLCanvasElement; region?: FillArea }>()
   const [sampling, sample] = useState(false)
-  const [box, place] = useState<Box>()
+  const [main, move] = useState<Box>()
+  const [donor, borrow] = useState<{ index: number; part?: Patch; box?: Box }>()
+  const subject = donor ? donor.part : part
+  const box = donor ? donor.box : main
+  function place(next: Box) {
+    if (donor) borrow({ ...donor, box: next })
+    else move(next)
+  }
   const [outline, trace] = useState('')
   const drag = useRef<((p: Point, done: boolean) => void) | null>(null)
   const pasted = part?.base === picture
   const frame = s.motion?.frames[s.selected]
-  const changed = part && box && (pasted || !sameBox(part.box, box))
+  const piece = usePiece(s, part, !!main && !!part && !sameBox(part.box, main))
+  const [ai, repair] = useState(false)
+  const [showGaps, highlight] = useState(true)
+  const [before, compare] = useState(false)
+  const edit = useRedraw(s, () => {}, ai ? piece.base : undefined)
+  const bottom = s.layer === s.stack?.[0]
+  const changed = part && main && (pasted || piece.changed || !!donor || ai)
+  function closeRepair() {
+    if (!ai) return
+    edit.dismiss()
+    repair(false)
+    highlight(true)
+    compare(false)
+  }
+  const other = donor && s.motion?.frames[donor.index]
+  const source = useMemo(() => {
+    if (!other) return
+    const aligned = canvas(width, height)
+    const origin = rebase({ x: 0, y: 0, w: width, h: height, angle: 0 }, other.pad, frame?.pad)
+    aligned.getContext('2d')!.drawImage(s.image(other.image)!, origin.x, origin.y)
+    return aligned
+  }, [other, frame, width, height])
+  const picking = !!donor && !donor.part
+  const waiting = picking || (ai && (!edit.result?.changed || before))
+  const body = useMemo(() => {
+    if (edit.result && !before) return edit.result.next
+    if (!donor?.part || !donor.box || !piece.base) return piece.base
+    // Fit under the existing outline, including any silhouette extending into transparent space.
+    const filled = canvas(width, height, piece.base)
+    const ctx = filled.getContext('2d')!
+    ctx.globalCompositeOperation = 'destination-over'
+    drawPatch(ctx, donor.part.patch, donor.box)
+    ctx.globalCompositeOperation = 'source-over'
+    return filled
+  }, [piece.base, donor, edit.result, before])
+  const floating = useRef<HTMLCanvasElement>(null)
+  const mark = useRef<HTMLCanvasElement>(null)
   const region = frame && !changed && part?.region ? {
     ...part.region,
     x: part.region.x - (frame.pad?.left ?? 0),
     y: part.region.y - (frame.pad?.top ?? 0)
   } : undefined
   useLayoutEffect(() => {
-    if (!part || !box) return
+    if (!part || !main) return
+    if (picking && source) {
+      const ctx = (merged.current ?? ref.current!).getContext('2d')!
+      ctx.clearRect(0, 0, width, height)
+      ctx.drawImage(source, 0, 0)
+      return
+    }
+    if (piece.side !== 'same') {
+      const layer = floating.current ??= canvas(width, height)
+      const ctx = layer.getContext('2d')!
+      ctx.clearRect(0, 0, width, height)
+      drawPatch(ctx, part.patch, main)
+      piece.preview(merged.current ?? ref.current!, body!, layer)
+      return
+    }
     const ctx = ref.current!.getContext('2d')!
     ctx.clearRect(0, 0, width, height)
-    ctx.drawImage(part.base, 0, 0)
-    drawPatch(ctx, part.patch, box)
+    ctx.drawImage(body!, 0, 0)
+    drawPatch(ctx, part.patch, main)
     renderStack()
-  }, [part, box])
+  }, [part, main, body, piece.side, picking, source])
+  const overlayMask = edit.result ? (showGaps && !before ? edit.remaining : undefined) : edit.required
+  useLayoutEffect(() => {
+    if (!mark.current) return
+    const ctx = mark.current.getContext('2d')!
+    ctx.clearRect(0, 0, width, height)
+    if (overlayMask) ctx.putImageData(new ImageData(overlayMask.pixels, width, height), 0, 0)
+    else if (piece.mark) ctx.drawImage(piece.mark.mark, piece.mark.x, piece.mark.y)
+  }, [piece.mark, picking, overlayMask])
   useLayoutEffect(() => {
     s.unapplied = !!changed
     return () => {
@@ -130,18 +198,26 @@ export function useSelection(
   function end(apply: boolean) {
     drag.current = null
     const c = ref.current!
-    if (apply && changed && part && box && cutsInk(part.patch, box, width, height) &&
+    if (edit.busy || (apply && waiting)) return
+    if (apply && changed && part && main &&
+        (cutsInk(part.patch, main, width, height) || (donor?.part && donor.box && cutsInk(donor.part.patch, donor.box, width, height))) &&
         !confirm('캔버스 밖으로 나간 부분이 잘립니다. 그대로 적용할까요?')) return
-    if (apply && changed) s.edit(canvas(width, height, c))
+    if (apply && changed && piece.side !== 'same') {
+      s.edit(body!, s.layer, { side: piece.side, image: floating.current! })
+    } else if (apply && changed) s.edit(canvas(width, height, c))
     else if (part) {
       const ctx = c.getContext('2d')!
       ctx.clearRect(0, 0, width, height)
       ctx.drawImage(picture, 0, 0)
       renderStack()
     }
+    floating.current = null
+    closeRepair()
+    piece.reset()
     sample(false)
     set(undefined)
-    place(undefined)
+    move(undefined)
+    borrow(undefined)
     trace('')
   }
   function copy() {
@@ -180,9 +256,9 @@ export function useSelection(
       )
         return
       if (e.key === 'Escape') return end(false)
-      if (sampling) return
+      if (sampling || ai) return
       if (!drag.current && (e.metaKey || e.ctrlKey)) {
-        if (e.code === 'KeyC' && box) {
+        if (e.code === 'KeyC' && box && !donor) {
           e.preventDefault()
           copy()
         }
@@ -195,6 +271,7 @@ export function useSelection(
       if (drag.current || !box) return
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault()
+        if (donor) return borrow({ index: donor.index })
         return remove()
       }
       if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))) {
@@ -240,6 +317,25 @@ export function useSelection(
       return
     }
     const start = point(e)
+    if (ai) {
+      if (edit.busy || edit.result) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      const ctx = edit.layer.current!.getContext('2d')!
+      ctx.strokeStyle = '#964dff'
+      ctx.lineCap = 'round'
+      ctx.lineWidth = edit.size
+      let last = start
+      drag.current = p => {
+        ctx.beginPath()
+        ctx.moveTo(last.x, last.y)
+        ctx.lineTo(p.x, p.y)
+        ctx.stroke()
+        last = p
+      }
+      drag.current(start, false)
+      edit.mark(true)
+      return
+    }
     const handle = (e.target as SVGElement).dataset.handle
     if (box && !handle) return
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -278,12 +374,58 @@ export function useSelection(
       const path = lasso ? line + 'Z' : 'M' + start.x + ' ' + start.y + 'H' + p.x + 'V' + p.y + 'H' + start.x + 'Z'
       trace(done ? '' : path)
       if (!done || !b.w || !b.h) return
+      if (donor && source) {
+        const { patch, box, path: edge } = lift(source, b, path, lasso)
+        if (inkBounds(patch)) borrow({ index: donor.index, part: { patch, box, path: edge }, box })
+        return
+      }
       set(lift(picture, b, path, lasso))
       place(b)
     }
   }
   const side = 10 / zoom
-  const overlay = (
+  const panel = main && part?.region && !sampling && <aside className="piecePanel">
+    <div className="pieceSettings">
+      {piece.panel(edit.busy || !!edit.result)}
+      <div className="pieceGroup">
+        <b>빈자리 메우기</b>
+        <div className="row" inert={edit.busy}>
+          <button aria-pressed={!donor && !ai} onClick={() => { closeRepair(); borrow(undefined) }}>그대로</button>
+          {frame && (s.motion?.frames.length ?? 0) > 1 &&
+            <button aria-pressed={!!donor} onClick={() => {
+              closeRepair()
+              borrow(donor ?? { index: s.motion!.frames[s.selected+1] ? s.selected+1 : s.selected-1 })
+            }}>다른 컷</button>}
+          <button disabled={!bottom} aria-pressed={ai} onClick={() => { borrow(undefined); repair(true) }}>부분 수정 AI</button>
+        </div>
+        {!bottom && <small>부분 수정 AI는 맨 아래 레이어에서 쓸 수 있습니다.</small>}
+        {donor && <DonorCuts s={s} index={donor.index} picking={picking} choose={index => borrow({ index })} />}
+        {ai && (edit.busy ? edit.running : edit.result ? <>
+          <small>수정 범위 안에서 {edit.result.changed.toLocaleString()}픽셀이 바뀝니다.</small>
+          <div className="row">
+            <button aria-pressed={before} onClick={() => compare(true)}>메우기 전</button>
+            <button aria-pressed={!before} onClick={() => compare(false)}>메운 뒤</button>
+          </div>
+          {!!edit.remaining?.count && !before && <>
+            <button aria-pressed={showGaps} onClick={() => highlight(!showGaps)}>빈 곳 표시 · {edit.remaining.count.toLocaleString()} px</button>
+            <small>도려낸 자리 중 아직 빈 곳을 주황색으로 표시합니다. 투명하게 둘 곳은 그대로 두세요.</small>
+          </>}
+        </> : <>
+          {edit.error && <small role="alert">{edit.error}</small>}
+          {edit.request}
+        </>)}
+      </div>
+    </div>
+    <div className="row pieceActions">
+      <button disabled={edit.busy} onClick={() => end(false)} title="Esc">취소</button>
+      <button disabled={waiting || edit.busy} onClick={() => end(true)} title="Enter" className="primary">{donor || ai ? '옮기고 메우기' : '적용'}</button>
+    </div>
+  </aside>
+  const overlay = (<>
+    {ai && <canvas className="mask" style={{ ...placement, opacity: edit.result ? 0 : 0.48 }}
+      width={width} height={height} ref={edit.layer} />}
+    {(overlayMask || (!picking && !ai && piece.mark)) && <canvas className="mask"
+      style={{ ...placement, opacity: ai ? 0.55 : 1 }} width={width} height={height} ref={mark} />}
     <svg
       className="selection"
       viewBox={'0 0 ' + width + ' ' + height}
@@ -300,12 +442,12 @@ export function useSelection(
       }}
     >
       {outline && <path d={outline} />}
-      {box && part && (
+      {!ai && box && subject && (
         <g pointerEvents={sampling ? 'none' : undefined} transform={`rotate(${(box.angle * 180) / Math.PI} ${center(box).x} ${center(box).y})`}>
-          {part.path && (
+          {subject.path && (
             <path
-              d={part.path}
-              transform={`translate(${box.x} ${box.y}) scale(${box.w / part.box.w} ${box.h / part.box.h}) translate(${-part.box.x} ${-part.box.y})`}
+              d={subject.path}
+              transform={`translate(${box.x} ${box.y}) scale(${box.w / subject.box.w} ${box.h / subject.box.h}) translate(${-subject.box.x} ${-subject.box.y})`}
             />
           )}
           <rect data-handle="move" x={box.x} y={box.y} width={box.w} height={box.h} />
@@ -334,7 +476,7 @@ export function useSelection(
         </g>
       )}
     </svg>
-  )
+  </>)
   const saved = clipboard.get(s)
   const multi = saved && s.motion?.frames[s.selected] && (
     <button
@@ -359,7 +501,9 @@ export function useSelection(
       선택 안 색 바꾸기
     </button>
   )
-  const options = sampling ? (
+  const options = ai ? <span>부분 수정 AI · {edit.busy ? '그리는 중' : edit.result ? '메운 자리를 확인하세요.' : '보라색 범위와 조각을 뺀 그림을 보냅니다.'}</span> : donor ? (
+    <span>{donor.index+1}컷 · {picking ? (lasso ? '가져올 부분을 따라 그리세요.' : '가져올 부분을 사각형으로 고르세요.') : '가져온 부분을 끌어 맞추세요.'}</span>
+  ) : sampling ? (
     <>
       <span>바꿀 색 찍기</span>
       <button onClick={() => sample(false)}>돌아가기</button>
@@ -378,12 +522,14 @@ export function useSelection(
         <ToolIcon name="trash" />
         지우기
       </button>
+      {!panel && <>
       <button onClick={() => end(false)} title="Esc">
         취소
       </button>
       <button onClick={() => end(true)} title="Enter" className="applyPart">
         적용
       </button>
+      </>}
     </>
   ) : (
     <>
@@ -397,5 +543,5 @@ export function useSelection(
       <span>{lasso ? '옮길 부분을 따라 그리세요.' : '옮길 부분을 사각형으로 드래그하세요.'}</span>
     </>
   )
-  return { active: !!box || !!outline, dragging: drag, sampling, overlay, options, cancel: () => end(false) }
+  return { active: !!main || !!outline, dragging: drag, sampling, ai, donor: !!donor, overlay, options, panel, cancel: () => end(false) }
 }

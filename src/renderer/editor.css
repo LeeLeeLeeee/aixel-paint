@@ -119,3 +119,25 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .layerPanel small[role=status]{bottom:32px;pointer-events:none}
 .layerScope button{flex:1}
 .layerScope button[aria-pressed=true],.layerPick span{background:var(--selected);color:var(--accent)}
+.drawEditor aside.piecePanel{display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden}
+.pieceSettings{display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto}
+.piecePanel h3{font-size:15px;margin:4px 0}
+.piecePanel small{color:var(--subtle);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.pieceGroup{display:grid;gap:7px;border-top:1px solid var(--line);padding-top:10px}
+.piecePanel .row{margin:0;gap:5px}
+.piecePanel button{flex:1;padding-inline:6px;border:1px solid var(--border)}
+.piecePanel button[aria-pressed=true]{background:var(--selected);color:var(--accent);border-color:var(--accent)}
+.piecePanel .pieceActions{margin-top:auto;flex-shrink:0;padding-block:5px}
+.pieceActions button.primary{flex:2;border:none}
+.pieceCuts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.pieceCuts button{flex-direction:column;height:auto;gap:2px;padding:4px;min-width:0}
+.pieceCuts canvas{max-width:100%;object-fit:contain;height:42px}
+@media(max-height:710px){
+  .pieceSettings{gap:6px}
+  .pieceGroup{gap:5px;padding-top:6px}
+  .pieceCuts canvas{height:32px}
+}
+.pieceGroup p{margin:0;display:flex}
+.pieceGroup textarea{min-height:54px;resize:vertical;width:100%;font-size:13px}
+.pieceGroup input[type=range]{margin:0}
+.pieceGroup [role=alert]{color:var(--accent)}
