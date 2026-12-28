@@ -106,3 +106,15 @@ it('starts with the visible leg forward on two feet and the visible foreleg forw
     for (let i = 0; i < 8; i++) expect(poseAt(swapped, i)).toEqual(poseAt(g, (i + 4) % 8))
   }
 })
+
+it('does not flip the body when a paw crosses behind the hip', () => {
+  for (const biped of [false, true]) {
+    const { hip } = poseAt(newGuide(defaultRig, biped), 2)
+    const tilts = [-1, 1].map((d) => {
+      const g = newGuide(defaultRig, biped)
+      aim(g, 2, 'front', biped ? { x: hip.x + d, y: hip.y + 150 } : { x: hip.x - 200, y: hip.y + d }, true)
+      return poseAt(g, 2).body.tilt
+    })
+    expect(Math.abs(tilts[0] - tilts[1])).toBeLessThan(0.1)
+  }
+})

@@ -95,7 +95,9 @@ export function useGuide(s: Session, available: boolean, busy: boolean, placemen
     const timer = setTimeout(() => tick(step === 5 ? undefined : step + 1), 210)
     return () => clearTimeout(timer)
   }, [step])
-  if (!available) return {}
+  // Picking a drawing tool means the next press is for the picture, even on a joint.
+  const release = () => editing(false)
+  if (!available) return { release }
   function change(next: Guide) {
     s.remember()
     s.doc.guide = next
@@ -183,10 +185,12 @@ export function useGuide(s: Session, available: boolean, busy: boolean, placemen
               key={n}
               disabled={busy || !!draft}
               aria-pressed={!!g.biped === !!n}
-              title={legend + ' 몸을 바꾸면 여덟 컷이 새 기본 자세로 바뀝니다. 되돌리기로 복구할 수 있습니다.'}
+              title={legend + ' 몸을 바꿔도 이 그림을 닫기 전까지는 앞에 고친 자세를 기억합니다.'}
               onClick={() => {
                 if (!!g.biped === !!n) return
-                change(choice)
+                const other = s.otherGuide
+                s.otherGuide = s.doc.guide
+                change(other && !!other.biped === !!n ? other : choice)
                 warn(false)
                 tick(undefined)
               }}
@@ -318,7 +322,7 @@ export function useGuide(s: Session, available: boolean, busy: boolean, placemen
       )}
     </div>
   )
-  if (!choices || !g) return { tools }
+  if (!choices || !g) return { tools, release }
   const visible = step === undefined ? index : (index + 7 + (step % 3)) % 8
   const p = poseAt(g, visible),
     r = g.rig
@@ -421,5 +425,5 @@ export function useGuide(s: Session, available: boolean, busy: boolean, placemen
       {step !== undefined && <small className="guidePlaying">앞뒤 자세 · {visible + 1}컷</small>}
     </>
   )
-  return { tools, overlay, fit, dragging: !!draft || fit }
+  return { tools, release, overlay, fit, dragging: !!draft || fit }
 }

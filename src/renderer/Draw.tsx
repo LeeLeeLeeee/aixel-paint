@@ -168,6 +168,7 @@ export function Draw({
       if (e.code === 'KeyE') pick('erase')
       if (e.code === 'KeyG') pick('fill')
       if (e.code === 'KeyI') pick('drop')
+      if (['KeyB', 'KeyE', 'KeyG', 'KeyI'].includes(e.code)) guide.release()
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
@@ -344,7 +345,10 @@ export function Draw({
             disabled={(t === 'spark' && !bottom) || ['spark', 'select', 'lasso'].includes(t) && (redraw.busy || !layer.visible || layer.locked)}
             title={tools[t]}
             aria-pressed={tool === t}
-            onClick={() => pick(t)}
+            onClick={() => {
+              pick(t)
+              guide.release()
+            }}
           >
             <ToolIcon name={icons[t]} size={21} />
             {tools[t]}
