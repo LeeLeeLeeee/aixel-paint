@@ -1,4 +1,4 @@
-import { dimensions, pieces, sliced, type Piece, type Slice, type Batch } from '../shared/ui'
+import { dimensions, labels, pieces, sliced, type Piece, type Slice, type Batch } from '../shared/ui'
 import { area } from './resize'
 
 type Pixels = {
@@ -7,11 +7,15 @@ type Pixels = {
   data: Uint8Array | Uint8ClampedArray
 }
 
-// Pieces can drift past a grid line. Follow each opaque shape, then sort rows.
-function shapes({ data, width: w, height: h }: Pixels, count: number) {
+// Pieces can drift past a grid line, so follow each opaque shape and place it by its centre.
+function shapes({ data, width: w, height: h }: Pixels, list: readonly Piece[]) {
+  if ([0, w - 1, (h - 1) * w, h * w - 1].every((i) => data[i * 4 + 3] >= 251))
+    throw Error('바탕이 투명하지 않습니다. 다시 부탁해 주세요.')
+  const columns = list.length === 1 ? 1 : 3,
+    rows = list.length / columns
   const used = new Uint8Array(w * h),
     q = new Int32Array(w * h)
-  const boxes = []
+  const cells: { l: number; t: number; r: number; b: number; size: number }[][] = list.map(() => [])
   let end = 0
   function visit(i: number) {
     if (used[i] || data[i * 4 + 3] < 96) return
@@ -39,26 +43,66 @@ function shapes({ data, width: w, height: h }: Pixels, count: number) {
       if (y) visit(p - w)
       if (y + 1 < h) visit(p + w)
     }
-    if (end > ((w * h) / count) * 0.004) boxes.push({ l, t, r, b })
+    const column = Math.floor(((l + r + 1) / 2 / w) * columns),
+      row = Math.floor(((t + b + 1) / 2 / h) * rows)
+    cells[row * columns + column].push({ l, t, r, b, size: end })
   }
-  const fail = () => {
-    throw Error('그림 수나 배치가 맞지 않습니다. 투명한 바탕에 그림이 겹치지 않도록 다시 부탁해 주세요.')
+  const least = ((w * h) / list.length) * (list.length === 1 ? 0.0004 : 0.004)
+  const boxes = cells.map((cell, i) => {
+    const most = cell.reduce((n, s) => Math.max(n, s.size), 0)
+    if (most <= least)
+      throw Error(`${labels[list[i]]} 그림이 빠졌거나 옆 그림과 붙었습니다. 다시 부탁해 주세요.`)
+    // A star floating beside its window belongs to it. Specks do not.
+    const own = cell.filter((s) => s.size * 100 >= most)
+    return {
+      l: Math.min(...own.map((s) => s.l)),
+      t: Math.min(...own.map((s) => s.t)),
+      r: Math.max(...own.map((s) => s.r)),
+      b: Math.max(...own.map((s) => s.b))
+    }
+  })
+  boxes.forEach((a, i) => {
+    if (boxes.some((b, j) => j > i && a.l <= b.r && b.l <= a.r && a.t <= b.b && b.t <= a.b))
+      throw Error('그림끼리 겹쳐 자를 수 없습니다. 다시 부탁해 주세요.')
+  })
+  // Keep the soft outer pixels of the contour.
+  const soft = (x: number, y: number) => data[(y * w + x) * 4 + 3] > 8
+  const across = (y: number, l: number, r: number) => {
+    for (let x = l; x <= r; x++) if (soft(x, y)) return true
+    return false
   }
-  if (boxes.length !== count) fail()
-  boxes.sort((a, b) => a.t + a.b - b.t - b.b)
-  if (count === 1) return boxes
-  const sorted = []
-  for (let i = 0; i < count; i += 3) {
-    const row = boxes.slice(i, i + 3).sort((a, b) => a.l - b.l)
-    if (row.some((a, j) => j && row[j - 1].r >= a.l)) fail()
-    sorted.push(...row)
+  const down = (x: number, t: number, b: number) => {
+    for (let y = t; y <= b; y++) if (soft(x, y)) return true
+    return false
   }
-  return sorted
+  for (const box of boxes)
+    for (let n = 0; n < 2; n++) {
+      const { l, t, r, b } = box
+      if (l && down(l - 1, t, b)) box.l--
+      if (r + 1 < w && down(r + 1, t, b)) box.r++
+      if (t && across(t - 1, l, r)) box.t--
+      if (b + 1 < h && across(b + 1, l, r)) box.b++
+    }
+  return boxes
+}
+
+// The game draws these at their own size, so keep their proportions.
+function contain(data: Uint8ClampedArray, w: number, h: number, width: number, height: number) {
+  const scale = Math.min(width / w, height / h)
+  const fw = Math.max(1, Math.round(w * scale)),
+    fh = Math.max(1, Math.round(h * scale))
+  const small = area(data, w, h, fw, fh),
+    out = new Uint8ClampedArray(width * height * 4)
+  const x = Math.floor((width - fw) / 2),
+    y = Math.floor((height - fh) / 2)
+  for (let j = 0; j < fh; j++)
+    out.set(small.subarray(j * fw * 4, (j + 1) * fw * 4), ((j + y) * width + x) * 4)
+  return out
 }
 
 export function splitUi(source: Pixels, key: Batch) {
   const list = pieces(key)
-  return shapes(source, list.length).map(({ l, t, r, b }, i) => {
+  return shapes(source, list).map(({ l, t, r, b }, i) => {
     const name = list[i],
       [width, height] = dimensions[name]
     const w = r - l + 1,
@@ -81,7 +125,8 @@ export function splitUi(source: Pixels, key: Batch) {
         continue
       if (Math.min(data[p - 4], data[p + 4], data[p - w * 4], data[p + w * 4]) >= 251) data[p] = 255
     }
-    const resized = area(data, w, h, width, height)
+    const whole = name === 'pointer' || name.startsWith('heart')
+    const resized = (whole ? contain : area)(data, w, h, width, height)
     return { name, width, height, data: resized, slice: guides(name, resized) }
   })
 }
@@ -118,35 +163,44 @@ export function guides(key: Piece, data: Uint8ClampedArray): Slice {
   const [w, h] = dimensions[key]
   function axis(vertical: boolean) {
     const n = vertical ? h : w,
-      span = vertical ? w : h,
-      mid = Math.floor(n / 2)
+      span = vertical ? w : h
     const at = (u: number, v: number) => 4 * (vertical ? u * w + v : v * w + u)
-    const first = borders(data, w, h, vertical, mid)
-    function different(u: number) {
-      if (borders(data, w, h, vertical, u).some((d, j) => d !== first[j])) return true
-      let changed = 0
-      for (let v = 0; v < span; v++) {
-        const i = at(u, v),
-          j = at(mid, v)
-        if (!data[i + 3] && !data[j + 3]) continue
-        const delta =
-          Math.abs(data[i] - data[j]) +
-          Math.abs(data[i + 1] - data[j + 1]) +
-          Math.abs(data[i + 2] - data[j + 2]) +
-          Math.abs(data[i + 3] - data[j + 3])
-        if (key === 'bubble' && delta > 130) return true
-        if (delta > 62) changed++
+    function strip(mid: number) {
+      const first = borders(data, w, h, vertical, mid)
+      function different(u: number) {
+        if (borders(data, w, h, vertical, u).some((d, j) => d !== first[j])) return true
+        let changed = 0
+        for (let v = 0; v < span; v++) {
+          const i = at(u, v),
+            j = at(mid, v)
+          if (!data[i + 3] && !data[j + 3]) continue
+          const delta =
+            Math.abs(data[i] - data[j]) +
+            Math.abs(data[i + 1] - data[j + 1]) +
+            Math.abs(data[i + 2] - data[j + 2]) +
+            Math.abs(data[i + 3] - data[j + 3])
+          if (key === 'bubble' && delta > 130) return true
+          if (delta > 62) changed++
+        }
+        return changed > span * 0.036
       }
-      return changed > span * 0.036
-    }
-    function side(reverse: boolean) {
-      const max = Math.min(mid - 1, key === 'bubble' ? 64 : mid - 1)
-      for (let k = max - 1; k >= 0; k--) {
-        if (different(reverse ? n - k - 1 : k)) return Math.min(max, Math.ceil((k + 2) / 4) * 4)
+      function side(reverse: boolean) {
+        const room = reverse ? n - mid - 1 : mid - 1
+        const max = key === 'bubble' ? Math.min(room, 64) : room
+        for (let k = max - 1; k >= 0; k--) {
+          if (different(reverse ? n - k - 1 : k)) return Math.min(max, Math.ceil((k + 2) / 4) * 4)
+        }
+        return Math.min(max, 4)
       }
-      return Math.min(max, 4)
+      return [side(false), side(true)]
     }
-    return [side(false), side(true)]
+    const middle = strip(n / 2)
+    const size = ([a, b]: number[]) => n - a - b
+    if (key === 'bubble' || size(middle) >= n / 8) return middle
+    // An ornament reaches past the centre. Look for the widest plain strip beside it.
+    return [3 / 8, 5 / 8, 1 / 4, 3 / 4]
+      .map((f) => strip(Math.floor(n * f)))
+      .reduce((best, next) => (size(next) > size(best) ? next : best), middle)
   }
   const [l, r] = axis(false),
     [t, b] = axis(true)

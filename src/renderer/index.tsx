@@ -198,7 +198,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                 kind={stage}
                 pick={pick}
                 game={target}
-                works={book.works.filter((w) => w.kind && w.gameId === target?.gameId)}
+                works={book.works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === target?.gameId)}
                 start={start}
                 busy={drawing}
                 wait={mark}
@@ -428,7 +428,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         </>
       ) : doc.stage && page !== 'draw' ? (
         <Stage
-          works={works.filter((w) => w.kind && w.gameId === doc.game?.gameId && w.id !== doc.id)}
+          works={works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === doc.game?.gameId && w.id !== doc.id)}
           s={s}
           edit={() => tab('draw')}
           hold={hold}

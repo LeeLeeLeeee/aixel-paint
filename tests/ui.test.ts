@@ -52,8 +52,49 @@ it('cuts three columns by shape, leaves the source intact and rejects a merged s
   expect(parts[0].data[4 * (100 * 288 + 100) + 3]).toBe(255)
   expect(data.includes(255)).toBe(false)
   data.fill(255)
-  expect(() => splitUi(source, 'all')).toThrow('그림 수')
-  expect(splitUi(source, 'heart-empty')).toHaveLength(1)
+  expect(() => splitUi(source, 'all')).toThrow('투명하지')
+  expect(() => splitUi(source, 'heart-empty')).toThrow('투명하지')
+})
+
+function sheet(width: number, height: number, boxes: number[][]) {
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (const [x, y, w, h, alpha = 255] of boxes)
+    for (let j = y; j < y + h; j++) data.fill(alpha, 4 * (j * width + x), 4 * (j * width + x + w))
+  return { width, height, data }
+}
+const grid = Array.from({ length: 12 }, (_, i) => [(i % 3) * 100 + 20, Math.floor(i / 3) * 100 + 20, 60, 60])
+
+it('names a missing or merged piece and refuses another grid', () => {
+  expect(() => splitUi(sheet(300, 400, []), 'all')).toThrow('창 그림이')
+  // A stray mark elsewhere must not make up for the missing fill.
+  const missing = [...grid.filter((_, i) => i !== 7), [2, 2, 10, 10]]
+  expect(() => splitUi(sheet(300, 400, missing), 'all')).toThrow('채움 그림이')
+  expect(() => splitUi(sheet(300, 400, [...grid, [60, 40, 80, 4]]), 'all')).toThrow('빠졌거나')
+  const wide = Array.from({ length: 12 }, (_, i) => [(i % 4) * 100 + 20, Math.floor(i / 4) * 100 + 20, 60, 60])
+  expect(() => splitUi(sheet(400, 300, wide), 'all')).toThrow('빠졌거나')
+})
+
+it('keeps a detached ornament, the soft rim and a small single piece', () => {
+  const star = splitUi(sheet(300, 400, [...grid, [4, 4, 10, 10]]), 'all')[0]
+  expect(star.data[3]).toBe(255)
+  expect(star.data[4 * 100 + 3]).toBe(0)
+  const rim = splitUi(sheet(200, 200, [[39, 39, 58, 58, 60], [40, 40, 56, 56]]), 'heart-full')[0]
+  expect(rim.data[4 * 28 + 3]).toBeLessThan(255)
+  expect(splitUi(sheet(1254, 1254, [[590, 590, 70, 70]]), 'pointer')).toHaveLength(1)
+})
+
+it('does not squash a wide heart or a tall pointer', () => {
+  const heart = splitUi(sheet(300, 300, [[40, 60, 200, 100]]), 'heart-full')[0].data
+  expect([13, 14, 41, 42].map((y) => heart[4 * (y * 56 + 28) + 3])).toEqual([0, 255, 255, 0])
+})
+
+it('repeats a plain strip when a corner ornament reaches past the centre', () => {
+  const data = solid('window')
+  for (let y = 0; y < 50; y++)
+    for (let x = 0; x < 170; x++) if ((x + y) % 7 < 4) data.fill(40, 4 * (y * 288 + x), 4 * (y * 288 + x) + 3)
+  const [left, , right] = guides('window', data)
+  expect(left).toBeGreaterThanOrEqual(168)
+  expect(288 - left - right).toBeGreaterThan(80)
 })
 
 it('stretches a gradient, repeats flat paper with textured trim and ignores transparent RGB', () => {

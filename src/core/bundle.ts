@@ -1,4 +1,4 @@
-import { piece, dimensions, type Kit, type Piece } from '../shared/ui'
+import { piece, dimensions, labels, type Kit, type Piece } from '../shared/ui'
 import { stageArt } from './stage'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -267,6 +267,8 @@ function uiFiles(kit: Kit, pictures: Buffer[]) {
       [w, h] = dimensions[key]
     if (!kit.parts[key] || !png || png.readUInt32BE(16) !== w || png.readUInt32BE(20) !== h)
       throw Error('한 벌의 그림 수와 크기를 확인해 주세요.')
+    if (!PNG.sync.read(png).data.some((v, j) => j % 4 === 3 && v > 0))
+      throw Error(labels[key] + ' 그림 전체가 투명합니다.')
     files[file(key).file] = png
   }
   const parts = {

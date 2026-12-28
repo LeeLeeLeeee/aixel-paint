@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, type PointerEvent } from 'react'
+import { useState, useEffect, useMemo, useRef, type PointerEvent } from 'react'
 import type { Book, Profile } from '../shared/model'
 import { piece, labels, sliced, guideKey, type Piece, type Batch } from '../shared/ui'
 import { barInset, fillChoice, middleScale, guides, matchTail, splitUi, uneven } from '../core/ui'
@@ -37,6 +37,7 @@ function fromPixels(w: number, h: number, data: Uint8ClampedArray) {
   return c
 }
 function Lines({ s, inset }: { s: Session; inset: boolean }) {
+  const fresh = useRef(false)
   const kit = s.doc.ui!,
     key = s.uiKey,
     c = s.picture
@@ -58,7 +59,7 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
     const r = e.currentTarget.parentElement!.getBoundingClientRect()
     const fraction = i % 2 ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width
     const n = i % 2 ? c.height : c.width
-    edges[i] = Math.max(
+    const next = Math.max(
       0,
       Math.min(
         n - edges[(i + 2) % 4] - 1,
@@ -66,6 +67,11 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
         Math.round(n * (i < 2 ? fraction : 1 - fraction))
       )
     )
+    if (next === edges[i]) return
+    // A click without a move must not use up an undo or drop the redo list.
+    if (fresh.current) s.remember()
+    fresh.current = false
+    edges[i] = next
     s.changed()
   }
   return (
@@ -87,7 +93,7 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
               className={i % 2 ? 'across' : 'down'}
               style={{ [['left', 'top', 'right', 'bottom'][i]]: v * max - 6 }}
               onPointerDown={(e) => {
-                s.remember()
+                fresh.current = true
                 e.currentTarget.setPointerCapture(e.pointerId)
               }}
               onPointerMove={(e) => move(e, i)}
@@ -179,7 +185,7 @@ export function UiKit({
   const [inset, adjust] = useState(false),
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
-    [ref, see] = useState<HTMLCanvasElement>()
+    [ref, see] = useState<HTMLCanvasElement | null>()
   const image = (key: Piece) => s.image(kit.parts[key]?.image)
   const chars = works.filter((w) => w.kind === 'character' || w.kind === 'prop')
   useEffect(() => {
@@ -193,7 +199,9 @@ export function UiKit({
           if (live) see(c)
         })
         .catch((e) => {
-          if (live) fail(message(e))
+          if (!live) return
+          see(null)
+          fail(message(e))
         })
     return () => {
       live = false
@@ -233,6 +241,7 @@ export function UiKit({
   async function apply(batch: Batch, bytes: Uint8Array) {
     const sheet = await decode(bytes)
     const results = splitUi({ width: sheet.width, height: sheet.height, data: pixels(sheet) }, batch)
+    const kit = s.doc.ui! // Undo may have replaced it while the picture was read.
     s.remember()
     for (const { name, width, height, data, slice } of results) {
       const image = s.add(fromPixels(width, height, data))
@@ -326,7 +335,7 @@ export function UiKit({
         ) : (
           <button
             className={full ? 'soft' : 'primary'}
-            disabled={!kit.text.trim()}
+            disabled={!kit.text.trim() || (!!kit.reference && ref === undefined)}
             onClick={() => generate('all')}
           >
             {full ? '한 벌 다시 부탁하기' : '한 벌 부탁하기'}

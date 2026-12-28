@@ -499,6 +499,29 @@ it('keeps combat cut ids when moving the strike, and exports only attack intents
   work.close()
 })
 
+it('refuses a kit with an erased picture and keeps the edition sent before', () => {
+  const { work, doc, dir, bytes } = fixture()
+  doc.kind = 'ui'
+  doc.ui = { parts: {}, text: '달빛', inset: [20, 12, 20, 12] }
+  const pictures: Record<string, Buffer> = {}
+  for (const name of piece.options) {
+    const image = randomUUID()
+    const [width, height] = dimensions[name]
+    const png = new PNG({ width, height })
+    png.data.fill(255)
+    pictures[image] = PNG.sync.write(png)
+    doc.ui.parts[name] = { image, id: randomUUID(), slice: [4, 4, 4, 4] }
+  }
+  doc.revision = work.save(doc, pictures, bytes)
+  work.send(doc.revision)
+  const image = randomUUID()
+  doc.ui.parts['heart-full']!.image = image
+  doc.revision = work.save(doc, { [image]: PNG.sync.write(new PNG({ width: 56, height: 56 })) }, bytes)
+  expect(() => work.send(doc.revision)).toThrow('찬 하트')
+  work.close()
+  expect(JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8')).exportVersion).toBe(1)
+})
+
 it('saves and reopens two extended cuts without moving any other cut relative to its feet', () => {
   const { doc, work, root, bytes, dir } = fixture()
   doc.kind = 'character'

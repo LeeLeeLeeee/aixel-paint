@@ -1,4 +1,5 @@
 import { motionNames } from '../shared/model'
+import { labels } from '../shared/ui'
 import { useEffect, useState } from 'react'
 import type { ArtKind, Entry, ArtResult } from '../shared/model'
 import { message } from './session'
@@ -67,7 +68,8 @@ export function History({
       </option>
       {items.map((m) => (
         <option value={m.id} key={m.id}>
-          {new Date(m.at).toLocaleString()} · {m.joined ? '이음' : m.text.slice(0, 38)}
+          {new Date(m.at).toLocaleString()} · {m.ui && (m.ui === 'all' ? '한 벌 · ' : labels[m.ui] + ' · ')}
+          {m.joined ? '이음' : m.text.slice(0, 38)}
         </option>
       ))}
     </select>

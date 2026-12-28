@@ -196,7 +196,9 @@ export class Session {
     if (!snapshot) return
     // Keep the changed cut, not the one on screen, so going back again shows the change.
     ;(redo ? this.past : this.future).push({ ...this.snapshot(), cut: snapshot.cut })
-    this.doc.ui = snapshot.ui
+    // Typing is not an undo step, so a request written since then stays.
+    const now = this.doc.ui
+    this.doc.ui = snapshot.ui && now ? { ...snapshot.ui, text: now.text, reference: now.reference } : snapshot.ui
     this.uiKey = piece.options.find(k => snapshot.ui?.parts[k]?.id === snapshot.cut) ?? this.uiKey
     this.doc.stage = snapshot.stage
     this.doc.scene = snapshot.scene
