@@ -42,6 +42,8 @@ export function NewStage({
   const selected = works.find((w) => w.id === key)
   async function create(bytes: Uint8Array, reference?: string, prompt = text) {
     const source = await decode(bytes)
+    if ((kind === 'spark' || kind === 'dust') && Math.abs((source.width * 2) / (source.height * 3) - 1) > 0.04)
+      throw Error('여섯 컷의 가로세로 비율이 달라 나눌 수 없습니다. 다시 그려 주세요.')
     if (redo) {
       const { width, height } = redo.doc
       const replacement = canvas(width, height)

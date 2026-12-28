@@ -386,6 +386,30 @@ it('finds one landing line, clears outside mist and keeps enclosed translucency'
   expect(bake).toThrow('1번째 컷')
 })
 
+it('keeps pale smoke that never reaches the cell edge and ignores a stray fleck below it', () => {
+  const w = 96
+  const sheet = (alpha: number, mist: number) => {
+    const data = new Uint8ClampedArray(w * 64 * 4).fill(200)
+    for (let p = 0; p < w * 64; p++) data[p * 4 + 3] = mist
+    for (let i = 0; i < 6; i++)
+      for (let y = 14; y < 24; y++)
+        for (let x = 8; x < 24; x++)
+          data[((Math.floor(i / 3) * 32 + y) * w + (i % 3) * 32 + x) * 4 + 3] = alpha
+    return data
+  }
+  const bake = (data: Uint8ClampedArray) => stageArt({ kind: 'dust', size: 32 }, 60, data, w, 64)
+  const middle = (f: Uint8ClampedArray) => f[(18 * 32 + 16) * 4 + 3]
+  const pale = bake(sheet(60, 0))
+  expect(pale.frames.map(middle)).toEqual(Array(6).fill(60))
+  expect(pale.surface).toBe(24)
+  const misty = bake(sheet(255, 40))
+  expect(misty.frames[0][(8 * 32 + 16) * 4 + 3]).toBeLessThan(10)
+  expect(middle(misty.frames[0])).toBe(255)
+  const fleck = sheet(255, 0)
+  for (let x = 14; x < 16; x++) fleck[((32 + 28) * w + 32 + x) * 4 + 3] = 255
+  expect(bake(fleck).surface).toBe(24)
+})
+
 it('fits the chosen item length inside every floating frame', () => {
   const { frames, ms } = stageArt(
     { kind: 'item', size: 112 },

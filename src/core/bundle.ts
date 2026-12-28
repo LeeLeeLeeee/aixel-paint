@@ -267,13 +267,14 @@ export function publish(
     tmp = join(exports, '.tmp-' + suffix),
     old = join(exports, '.old-' + suffix)
   mkdirSync(tmp)
-  for (const [name, data] of Object.entries(files)) writeFileSync(join(tmp, name), data)
-  writeFileSync(join(tmp, 'export.json'), json(manifest))
-  if (existsSync(dir)) renameSync(dir, old)
   try {
+    for (const [name, data] of Object.entries(files)) writeFileSync(join(tmp, name), data)
+    writeFileSync(join(tmp, 'export.json'), json(manifest))
+    if (existsSync(dir)) renameSync(dir, old)
     renameSync(tmp, dir)
   } catch (e) {
     if (existsSync(old)) renameSync(old, dir)
+    rmSync(tmp, { recursive: true, force: true })
     throw e
   }
   if (existsSync(old)) rmSync(old, { recursive: true, force: true })

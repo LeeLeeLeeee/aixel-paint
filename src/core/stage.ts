@@ -66,8 +66,15 @@ function platform(data: Pixels, tile: number, size: number, w: number, h: number
 }
 
 // Only fade faint mist connected to the outside of this cut. Keep enclosed glows intact.
-function effectFrame(pic: Pixels, w: number, h: number, size: number, index: number, dust: boolean) {
-  const limit = dust ? 96 : 64
+function effectFrame(
+  pic: Pixels,
+  w: number,
+  h: number,
+  size: number,
+  index: number,
+  dust: boolean,
+  limit: number
+) {
   const queue = new Int32Array(w * h)
   const seen = new Uint8Array(w * h)
   function visit(p: number) {
@@ -100,16 +107,32 @@ function effectFrame(pic: Pixels, w: number, h: number, size: number, index: num
   return frame
 }
 
-// Keep one ground line for all six cuts so dissipating puffs can rise.
-function dustGround(frames: Pixels[], size: number) {
-  for (let y = size - 1; y >= 0; y--) {
-    for (const frame of frames) {
-      let solid = 0
-      for (let x = 0; x < size; x++) if (frame[(y * size + x) * 4 + 3] >= 64) solid++
-      if (solid >= size * 0.03) return y + 1
+// Mist reaches the cell edges, pale smoke does not. Measure the mist there instead of guessing from alpha.
+function mistLimit(cells: Pixels[], w: number, h: number) {
+  let mist = 0
+  for (const cell of cells)
+    for (let p = 0; p < w * h; p++) {
+      if (p >= w && p < w * (h - 1) && p % w && p % w !== w - 1) continue
+      mist = Math.max(mist, cell[p * 4 + 3])
     }
-  }
-  return Math.round(size * 0.8)
+  return Math.min(96, Math.max(16, mist * 4))
+}
+
+// Keep one ground line for all six cuts so dissipating puffs can rise.
+// Read it from the fullest cut: a stray fleck in another cut must not lift the whole effect.
+function dustGround(frames: Pixels[], size: number) {
+  const mass = frames.map((f) => f.reduce((sum, v, i) => (i % 4 === 3 ? sum + v : sum), 0))
+  const frame = frames[mass.indexOf(Math.max(...mass))]
+  const peak = frame.reduce((max, v, i) => (i % 4 === 3 ? Math.max(max, v) : max), 0)
+  if (!peak) return Math.round(size * 0.8)
+  const solid = Math.min(64, peak / 2)
+  const rows = Array.from({ length: size }, (_, y) => {
+    let count = 0
+    for (let x = 0; x < size; x++) if (frame[(y * size + x) * 4 + 3] >= solid) count++
+    return count
+  })
+  const least = Math.max(...rows) * 0.15
+  return rows.findLastIndex((count) => count > least) + 1
 }
 
 export function stageArt(spec: StageData, tile: number, source: Pixels, w: number, h: number) {
@@ -122,22 +145,18 @@ export function stageArt(spec: StageData, tile: number, source: Pixels, w: numbe
     const cw = Math.floor(w / 3),
       ch = Math.floor(h / 2)
     if (!cw || !ch) throw Error('여섯 컷을 확인해 주세요.')
-    const frames = Array.from({ length: 6 }, (_, i) =>
-      effectFrame(
-        crop(data, w, (i % 3) * cw, Math.floor(i / 3) * ch, cw, ch),
-        cw,
-        ch,
-        size,
-        i,
-        kind === 'dust'
-      )
+    const cells = Array.from({ length: 6 }, (_, i) =>
+      crop(data, w, (i % 3) * cw, Math.floor(i / 3) * ch, cw, ch)
     )
+    const dust = kind === 'dust',
+      limit = dust ? mistLimit(cells, cw, ch) : 64
+    const frames = cells.map((cell, i) => effectFrame(cell, cw, ch, size, i, dust, limit))
     return {
       width: size,
       height: size,
       frames,
       ms: 50,
-      surface: kind === 'dust' ? dustGround(frames, size) : Math.round(size / 2)
+      surface: dust ? dustGround(frames, size) : Math.round(size / 2)
     }
   }
   const box = bounds(data, w, h)

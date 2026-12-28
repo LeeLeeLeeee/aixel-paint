@@ -16,6 +16,7 @@
 }
 .stage-screen {
   position: relative;
+  container-type: inline-size;
   overflow: hidden;
   background-repeat: no-repeat;
   border-radius: 14px;
@@ -39,6 +40,12 @@
 .stage-strip canvas {
   width: 100%;
   display: block;
+}
+@media (max-height: 760px) {
+  .stage-strip canvas {
+    height: 84px;
+    object-fit: contain;
+  }
 }
 .lengths {
   grid-template-columns: repeat(3, 1fr);
@@ -80,7 +87,8 @@
 .stage-object .grip {
   position: absolute;
   top: 50%;
-  right: -36px;
+  /* Stay on screen when the longest platform nearly fills a narrow window. */
+  right: max(-36px, calc(50% - 50cqw + 4px));
   transform: translateY(-50%);
   padding: 4px;
   background: #544655;
