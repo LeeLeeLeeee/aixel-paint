@@ -1,4 +1,4 @@
-import type {Painting, Profile} from '../shared/model'
+import type {Painting, Profile, Edition} from '../shared/model'
 
 export function canvas(width:number,height:number,source?:CanvasImageSource) {
   const c=document.createElement('canvas')
@@ -19,6 +19,7 @@ export async function decode(bytes:Uint8Array) {
 }
 export const message=(e:unknown)=>String(e).split('Error: ').pop()!
 export class Session {
+  sent: Edition|null=null
   past:HTMLCanvasElement[]=[]
   future:HTMLCanvasElement[]=[]
   status='저장됨'
@@ -33,8 +34,8 @@ export class Session {
   notify=()=>{this.version++; this.listeners.forEach(fn=>fn())}
   constructor(public doc:Painting,readonly original:HTMLCanvasElement,public picture:HTMLCanvasElement,private bytes?:Uint8Array){}
   static async open(id:string){
-    const {doc,pictures}=await window.studio.open(id)
-    try { return new Session(doc,await decode(pictures[doc.original]),await decode(pictures[doc.layers[0].image])) }
+    const {doc,pictures,sent}=await window.studio.open(id)
+    try { const session=new Session(doc,await decode(pictures[doc.original]),await decode(pictures[doc.layers[0].image]));session.sent=sent;return session }
     catch(e){await window.studio.leave();throw e}
   }
   static create(name:string,c:HTMLCanvasElement,game?:Profile,bytes?:Uint8Array){

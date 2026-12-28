@@ -1,5 +1,15 @@
+import { edition, publish } from '../core/bundle'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, lstatSync, realpathSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+  lstatSync,
+  realpathSync
+} from 'node:fs'
 import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
@@ -19,11 +29,17 @@ function atomic(path: string, contents: string | Uint8Array) {
 
 export function createLibrary(root: string) {
   mkdirSync(root, { recursive: true })
-  if (readdirSync(root).some(f => f !== '.DS_Store')) throw Error('비어 있는 새 폴더를 골라 주세요.')
+  if (readdirSync(root).some((f) => f !== '.DS_Store')) throw Error('비어 있는 새 폴더를 골라 주세요.')
   for (const dir of ['paintings', 'profiles', 'exports']) mkdirSync(join(root, dir))
-  atomic(join(root, 'library.json'), JSON.stringify({
-    schemaVersion: 1, libraryId: randomUUID(), name: basename(root), createdAt: new Date().toISOString()
-  }))
+  atomic(
+    join(root, 'library.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      libraryId: randomUUID(),
+      name: basename(root),
+      createdAt: new Date().toISOString()
+    })
+  )
 }
 
 export function libraryInfo(root: string) {
@@ -36,8 +52,9 @@ export function libraryInfo(root: string) {
 
 export function book(root: string): Book {
   const { name } = libraryInfo(root)
-  const games = readdirSync(join(root, 'profiles')).filter(f => f.endsWith('.json')).map(file =>
-    profile.parse(read(join(root, 'profiles', file))))
+  const games = readdirSync(join(root, 'profiles'))
+    .filter((f) => f.endsWith('.json'))
+    .map((file) => profile.parse(read(join(root, 'profiles', file))))
   const works: Book['works'] = []
   for (const entry of readdirSync(join(root, 'paintings'), { withFileTypes: true })) {
     if (!entry.isDirectory() || !id.safeParse(entry.name).success) continue
@@ -45,7 +62,11 @@ export function book(root: string): Book {
     if (!existsSync(join(dir, 'work.json'))) continue
     const doc = painting.parse(read(join(dir, 'work.json')))
     const thumb = join(dir, 'thumb.png')
-    works.push({ id: entry.name, name: doc.name, thumbnail: existsSync(thumb) && lstatSync(thumb).isFile() ? readFileSync(thumb) : undefined })
+    works.push({
+      id: entry.name,
+      name: doc.name,
+      thumbnail: existsSync(thumb) && lstatSync(thumb).isFile() ? readFileSync(thumb) : undefined
+    })
   }
   return { name, games, works }
 }
@@ -56,7 +77,11 @@ export class Work {
   readonly dir: string
   private known = new Set<string>()
   private last = ''
-  constructor(root: string, readonly key: string, create = false) {
+  constructor(
+    private root: string,
+    readonly key: string,
+    create = false
+  ) {
     libraryInfo(root)
     this.dir = join(realpathSync(root), 'paintings', id.parse(key))
     if (create) mkdirSync(this.dir)
@@ -64,25 +89,55 @@ export class Work {
     const path = join(this.dir, '.lease')
     if (existsSync(path) && !lstatSync(path).isFile()) throw Error('잠금 파일을 확인해 주세요.')
     this.lock = new DatabaseSync(path)
-    try { this.lock.exec('BEGIN IMMEDIATE') }
-    catch { this.lock.close(); throw Error('다른 창에서 이 그림을 열고 있습니다. 그 창에서 그림을 닫아 주세요.') }
+    try {
+      this.lock.exec('BEGIN IMMEDIATE')
+    } catch {
+      this.lock.close()
+      throw Error('다른 창에서 이 그림을 열고 있습니다. 그 창에서 그림을 닫아 주세요.')
+    }
   }
 
-  close() { this.lock.close() }
+  close() {
+    this.lock.close()
+  }
 
   open() {
     const path = join(this.dir, 'work.json')
-    const doc = painting.parse(read(path))
-    if (doc.id !== this.key) throw Error('그림의 번호가 폴더와 다릅니다.')
+    if (!lstatSync(path).isFile()) throw Error('그림 정보를 확인해 주세요.')
     this.last = readFileSync(path, 'utf8')
+    const doc = painting.parse(JSON.parse(this.last))
+    if (doc.id !== this.key) throw Error('그림의 번호가 폴더와 다릅니다.')
     const pictures: Pictures = {}
-    for (const key of [doc.original, ...doc.layers.map(l => l.image)]) {
+    for (const key of [doc.original, ...doc.layers.map((l) => l.image)]) {
       const file = join(this.dir, key + '.png')
       if (!lstatSync(file).isFile()) throw Error('그림 파일이 없습니다.')
       pictures[key] = readFileSync(file)
       this.known.add(key)
     }
-    return { doc, pictures }
+    return { doc, pictures, sent: this.lastSent() }
+  }
+  private lastSent() {
+    try {
+      const sent = edition(this.root, libraryInfo(this.root).libraryId, this.key)
+      const path = join(this.dir, 'sent.json')
+      if (!sent || !existsSync(path)) return sent
+      const record = z.object({ version: z.number(), revision: z.number() }).parse(read(path))
+      return sent.version === record.version ? record : sent
+    } catch {
+      // A damaged export must not prevent opening the original. publish rechecks before writing.
+      return null
+    }
+  }
+
+  send(revision: number) {
+    const doc = painting.parse(JSON.parse(this.last))
+    if (doc.revision !== revision || readFileSync(join(this.dir, 'work.json'), 'utf8') !== this.last)
+      throw Error('저장된 그림이 바뀌었습니다. 다시 열어 주세요.')
+    const file = join(this.dir, doc.layers[0].image + '.png')
+    if (!lstatSync(file).isFile()) throw Error('그림 파일을 확인해 주세요.')
+    const result = publish(this.root, libraryInfo(this.root).libraryId, doc, readFileSync(file))
+    atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
+    return result
   }
 
   save(value: Painting, pictures: Pictures, thumb: Uint8Array) {
@@ -93,10 +148,14 @@ export class Work {
     const prev: Painting | null = this.last ? JSON.parse(this.last) : null
     if (doc.revision !== (prev?.revision ?? 0) || (prev && doc.original !== prev.original))
       throw Error('원본이나 저장 순서가 달라졌습니다.')
-    for (const key of [doc.original, ...doc.layers.map(l => l.image)]) {
+    for (const key of [doc.original, ...doc.layers.map((l) => l.image)]) {
       if (this.known.has(key)) continue
       const data = Buffer.from(pictures[key])
-      if (data.readUInt32BE(0) !== 0x89504e47 || data.readUInt32BE(16) !== doc.width || data.readUInt32BE(20) !== doc.height)
+      if (
+        data.readUInt32BE(0) !== 0x89504e47 ||
+        data.readUInt32BE(16) !== doc.width ||
+        data.readUInt32BE(20) !== doc.height
+      )
         throw Error('레이어의 그림 크기가 다릅니다.')
       writeFileSync(join(this.dir, key + '.png'), data, { flag: 'wx' })
       this.known.add(key)

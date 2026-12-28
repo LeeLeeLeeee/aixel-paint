@@ -19,7 +19,7 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
   win.on('closed', leave)
   wc.on('render-process-gone',leave)
   win.on('close',e=>{
-    if (wc.isCrashed() || !work) return
+    if (wc.isCrashed() || wc.isLoading()) return
     e.preventDefault()
     wc.send('flush')
   })
@@ -41,6 +41,10 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
     if (work) throw Error('그림이 이미 열려 있습니다.')
     work = new Work(root,key)
     try { return work.open() } catch (err) { leave(); throw err }
+  })
+  wc.ipc.handle('send',(_,revision)=>{
+    if(!work)throw Error('그림을 다시 열어 주세요.')
+    return work.send(revision)
   })
   wc.ipc.handle('save',(_,doc,pictures,thumb)=>{
     work ??= new Work(root,doc.id,true)

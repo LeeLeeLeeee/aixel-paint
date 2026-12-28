@@ -2,11 +2,13 @@ import {useState,useEffect,useSyncExternalStore} from 'react'
 import {createRoot} from 'react-dom/client'
 import {appName,type Book} from '../shared/model'
 import {Session,decode,message,canvas} from './session'
+import {Check} from './Check'
 import {Draw,Icon,Picture} from './Draw'
 import './style.css'
 
 const api=window.studio
 function Home({start}:{start:(s:Session)=>void}){
+  useEffect(()=>api.onClose(()=>api.close()),[])
   const [book,set]=useState<Book|null>(null), [error,fail]=useState(''), [game,choose]=useState('')
   const [busy,wait]=useState(false)
   async function run(action:()=>Promise<void>){
@@ -50,6 +52,7 @@ function Thumb({bytes}:{bytes:Uint8Array}){
 function Editor({s,back}:{s:Session;back:()=>void}){
   useSyncExternalStore(s.subscribe,s.get)
   const [busy,set]=useState(false)
+  const [check,tab]=useState(false)
   const doc=s.doc
   async function leave(close=false){
     set(true)
@@ -68,12 +71,13 @@ function Editor({s,back}:{s:Session;back:()=>void}){
   return <main inert={busy}><header>
     <button title="내 그림" onClick={()=>leave()}><Icon name="back"/></button><Picture source={s.picture}/>
     <input aria-label="그림 이름" value={doc.name} maxLength={80} onChange={e=>{doc.name=e.target.value;s.changed()}}/>
-    <i/><strong>그리기</strong><i/>
+    <i/><button className={!check?'active':''} onClick={()=>tab(false)}>그리기</button>
+    <button className={check?'active':''} onClick={()=>tab(true)}>게임에서 보기</button><i/>
     <button title="되돌리기" disabled={!s.past.length} onClick={()=>s.undo()}><Icon name="undo"/></button>
     <button title="다시 실행" disabled={!s.future.length} onClick={()=>s.undo(true)}><Icon name="redo"/></button>
-    <span>{s.status}</span></header>
+    <span>{s.status}</span>{!check&&<button className="primary" onClick={()=>tab(true)}>확정 전 보기</button>}</header>
     {s.error&&<div role="alert">{s.error} <button onClick={()=>void s.flush().catch(()=>{})}>다시 저장</button></div>}
-    <Draw s={s}/></main>
+    {check?<Check s={s} onBusy={set}/>:<Draw s={s}/>}</main>
 }
 function App(){
   const [s,set]=useState<Session>()
