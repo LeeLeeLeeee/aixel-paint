@@ -240,8 +240,8 @@ export function UiKit({
           target.h - top - padBottom
         )
       : 1
-  // Undo brings back the old ids, so the notice goes with them.
-  const note = !!recalled && Object.values(kit.parts).some((p) => p?.id === recalled)
+  // Undo brings back the old pictures, so the notice goes with them.
+  const note = !!recalled && Object.values(kit.parts).some((p) => p?.image === recalled)
   function select(next: Piece, target = sceneFor(next)) {
     s.uiKey = next
     show(target)
@@ -376,7 +376,7 @@ export function UiKit({
           load={async (m, r) => {
             if (!m.ui) return
             await apply(m.ui, r.pictures[0])
-            recall(s.doc.ui!.parts[m.ui === 'all' ? 'window' : m.ui]!.id)
+            recall(s.doc.ui!.parts[m.ui === 'all' ? 'window' : m.ui]!.image)
           }}
         />
         <hr />

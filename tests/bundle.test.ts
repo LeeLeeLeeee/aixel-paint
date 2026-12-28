@@ -2,13 +2,13 @@ import { dimensions, piece } from '../src/shared/ui'
 import { randomUUID, createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
 import { stageArt } from '../src/core/stage'
 import { filledStrip, joinStrip } from '../src/core/landscape'
-import { part, type Painting } from '../src/shared/model'
+import { dropPlainStacks, part, type Painting } from '../src/shared/model'
 
 function fixture(alpha = 255) {
   const root = mkdtempSync(join(tmpdir(), 'paint-'))
@@ -840,4 +840,30 @@ it('saves a layer lock without resubmitting the pictures or thumbnail', () => {
   expect(readFileSync(join(work.dir, 'thumb.png'))).toEqual(bytes)
   expect(work.open().doc.stacks).toEqual(doc.stacks)
   work.close()
+})
+
+it('clears pictures left by a crash on the next save, never on opening', () => {
+  const { work, doc, bytes } = fixture()
+  const left = [randomUUID() + '.png', randomUUID() + '.png.' + randomUUID()]
+  for (const name of left) writeFileSync(join(work.dir, name), bytes)
+  work.open()
+  expect(left.every((name) => existsSync(join(work.dir, name)))).toBe(true)
+  work.save(doc, {}, bytes)
+  expect(left.some((name) => existsSync(join(work.dir, name)))).toBe(false)
+  expect(work.open().pictures[doc.original]).toEqual(bytes)
+  work.close()
+})
+
+it('returns to the old format only when no layer setting is left', () => {
+  const { work, doc } = fixture()
+  work.close()
+  const plain = { ...doc.layers[0], id: randomUUID(), opacity: 100, clip: false }
+  const kept = (patch: object) => {
+    const copy = structuredClone({ ...doc, stacks: { [doc.id]: [{ ...plain, ...patch }] } })
+    dropPlainStacks(copy)
+    return !!copy.stacks
+  }
+  expect(kept({})).toBe(false)
+  for (const patch of [{ locked: true }, { visible: false }, { opacity: 99 }, { group: randomUUID() }, { image: randomUUID() }])
+    expect(kept(patch)).toBe(true)
 })

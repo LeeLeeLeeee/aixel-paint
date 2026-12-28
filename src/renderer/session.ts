@@ -1,7 +1,7 @@
 import { compose, layer, type Target } from './layers'
 import type { Padding } from '../shared/model'
 import { piece, type Piece } from '../shared/ui'
-import { type Facing, imagesOf, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
+import { type Facing, imagesOf, dropPlainStacks, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
 
 export function canvas(width: number, height: number, source?: CanvasImageSource) {
   const c = document.createElement('canvas')
@@ -47,6 +47,7 @@ type Snapshot = {
   scene: Painting['scene']
   images: Record<string, HTMLCanvasElement>
   image: string
+  visible: boolean
   motions: MotionData[]
   ground: Painting['ground']
   active: Action
@@ -214,7 +215,6 @@ export class Session {
       )
       const session = new Session(doc, images)
       session.active = doc.turn ? 'walk' : doc.motions[0]?.kind ?? 'jump'
-      session.thumbnail = session.image(doc.ui?.parts.window?.image) ?? session.base
       session.saved = new Set(Object.keys(pictures))
       session.sent = sent
       return session
@@ -258,6 +258,7 @@ export class Session {
       scene: structuredClone(this.doc.scene),
       images: this.images,
       image: this.doc.layers[0].image,
+      visible: this.doc.layers[0].visible,
       motions: structuredClone(this.doc.motions),
       ground: this.doc.ground,
       active: this.active,
@@ -317,6 +318,7 @@ export class Session {
     this.images = snapshot.images
     this.doc.motions = snapshot.motions
     this.doc.layers[0].image = snapshot.image
+    this.doc.layers[0].visible = snapshot.visible
     this.active = snapshot.active
     this.doc.ground = snapshot.ground
     this.selected = this.motion?.frames.findIndex((f) => f.id === snapshot.cut) ?? -1
@@ -359,6 +361,7 @@ export class Session {
         const doc = structuredClone(this.doc),
           c = this.image(doc.ui?.parts.window?.image) ?? this.base,
           images = this.images
+        dropPlainStacks(doc)
         if (!doc.name.trim()) throw Error('그림 이름을 적어 주세요.')
         const scale = Math.min(96 / c.width, 96 / c.height)
         const pictures: Record<string, Uint8Array> = {}
@@ -370,6 +373,8 @@ export class Session {
           }
           const thumb = this.thumbnail === c ? undefined :
             await savedPng(worker, canvas(Math.max(1, c.width * scale), Math.max(1, c.height * scale), c))
+          // A failed save may already have replaced the thumbnail.
+          if (thumb) this.thumbnail = undefined
           this.doc.revision = await window.studio.save(doc, pictures, thumb)
           this.thumbnail = c
         } finally {

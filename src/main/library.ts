@@ -435,11 +435,13 @@ export class Work {
     this.last = next
     // work.json already points to the new image. Undo snapshots live in the editor.
     const retained = imagesOf(doc)
-    for (const old of this.known) {
-      if (retained.has(old)) continue
-      this.known.delete(old)
+    // The folder also holds pictures and temporary files left by a crash during an earlier save.
+    for (const file of readdirSync(this.dir)) {
+      const [key, ext, rest] = file.split('.')
+      if (ext !== 'png' || !id.safeParse(key).success || (rest === undefined && retained.has(key))) continue
+      if (rest === undefined) this.known.delete(key)
       try {
-        unlinkSync(join(this.dir, old + '.png'))
+        unlinkSync(join(this.dir, file))
       } catch {
         /* A leftover file does not undo the save. */
       }

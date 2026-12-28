@@ -204,7 +204,7 @@ export function Draw({
     }
     if (!layer.visible) return
     if (tool === 'drop') {
-      const [a, b, d, alpha] = ctx.getImageData(x, y, 1, 1).data
+      const [a, b, d, alpha] = (s.stack ? s.picture.getContext('2d')! : ctx).getImageData(x, y, 1, 1).data
       if (alpha) tint(hex([a, b, d]))
       pick('brush')
       return

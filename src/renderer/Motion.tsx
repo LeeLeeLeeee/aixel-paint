@@ -415,7 +415,9 @@ function Timeline({
   const { ground, air } = 'airMs' in j ? misalignment(j, marks, w, h) : { ground: false, air: [] }
   const cropped = useMemo(
     () =>
-      images.flatMap((c, i) => {
+      images.flatMap((image, i) => {
+        // Mending redraws the bottom layer, so a star touching the edge is not a cut to mend.
+        const c = proposal && accept(i) ? image : s.bottom(j.frames[i])
         const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
         const cut = frames[i].pad
           ? Object.values(edges(data, c.width, c.height)).some(Boolean)
