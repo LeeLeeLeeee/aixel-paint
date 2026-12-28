@@ -317,6 +317,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
     }
   }
   async function leave(close = false) {
+    if (s.unapplied && !confirm('옮기거나 붙인 부분을 아직 적용하지 않았습니다. 버리고 닫을까요?')) return
     set(true)
     try {
       await s.flush()

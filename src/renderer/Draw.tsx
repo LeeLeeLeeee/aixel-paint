@@ -226,7 +226,8 @@ export function Draw({
     ctx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over'
     const pen = !selecting && pressure && e.pointerType === 'pen'
     let last = { x, y, radius: penRadius(diameter, e.pressure, pen) }
-    const shade = !selecting && (softness || pen)
+    // Separate canvas lines would darken where they overlap.
+    const shade = !selecting && (softness || pen || opacity < 100)
       ? brushStroke(ctx, last, softness, rgb(ink), tool === 'erase', opacity / 100)
       : undefined
     function line(p: Tip) {

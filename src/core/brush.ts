@@ -31,6 +31,8 @@ export function brushStroke(
 ) {
   const { width, height } = ctx.canvas
   const mask = new Uint8Array(width * height)
+  // Blend each pixel from the picture before the stroke. Adding small steps would round slow strokes away.
+  const before = ctx.getImageData(0, 0, width, height).data
   let last = tip
   return (end: Tip) => {
     const start = last
@@ -46,15 +48,15 @@ export function brushStroke(
     for (let y = top; y < bottom; y++)
       for (let x = left; x < right; x++) {
         const index = y * width + x
-        const old = mask[index]
         const next = Math.round(255 * opacity * coverage(start, end, x + 0.5, y + 0.5, softness))
-        if (next <= old) continue
+        if (next <= mask[index]) continue
         mask[index] = next
-        const alpha = (next - old) / (255 - old)
+        const alpha = next / 255
         const i = ((y - top) * image.width + x - left) * 4
-        const under = ((1 - alpha) * data[i + 3]) / 255
+        const j = index * 4
+        const under = ((1 - alpha) * before[j + 3]) / 255
         const sum = under + (erase ? 0 : alpha)
-        if (!erase) for (let k = 0; k < 3; k++) data[i + k] = (ink[k] * alpha + data[i + k] * under) / sum
+        if (!erase) for (let k = 0; k < 3; k++) data[i + k] = (ink[k] * alpha + before[j + k] * under) / sum
         data[i + 3] = sum * 255
       }
     ctx.putImageData(image, left, top)

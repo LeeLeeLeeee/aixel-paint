@@ -97,6 +97,12 @@ export function useSelection(
     ctx.drawImage(part.base, 0, 0)
     drawPatch(ctx, part.patch, box)
   }, [part, box])
+  useLayoutEffect(() => {
+    s.unapplied = !!changed
+    return () => {
+      s.unapplied = false
+    }
+  }, [s, changed])
   function end(apply: boolean) {
     drag.current = null
     const c = ref.current!
@@ -190,16 +196,19 @@ export function useSelection(
   }
   function down(e: PointerEvent<SVGSVGElement>) {
     if (e.button !== 0 || drag.current) return
-    const start = point(e)
     if (sampling && region && part?.region) {
-      const x = start.x - part.region.x
-      const y = start.y - part.region.y
+      const r = e.currentTarget.getBoundingClientRect()
+      const px = Math.floor(((e.clientX - r.left) * width) / r.width)
+      const py = Math.floor(((e.clientY - r.top) * height) / r.height)
+      const x = px - part.region.x
+      const y = py - part.region.y
       if (x < 0 || y < 0 || x >= region.w || y >= region.h || region.mask[(y * region.w + x) * 4 + 3] < 128) return
-      const source = picture.getContext('2d')!.getImageData(start.x, start.y, 1, 1).data
+      const source = picture.getContext('2d')!.getImageData(px, py, 1, 1).data
       if (source[3] <= replacement.tolerance) return
       batch({ before: picture, after: picture, source, region, ...replacement })
       return
     }
+    const start = point(e)
     const handle = (e.target as SVGElement).dataset.handle
     if (box && !handle) return
     e.currentTarget.setPointerCapture(e.pointerId)

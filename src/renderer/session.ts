@@ -43,6 +43,8 @@ export class Session {
   future: Snapshot[] = []
   status = '저장됨'
   error = ''
+  // A moved or pasted part that is only on screen so far.
+  unapplied = false
   private pending = false
   private busy?: Promise<void>
   private timer?: number
