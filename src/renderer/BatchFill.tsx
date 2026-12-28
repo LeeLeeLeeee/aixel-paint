@@ -31,7 +31,7 @@ function prepare(s: Session, cut: Cut, action: Fill | Paste, copies: Map<string,
   const result = canvas(width, height)
   const ctx = result.getContext('2d')!
   const before = new Uint32Array(current.getContext('2d')!.getImageData(0, 0, width, height).data.buffer)
-  let ink, item, clipped = false
+  let ink, item: Session["layer"], clipped = false
   if ('draw' in action) {
     const origin = action.original
     if (origin?.cut === cut.id && (origin.picture === current || stack?.some(l => s.image(l.image) === origin.picture))) return
@@ -69,7 +69,7 @@ function prepare(s: Session, cut: Cut, action: Fill | Paste, copies: Map<string,
     }
     ink = item ? canvas(width, height) : result
     ink.getContext('2d')!.putImageData(image, 0, 0)
-    if (item && stack) compose(s, result, stack, ink, item)
+    if (item && stack) compose(s, result, stack, l => l === item ? ink! : s.image(l.image)!)
   }
   const image = ctx.getImageData(0, 0, width, height)
   const pixels = new Uint32Array(image.data.buffer)

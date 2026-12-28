@@ -1,4 +1,4 @@
-import { compose, layer, type Target } from './layers'
+import { compose, layer, insertPiece, type PieceSide, type Target } from './layers'
 import { motionKey, viewMotion, drawnView, type View, type Attack, type Padding } from '../shared/model'
 import { piece, type Piece } from '../shared/ui'
 import { type Facing, motionName, imagesOf, dropPlainStacks, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
@@ -335,9 +335,16 @@ export class Session {
       break
     }
   }
-  edit(c: HTMLCanvasElement, item = this.layer) {
+  edit(c: HTMLCanvasElement, item = this.layer, piece?: { side: PieceSide; image: HTMLCanvasElement }) {
     this.remember()
     const target = this.selectedPiece ?? this.motion?.frames[this.selected] ?? this.view ?? this.doc.layers[0]
+    if (piece) {
+      const stack = this.ensureStack(this.target)
+      item ??= stack[0]
+      const next = layer(this.add(piece.image), '옮긴 조각')
+      insertPiece(stack, item, next, piece.side)
+      this.picked[this.cut] = next.id
+    }
     if (item) {
       item.image = this.add(c)
       this.refresh(this.target)

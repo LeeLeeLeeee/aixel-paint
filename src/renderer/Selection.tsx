@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import type { Padding } from '../shared/model'
 import type { FillArea } from '../core/pixels'
 import type { Fill, Paste } from './BatchFill'
+import { usePiece } from './Piece'
 import { inkBounds } from './layers'
 import { ToolIcon } from './common/ToolIcon'
 import { canvas, type Session } from './session'
@@ -96,6 +97,7 @@ export function useSelection(
   batch: (action: Paste | Fill) => void,
   fill: Fill | undefined,
   replacement: Pick<Fill, 'color' | 'opacity' | 'tolerance'>,
+  merged: RefObject<HTMLCanvasElement | null>,
   renderStack: () => void
 ) {
   const picture = s.ink
@@ -107,7 +109,10 @@ export function useSelection(
   const drag = useRef<((p: Point, done: boolean) => void) | null>(null)
   const pasted = part?.base === picture
   const frame = s.motion?.frames[s.selected]
-  const changed = part && box && (pasted || !sameBox(part.box, box))
+  const piece = usePiece(s, part, !!box && !!part && !sameBox(part.box, box))
+  const changed = part && box && (pasted || piece.changed)
+  const floating = useRef<HTMLCanvasElement>(null)
+  const mark = useRef<HTMLCanvasElement>(null)
   const region = frame && !changed && part?.region ? {
     ...part.region,
     x: part.region.x - (frame.pad?.left ?? 0),
@@ -115,12 +120,26 @@ export function useSelection(
   } : undefined
   useLayoutEffect(() => {
     if (!part || !box) return
+    if (piece.side !== 'same') {
+      const layer = floating.current ??= canvas(width, height)
+      const ctx = layer.getContext('2d')!
+      ctx.clearRect(0, 0, width, height)
+      drawPatch(ctx, part.patch, box)
+      piece.preview(merged.current ?? ref.current!, piece.base!, layer)
+      return
+    }
     const ctx = ref.current!.getContext('2d')!
     ctx.clearRect(0, 0, width, height)
-    ctx.drawImage(part.base, 0, 0)
+    ctx.drawImage(piece.base!, 0, 0)
     drawPatch(ctx, part.patch, box)
     renderStack()
-  }, [part, box])
+  }, [part, box, piece.base, piece.side])
+  useLayoutEffect(() => {
+    if (!piece.mark || !mark.current) return
+    const ctx = mark.current.getContext('2d')!
+    ctx.clearRect(0, 0, width, height)
+    ctx.drawImage(piece.mark.mark, piece.mark.x, piece.mark.y)
+  }, [piece.mark])
   useLayoutEffect(() => {
     s.unapplied = !!changed
     return () => {
@@ -132,13 +151,17 @@ export function useSelection(
     const c = ref.current!
     if (apply && changed && part && box && cutsInk(part.patch, box, width, height) &&
         !confirm('캔버스 밖으로 나간 부분이 잘립니다. 그대로 적용할까요?')) return
-    if (apply && changed) s.edit(canvas(width, height, c))
+    if (apply && changed && piece.side !== 'same') {
+      s.edit(piece.base!, s.layer, { side: piece.side, image: floating.current! })
+    } else if (apply && changed) s.edit(canvas(width, height, c))
     else if (part) {
       const ctx = c.getContext('2d')!
       ctx.clearRect(0, 0, width, height)
       ctx.drawImage(picture, 0, 0)
       renderStack()
     }
+    floating.current = null
+    piece.reset()
     sample(false)
     set(undefined)
     place(undefined)
@@ -283,7 +306,15 @@ export function useSelection(
     }
   }
   const side = 10 / zoom
-  const overlay = (
+  const panel = box && part?.region && !sampling && <aside className="piecePanel">
+    {piece.panel}
+    <div className="row pieceActions">
+      <button onClick={() => end(false)} title="Esc">취소</button>
+      <button onClick={() => end(true)} title="Enter" className="primary">적용</button>
+    </div>
+  </aside>
+  const overlay = (<>
+    {piece.mark && <canvas className="mask" style={placement} width={width} height={height} ref={mark} />}
     <svg
       className="selection"
       viewBox={'0 0 ' + width + ' ' + height}
@@ -334,7 +365,7 @@ export function useSelection(
         </g>
       )}
     </svg>
-  )
+  </>)
   const saved = clipboard.get(s)
   const multi = saved && s.motion?.frames[s.selected] && (
     <button
@@ -378,12 +409,14 @@ export function useSelection(
         <ToolIcon name="trash" />
         지우기
       </button>
+      {!panel && <>
       <button onClick={() => end(false)} title="Esc">
         취소
       </button>
       <button onClick={() => end(true)} title="Enter" className="applyPart">
         적용
       </button>
+      </>}
     </>
   ) : (
     <>
@@ -397,5 +430,5 @@ export function useSelection(
       <span>{lasso ? '옮길 부분을 따라 그리세요.' : '옮길 부분을 사각형으로 드래그하세요.'}</span>
     </>
   )
-  return { active: !!box || !!outline, dragging: drag, sampling, overlay, options, cancel: () => end(false) }
+  return { active: !!box || !!outline, dragging: drag, sampling, overlay, options, panel, cancel: () => end(false) }
 }

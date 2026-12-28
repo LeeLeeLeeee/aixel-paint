@@ -7,11 +7,21 @@ export function layer(image: string, name: string): PaintLayer {
   return { id: crypto.randomUUID(), name, image, opacity: 100, visible: true, locked: false, clip: false }
 }
 
+export type PieceSide = 'front' | 'back'
+export function insertPiece(stack: PaintLayer[], active: PaintLayer, next: PaintLayer, side: PieceSide) {
+  let at = stack.indexOf(active)
+  if (side === 'front') {
+    at++
+    while (stack[at]?.clip) at++
+  }
+  next.opacity = active.opacity
+  stack.splice(at, 0, next)
+}
+
 // The live stroke, the saved composite and the batch preview use the same renderer.
-export function compose(s: Session, dst: HTMLCanvasElement, stack: PaintLayer[], live?: HTMLCanvasElement, active = s.layer) {
+export function compose(s: Session, dst: HTMLCanvasElement, stack: PaintLayer[], source = (l: PaintLayer) => s.image(l.image)!) {
   const ctx = dst.getContext('2d')!
   ctx.clearRect(0, 0, dst.width, dst.height)
-  const source = (l: PaintLayer) => live && l === active ? live : s.image(l.image)!
   let group: CanvasRenderingContext2D | undefined
   for (let i = 0; i < stack.length; i++) {
     const base = stack[i]

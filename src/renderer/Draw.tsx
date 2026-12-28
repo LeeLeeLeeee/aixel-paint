@@ -138,7 +138,7 @@ export function Draw({
   }, [bottom, layer.locked, layer.visible, tool])
   const merged = useRef<HTMLCanvasElement>(null)
   function renderStack() {
-    if (merged.current && s.stack) compose(s, merged.current, s.stack, ref.current!)
+    if (merged.current && s.stack) compose(s, merged.current, s.stack, l => l === s.layer ? ref.current! : s.image(l.image)!)
   }
   const selecting = tool === 'spark'
   const preview = redraw.result
@@ -153,7 +153,7 @@ export function Draw({
   const latest = fill?.after === picture ? fill : undefined
   const selection = useSelection(
     s, ref, tool === 'lasso', zoom, placement, () => pick('select'), painting || !layer.visible || layer.locked,
-    showBatch, latest, { color, opacity: opacity / 100, tolerance }, renderStack
+    showBatch, latest, { color, opacity: opacity / 100, tolerance }, merged, renderStack
   )
   const guide = useGuide(s, !!controls && !doc.turn && s.motion?.kind === 'walk' && !preview && !selecting,
     painting || selection.active, placement)
@@ -510,7 +510,8 @@ export function Draw({
           </small>
         </section>
       </div>
-      <aside inert={(selection.active && !selection.sampling) || drawing || guide.dragging}>
+      {selection.panel}
+      <aside style={selection.panel ? { display: 'none' } : undefined} inert={(selection.active && !selection.sampling) || drawing || guide.dragging}>
         {!selecting && !preview && (
           <>
             <Palette
