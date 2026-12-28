@@ -305,6 +305,7 @@ export function Draw({
     )
   }
   const cut = s.selected < 0 ? '기준 그림' : motionNames[s.active] + ' ' + (s.selected + 1) + '컷'
+  const frame = controls && !preview ? s.motion?.frames[s.selected] : undefined
   const brushing = tool === 'brush' || tool === 'erase'
   const editor = (
     <div className="drawEditor">
@@ -448,6 +449,14 @@ export function Draw({
               ))}
             </div>
           ) : null}
+          {frame && (
+            <div className="paintFoot" style={placement}>
+              <i style={{
+                left: ((frame.foot[0] * doc.width) / doc.outputWidth + (frame.pad?.left ?? 0)) * zoom,
+                top: ((frame.foot[1] * doc.height) / doc.outputHeight + (frame.pad?.top ?? 0)) * zoom
+              }} />
+            </div>
+          )}
           {selectingPixels && layer.visible && !layer.locked && selection.overlay}
           <small className="canvasInfo">
             {cut}　{picture.width} × {picture.height} px
@@ -590,6 +599,7 @@ export function Draw({
         {controls && !selection.active && <span>← →　컷 이동</span>}
         {!preview && !selection.active && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
         <i />
+        {frame && <span>발 X {frame.foot[0]}　Y {frame.foot[1]}</span>}
         <output ref={coords}>X —　Y —</output>
         <button title="축소" onClick={() => zoomTo(zoom / 1.2)}>
           <ToolIcon name="zoom_out" />

@@ -87,3 +87,6 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
   .options.brushOptions>svg,.options.brushOptions>strong{display:none}
   .options.brushOptions button,.options.brushOptions select{padding-inline:6px}
 }
+.paintFoot{position:absolute;pointer-events:none;opacity:.55;overflow:hidden}
+.paintFoot i{position:absolute;height:11px;transform:translateY(-5px);border-left:1px solid var(--accent)}
+.paintFoot i::after{content:"";position:absolute;left:-100vw;width:200vw;top:5px;border-top:1px dashed var(--accent)}
