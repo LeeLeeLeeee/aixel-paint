@@ -45,3 +45,14 @@
   repeating-linear-gradient(-26.565deg,#40533730 0 1px,transparent 1px 22.36px),
   linear-gradient(26.565deg,#91ac67 25%,#e2c998 26% 74%,#91ac67 75%);
 }
+.turnGrid{width:96vw;height:94vh;max-width:96vw;max-height:94vh;border:0;border-radius:16px;padding:16px;color:inherit;background:#fffaf4}
+.turnGrid[open]{display:grid;grid-template-rows:auto repeat(4,minmax(0,1fr));gap:6px}
+.turnGrid::backdrop{background:#241e27a6}
+.turnGrid h3{margin:0}
+.turnLine{display:grid;min-height:0;gap:4px}
+.turnLine>div,.turnLine button{display:grid;grid-template-rows:minmax(0,1fr) auto;place-items:center;min-height:0;min-width:0;background:#f1eadd;border-radius:9px;font-size:12px;padding:0 0 5px}
+.turnLine>div{background:#d6e9df}
+.turnLine canvas{height:100%;width:100%;object-fit:contain;min-height:0}
+.turnLine.mirror canvas{transform:scaleX(-1)}
+.turnLine button:hover,.turnLine button:focus-visible{box-shadow:inset 0 0 0 2px #288065}
+.turnLine small{grid-column:2/-1;align-self:center}

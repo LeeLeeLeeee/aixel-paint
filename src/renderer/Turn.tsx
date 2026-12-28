@@ -1,5 +1,5 @@
 import { headSpan, turnHeight } from '../core/turn'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motionNames, type View } from '../shared/model'
 import { Picture } from './Draw'
 import { History } from './History'
@@ -23,6 +23,8 @@ export function Turn({
   tab: (page: string) => void
   focus: (point?: [number, number]) => void
 }) {
+  const grid = useRef<HTMLDialogElement>(null)
+  const [overview, seeAll] = useState(false)
   const [error, fail] = useState(''),
     [job, running] = useState('')
   const [play, animate] = useState(false),
@@ -273,6 +275,13 @@ export function Turn({
                 </button>
               ))}
             <i />
+            {moving && missing.length < views.length && (
+              <button className="soft" onClick={() => {
+                animate(false)
+                seeAll(true)
+                grid.current?.showModal()
+              }}>네 방향 비교</button>
+            )}
             {!moving && side && (
               <button className={split ? 'green' : ''} onClick={() => show(!compare)}>
                 뒤집은 그림과 비교
@@ -459,6 +468,36 @@ export function Turn({
           )}
         </aside>
       </div>
+      <dialog ref={grid} className="turnGrid" onClose={() => seeAll(false)}>
+        <div className="row">
+          <h3>{title} · 네 방향 비교</h3>
+          <small>서기와 같은 손에 들었는지 확인하세요. 컷을 누르면 크게 봅니다.</small>
+          <i />
+          <button className="soft" onClick={() => grid.current?.close()}>닫기</button>
+        </div>
+        {overview && views.map((v) => {
+          const origin = v.flip ? views[v.dir === 'e' ? 3 : 1] : v
+          const action = find(origin)
+          return (
+            <div className={v.flip ? 'turnLine mirror' : 'turnLine'} key={v.dir} style={{ gridTemplateColumns: 'repeat(' + (walking ? 9 : 7) + ',1fr)' }}>
+              <div>
+                <Picture source={s.image(origin.image)!} height={256} />
+                {labels[v.dir]} 서기
+              </div>
+              {action?.frames.map((f, i) => (
+                <button key={f.id} onClick={() => {
+                  grid.current?.close()
+                  choose(v)
+                  s.select(i)
+                }}>
+                  <Picture source={s.image(f.image)!} height={256} />
+                  {i + 1}컷
+                </button>
+              )) ?? <small>아직 그리지 않았습니다.</small>}
+            </div>
+          )
+        })}
+      </dialog>
       <div className={moving && mirror ? 'turnStrip mirror' : 'turnStrip'} inert={busy}>
         {moving
           ? (frames?.map((f, i) => (

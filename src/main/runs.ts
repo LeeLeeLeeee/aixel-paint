@@ -217,7 +217,11 @@ function turnPrompt({dir,walk,beat,action,quarter}:NonNullable<RequestArt['turn'
   if (!dir) return common + 'Square sheet of FOUR neutral standing views of the SAME character in a 2x2 equal grid. Top left FRONT facing viewer, top right BACK facing away, bottom left facing screen LEFT, bottom right facing screen RIGHT. Match height, face, colours, markings and line weight. Both feet on the same baseline within each cell.'
   const angle = quarter ? {s:'LOWER RIGHT',n:'UPPER LEFT away',w:'LOWER LEFT',e:'UPPER RIGHT away'}[dir] : {s:'FRONT facing viewer', n:'BACK facing away, no face', w:'LEFT profile facing screen left',e:'RIGHT profile facing screen right'}[dir]
   const place = {s:'upper left',n:'upper right',w:'lower left',e:'lower right'}[dir]
-  const ref = common + 'Match only the '+place+' character in reference 1. Keep the same '+angle+' view throughout. '
+  const right = quarter
+    ? (dir === 'e' || dir === 'n' ? 'screen RIGHT in this rear view' : 'screen LEFT in this front view')
+    : { s:'screen LEFT', n:'screen RIGHT in this rear view', e:'the near side', w:'the far side' }[dir]
+  const hand = 'Identify the carrying hand from that standing view. The anatomical right hand is on '+right+', left hand on the opposite side. Keep the object in that same hand in BOTH rows, including every frame of row 2. Never mirror the prop with the stepping leg. '
+  const ref = common + 'Match only the '+place+' character in reference 1. Keep the same '+angle+' view throughout. '+hand
   if (action) {
     const timing = beat ? 'Reference 2 shows ONLY the action timing. Do not copy the viewing direction or swap hands. ' : ''
     const sheet = ref + timing + 'Exactly six equal cells, 3 columns by 2 rows in reading order. Keep character size consistent. Keep standing height at 87.5% of a row. Leave room for the longest extension in EVERY cell. No effects or motion streaks. '
@@ -233,5 +237,5 @@ function turnPrompt({dir,walk,beat,action,quarter}:NonNullable<RequestArt['turn'
     n:'Show a raised sole on screen left behind the planted boot in row 1. In row 2 only the sole on screen right is lifted.',
     w:'Frame 1 near leg goes back, far leg reaches left, near arm forward. Frame 5 near leg reaches left, far leg back, near arm back.',
     e:'Frame 1 near leg reaches right, far leg back, near arm back. Frame 5 near leg goes back, far leg reaches right, near arm forward.'}[dir]
-  return ref+rhythm+'Wide sheet of eight walking frames, four equal columns by two rows. No turns. Consistent scale. Frames 1–4 anatomical RIGHT foot reaches forward, plants, bears weight as left passes, pushes off. Frames 5–8 MUST REVERSE FEET, LEFT foot reaches forward, plants, bears weight as right passes, pushes off. '+hint+' Swing the arms opposite the legs. Tail and accessories follow the motion slightly late. Do not repeat frame 1 at the end.'
+  return ref+rhythm+'Wide sheet of eight walking frames, four equal columns by two rows. No turns. Consistent scale. Frames 1–4 anatomical RIGHT foot reaches forward, plants, bears weight as left passes, pushes off. Frames 5–8 MUST REVERSE FEET, LEFT foot reaches forward, plants, bears weight as right passes, pushes off. '+hint+' Walk, never run. Keep at least one boot touching the floor in EVERY frame. Swing the arms opposite the legs. Tail and accessories follow the motion slightly late. Do not repeat frame 1 at the end.'
 }
