@@ -49,3 +49,30 @@
 .strike{color:#a53220}
 .strike select{background:#ffe5d6;color:inherit;font-weight:bold}
 .impact{color:white;background:#ba462e;padding:2px 7px;border-radius:6px}
+.compareCuts{background:#f1eadd;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr);gap:12px;padding:20px 16px;min-height:0}
+.compareCuts h3,.compareCuts>div{grid-column:1/-1}
+.compareCuts button,.compareCuts>div{display:grid;grid-template-rows:minmax(0,1fr) auto;text-align:center;padding:12px 4px 20px;background:#fffaf3;border:2px solid transparent;min-width:0}
+.compareCuts canvas{width:100%;height:100%;object-fit:contain;min-height:0}
+.motion .compareCuts [aria-pressed=true]{border-color:#168778;background:#fffaf3}
+.cells span strong:not(.impact){color:#107b6d;background:none;padding:0;font-size:inherit}
+.pickPanel{display:flex;flex-direction:column;gap:8px}
+.pickPanel button:not(.primary){background:#f5eee7;border:1px solid #e7dace;flex:1}
+.pickPanel>button:not(.primary){flex:none}
+.pickPanel>i{flex:1}
+.pickPanel hr{margin:4px 0}
+.fitHeight{display:grid;gap:6px;background:#fff0df;border-radius:8px;padding:9px;text-align:center}
+.pose.outline{--size:1;opacity:.55;display:none}
+.layout:has(:is(.fitHeight button,.alignBody):is(:hover,:focus-visible)) .outline{display:block}
+.layout:has(:is(.fitHeight button,.alignBody):is(:hover,:focus-visible)) :is(.prev,.next){display:none}
+.batch{background:#f1eadd;display:grid;grid-template-rows:auto minmax(0,1fr);padding:18px;min-height:0;container-type:size}
+.batchArea{position:relative;width:min(100cqw,calc(100cqh - 35px));aspect-ratio:1;margin:auto;touch-action:none;cursor:crosshair;background:#fffaf3}
+.batchArea canvas{width:100%;height:100%;pointer-events:none}
+.batchArea span{position:absolute;outline:2px solid #108876;background:#55dbc034;pointer-events:none}
+.batchPanel textarea{padding:10px;resize:none;height:110px;font:inherit;border:1px solid #decfbc;border-radius:7px}
+.batchPanel .primary{margin-top:auto}
+.alignBody{width:100%;margin:3px 0;font-size:13px;padding-inline:3px;white-space:normal}
+@media(max-height:840px){
+.motion aside:first-child:has(.makeJump input) .baseFoot{height:116px}
+.motion aside:first-child:has(.makeJump input) hr{margin-block:8px}
+.motion aside:has(.alignBody,.fitHeight) .neighbors canvas{height:62px}
+}

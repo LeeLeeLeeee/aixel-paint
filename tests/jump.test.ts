@@ -43,6 +43,7 @@ it('distinguishes the boot from a long tail resting on the ground', () => {
     }
   const m = landmarks(data, 100, 100, 100, 100)!
   expect(m.foot).toEqual([60, 95])
+  expect(m.stance).toBeUndefined()
   expect(m.body).toBeGreaterThan(55)
 })
 it('ignores lifted feet and flags a shifted torso or mismatched ground contacts', () => {
@@ -96,4 +97,14 @@ it('does not take a stray pixel under the figure for a foot', () => {
   const data = sheet([[40, 20, 60, 90]])
   data[4 * (97 * 300 + 5) + 3] = 255
   expect(landmarks(cell(data, 0), 100, 100, 100, 100)!.foot).toEqual([50, 89])
+})
+
+it('offers the midpoint of two feet on the same baseline for the standing pose', () => {
+  const data = new Uint8ClampedArray(100 * 100 * 4)
+  for (let y = 10; y <= 95; y++)
+    for (let x = 30; x <= 70; x++) {
+      if (y >= 85 && (x < 35 || (x > 45 && x < 55) || x > 65)) continue
+      data[4 * (100 * y + x) + 3] = 255
+    }
+  expect(landmarks(data, 100, 100, 200, 200)?.stance).toBe(100)
 })

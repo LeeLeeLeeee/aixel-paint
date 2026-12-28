@@ -3,7 +3,13 @@ import { flood } from './pixels'
 
 export const timings = [110, 190, 180, 200, 100]
 
-export function landmarks(data: Uint8ClampedArray, w: number, h: number, outW: number, outH: number) {
+export function landmarks(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  outW: number,
+  outH: number
+): { foot: [number, number]; body: number; stance?: number } | null {
   // Separate the bottom contacts. A tail touching the floor is often far from the body's centre.
   let y = h - 1
   const visible = (x: number, y: number) => data[4 * (y * w + x) + 3] > 64
@@ -44,8 +50,16 @@ export function landmarks(data: Uint8ClampedArray, w: number, h: number, outW: n
     body += mass * x
     weight += mass
   }
+  const torso = body / weight
+  // Two similar contacts straddling the torso are feet. A distant tail is not.
+  const pair =
+    regions.length === 2 &&
+    Math.min(...regions.map((r) => r.r - r.l + 1)) >= Math.max(...regions.map((r) => r.r - r.l + 1)) * 0.55 &&
+    (mid(regions[0]) - torso) * (mid(regions[1]) - torso) < 0 &&
+    Math.abs(mid(regions[0]) - mid(regions[1])) <= w * 0.32
   return {
-    body: ((body / weight) * outW) / w,
+    stance: pair ? Math.round(((mid(regions[0]) + mid(regions[1])) * 0.5 * outW) / w) : undefined,
+    body: (torso * outW) / w,
     foot: [Math.round((mid(closest) * outW) / w), Math.min(outH - 1, Math.round((y * outH) / h))] as [
       number,
       number

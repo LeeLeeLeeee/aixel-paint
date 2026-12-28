@@ -1,0 +1,214 @@
+import { memo, useState, useRef, type PointerEvent } from 'react'
+import type { ArtResult } from '../shared/model'
+import { clearEditHaze, selectedChanges } from '../core/pixels'
+import { canvas, png, decode, message, type Session } from './session'
+import type { Sheet } from './jump'
+import { Picture } from './Draw'
+import { History } from './History'
+import { Running } from './Running'
+
+const Image = memo(Picture)
+const size = 512
+type Box = { i: number; x: number; y: number; w: number; h: number }
+
+function pack(s: Session, boxes: Box[]) {
+  const cols = s.active === 'walk' ? 4 : 3
+  const source = canvas(cols * size, 2 * size),
+    mask = canvas(source.width, source.height)
+  const pen = source.getContext('2d')!,
+    select = mask.getContext('2d')!
+  pen.imageSmoothingQuality = 'high'
+  select.fillRect(0, 0, mask.width, mask.height)
+  select.fillStyle = '#fff'
+  s.frames.forEach((picture, i) => {
+    const x = (i % cols) * size,
+      y = Math.floor(i / cols) * size
+    pen.drawImage(picture, x, y, size, size)
+    for (const b of boxes) if (b.i === i) select.fillRect(x + b.x, y + b.y, b.w, b.h)
+  })
+  return { source, mask, cols }
+}
+
+async function edit(s: Session, boxes: Box[], text: string, archive?: ArtResult): Promise<Sheet> {
+  await s.flush()
+  const motion = structuredClone(s.motion!),
+    frames = s.frames
+  const { source, mask, cols } = pack(s, boxes)
+  const bytes = await png(source)
+  const saved = archive?.edit
+  if (
+    archive &&
+    (!saved || bytes.length !== saved.source.length || bytes.some((v, i) => v !== saved.source[i]))
+  )
+    throw Error('요청한 뒤 그림이 바뀌었습니다. 이전 그림으로 되돌린 뒤 열어 주세요.')
+  const selection = saved ? await decode(saved.mask) : mask
+  const result =
+    archive?.pictures ??
+    (await window.studio.generate({
+      text: `Keep all ${cols} columns and 2 rows of square cells in exactly the same positions. Apply the same correction to each selected area. ${text.trim()}`,
+      edit: { cut: motion.id, source: bytes, mask: await png(mask) }
+    }))
+  const answer = await decode(result[0]),
+    sw = answer.width / cols,
+    sh = answer.height / 2
+  if (Math.abs(sw / sh - 1) > 0.01) throw Error('받은 그림의 칸 비율이 다릅니다. 다시 요청해 주세요.')
+  const w = s.doc.width,
+    h = s.doc.height
+  for (const [i, frame] of frames.entries()) {
+    const x = i % cols,
+      y = Math.floor(i / cols)
+    const next = canvas(w, h),
+      ctx = next.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(selection, x * size, y * size, size, size, 0, 0, w, h)
+    const maskData = ctx.getImageData(0, 0, w, h).data
+    let selected = false
+    for (let k = 3; k < maskData.length; k += 4) {
+      maskData[k] = maskData[k - 3]
+      if (maskData[k]) selected = true
+    }
+    if (!selected) continue
+    const tile = canvas(Math.floor(sw), Math.floor(sh))
+    tile.getContext('2d')!.drawImage(answer, -Math.round(x * sw), -Math.round(y * sh))
+    ctx.clearRect(0, 0, w, h)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(tile, 0, 0, w, h)
+    const before = frame.getContext('2d')!.getImageData(0, 0, w, h)
+    const after = ctx.getImageData(0, 0, w, h)
+    clearEditHaze(before.data, after.data)
+    const base = new Uint32Array(before.data.buffer)
+    const merged = selectedChanges(base, base, new Uint32Array(after.data.buffer), maskData, false)
+    if (!merged.changed) continue
+    base.set(merged.pixels)
+    ctx.putImageData(before, 0, 0)
+    frames[i] = next
+    motion.frames[i].image = crypto.randomUUID()
+  }
+  return { frames, motion, ground: s.doc.ground! }
+}
+
+export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet: Sheet) => void) {
+  const [active, setActive] = useState(false),
+    [busy, wait] = useState(false)
+  const [boxes, set] = useState<Box[]>([]),
+    [text, write] = useState(''),
+    [error, fail] = useState('')
+  const drag = useRef<{ x: number; y: number } | null>(null)
+  const i = s.selected,
+    marked = new Set(boxes.filter((b) => b.w && b.h).map((b) => b.i))
+  const point = (e: PointerEvent) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const coord = (v: number) => Math.max(0, Math.min(size, Math.round(size * v)))
+    return { x: coord((e.clientX - r.left) / r.width), y: coord((e.clientY - r.top) / r.height) }
+  }
+  function close() {
+    setActive(false)
+    set([])
+    fail('')
+  }
+  async function run(archive?: ArtResult) {
+    wait(true)
+    fail('')
+    try {
+      const next = await edit(s, boxes, text, archive)
+      const first = next.motion.frames.findIndex((f, n) => f.image !== s.motion!.frames[n].image)
+      if (first < 0) throw Error('선택한 곳에 바뀐 그림이 없습니다.')
+      s.select(first)
+      propose(next)
+      close()
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      wait(false)
+    }
+  }
+  const pct = (v: number) => (100 * v) / size + '%'
+  return {
+    active,
+    busy,
+    marked,
+    start: () => {
+      hold(true)
+      setActive(true)
+    },
+    center: active ? (
+      <section className="batch">
+        <h3>{i + 1}번째 컷 · 고칠 곳을 드래그하세요</h3>
+        <div
+          className="batchArea"
+          inert={busy}
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            drag.current = point(e)
+            set([...boxes, { i, ...drag.current, w: 0, h: 0 }])
+          }}
+          onPointerMove={(e) => {
+            const a = drag.current
+            if (!a || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+            const b = point(e)
+            set((list) => [
+              ...list.slice(0, -1),
+              {
+                i,
+                x: Math.min(a.x, b.x),
+                y: Math.min(a.y, b.y),
+                w: Math.abs(a.x - b.x),
+                h: Math.abs(a.y - b.y)
+              }
+            ])
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null
+            set((list) => list.filter((b) => b.w && b.h))
+          }}
+        >
+          <Image source={s.picture} height={600} />
+          {boxes.map(
+            (b, n) =>
+              b.i === i && (
+                <span key={n} style={{ left: pct(b.x), top: pct(b.y), width: pct(b.w), height: pct(b.h) }} />
+              )
+          )}
+        </div>
+      </section>
+    ) : null,
+    panel: active ? (
+      <>
+        <h3>여러 컷 고치기</h3>
+        <p>아래에서 컷을 바꿔 가며 같은 부분을 고르세요. 고른 곳만 바뀝니다.</p>
+        <button disabled={busy || !marked.has(i)} onClick={() => set(boxes.filter((b) => b.i !== i))}>
+          이 컷 선택 지우기
+        </button>
+        <textarea
+          aria-label="함께 고칠 내용"
+          maxLength={800}
+          disabled={busy}
+          value={text}
+          placeholder="예) 떨어진 포도알을 몸과 같은 포도주색으로 바꿔 주세요."
+          onChange={(e) => write(e.target.value)}
+        />
+        {error && <p className="warn">{error}</p>}
+        <History kind="edit" cut={s.motion!.id} busy={busy} load={(_, result) => run(result)} fail={fail} />
+        {busy ? (
+          <Running />
+        ) : (
+          <>
+            <button
+              onClick={() => {
+                close()
+                hold(false)
+              }}
+            >
+              취소
+            </button>
+            <button className="primary" disabled={!marked.size || !text.trim()} onClick={() => void run()}>
+              {marked.size}컷 함께 고치기
+            </button>
+          </>
+        )}
+      </>
+    ) : null
+  }
+}

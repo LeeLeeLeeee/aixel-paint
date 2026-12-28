@@ -1,8 +1,11 @@
 import { canvas, decode, type Session } from './session'
 import { clearNeighbours, fitSwings, landmarks, timings, walkMark, walkSteps } from '../core/jump'
+import { upright } from '../core/standing'
 import { clearDraftHaze } from '../core/pixels'
 
-export async function useSheet(s: Session, bytes: Uint8Array) {
+import type { MotionData } from '../shared/model'
+export type Sheet = { motion: MotionData; frames: HTMLCanvasElement[]; ground: [number, number] }
+export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
   const source = await decode(bytes)
   const kind = s.active,
     walk = kind === 'walk',
@@ -35,13 +38,14 @@ export async function useSheet(s: Session, bytes: Uint8Array) {
     pen.drawImage(tile, (w - span) / 2, (h - span) / 2, span, span)
     return c
   })
-  const anchor = (c: HTMLCanvasElement) => {
+  const anchor = (c: HTMLCanvasElement, standing = false) => {
     const mark = landmarks(c.getContext('2d')!.getImageData(0, 0, w, h).data, w, h, outputWidth, outputHeight)
     if (!mark) throw Error('빈 그림이 있습니다. 기준 그림과 각 컷을 확인해 주세요.')
+    if (standing && mark.stance !== undefined) mark.foot[0] = mark.stance
     return mark.foot
   }
   const old = s.motion,
-    ground = s.doc.ground ?? anchor(s.base)
+    ground = s.doc.ground ?? anchor(s.base, true)
   if (walk) {
     const steps = walkSteps(
       frames.map((c) =>
@@ -49,8 +53,8 @@ export async function useSheet(s: Session, bytes: Uint8Array) {
       ),
       outputWidth
     )
-    s.setSheet(
-      {
+    return {
+      motion: {
         kind: 'walk',
         id: old?.id ?? crypto.randomUUID(),
         scale: old?.scale ?? 100,
@@ -63,8 +67,7 @@ export async function useSheet(s: Session, bytes: Uint8Array) {
       },
       frames,
       ground
-    )
-    return
+    }
   }
   const times = {
     jump: timings,
@@ -78,13 +81,13 @@ export async function useSheet(s: Session, bytes: Uint8Array) {
     frames: frames.map((c, i) => ({
       id: old?.frames[i].id ?? crypto.randomUUID(),
       image: crypto.randomUUID(),
-      foot: anchor(c),
+      foot: anchor(c, upright[kind].includes(i)),
       ms: old?.frames[i].ms ?? times[kind][i]
     }))
   }
   if (kind === 'jump')
-    return s.setSheet({ ...common, kind, airMs: old?.kind === 'jump' ? old.airMs : 780 }, frames, ground)
+    return { motion: { ...common, kind, airMs: old?.kind === 'jump' ? old.airMs : 780 }, frames, ground }
   if (kind === 'attack')
-    return s.setSheet({ ...common, kind, strike: old?.kind === 'attack' ? old.strike : 3 }, frames, ground)
-  s.setSheet({ ...common, kind }, frames, ground)
+    return { motion: { ...common, kind, strike: old?.kind === 'attack' ? old.strike : 3 }, frames, ground }
+  return { motion: { ...common, kind }, frames, ground }
 }

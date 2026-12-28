@@ -1,16 +1,58 @@
+import { useBatch } from './Batch'
 import { memo, useEffect, useRef, useMemo, useState } from 'react'
 import { Picture, Icon } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
-import { message, png, type Session } from './session'
+import { canvas, message, png, type Session } from './session'
 import { motionKind, motionNames } from '../shared/model'
-import { useSheet } from './jump'
+import { readSheet, type Sheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
+import { silhouette, standingHeight, bodyShift, upright } from '../core/standing'
 import './motion.css'
 
 const Image = memo(Picture)
 const names = ['준비', '도약', '정점', '하강', '착지']
 const limit = (x: number, max: number, min = 0) => Math.round(Math.min(max, Math.max(min, x)))
+function Outline({
+  base,
+  foot,
+  w,
+  h
+}: {
+  base: HTMLCanvasElement
+  foot: [number, number]
+  w: number
+  h: number
+}) {
+  const outline = useMemo(() => {
+    const c = canvas(Math.round((560 * base.width) / base.height), 560)
+    const ctx = c.getContext('2d')!
+    for (const [x, y] of [
+      [0, 4],
+      [4, 0],
+      [0, -4],
+      [-4, 0]
+    ])
+      ctx.drawImage(base, x, y, c.width, c.height)
+    ctx.globalCompositeOperation = 'destination-out'
+    ctx.drawImage(base, 0, 0, c.width, c.height)
+    ctx.globalCompositeOperation = 'source-in'
+    ctx.fillStyle = '#16776e'
+    ctx.fillRect(0, 0, c.width, c.height)
+    return c
+  }, [base])
+  return (
+    <div
+      className="pose outline"
+      style={{
+        aspectRatio: w + '/' + h,
+        transform: 'translate(' + (-100 * foot[0]) / w + '%,' + (-100 * foot[1]) / h + '%)'
+      }}
+    >
+      <Image source={outline} />
+    </div>
+  )
+}
 function NumberBox({
   label,
   value,
@@ -52,6 +94,7 @@ export function Motion({ s, check, edit, hold }: Props) {
   const [busy, wait] = useState(false),
     [error, fail] = useState('')
   const [weapon, setWeapon] = useState('')
+  const [proposal, propose] = useState<Sheet>()
   const prompts = {
     walk: 'Right-facing walk cycle.',
     jump: 'Side view, jump to the right.',
@@ -60,6 +103,7 @@ export function Motion({ s, check, edit, hold }: Props) {
     defeat: '풀썩 주저앉고 맥없이 옆으로 쓰러진다.'
   }
   async function draw(bytes?: Uint8Array) {
+    let staged = false
     wait(true)
     hold(true)
     fail('')
@@ -73,12 +117,15 @@ export function Motion({ s, check, edit, hold }: Props) {
             motion: { kind: s.active, ref: await png(s.base) }
           })
         )[0]
-      await useSheet(s, sheet)
+      const next = await readSheet(s, sheet)
+      if (!j) return s.setSheet(next.motion, next.frames, next.ground)
+      propose(next)
+      staged = true
     } catch (e) {
       fail(message(e))
     } finally {
       wait(false)
-      hold(false)
+      hold(staged)
     }
   }
   const request = (
@@ -160,6 +207,12 @@ export function Motion({ s, check, edit, hold }: Props) {
   return (
     <Timeline
       key={j.id}
+      proposal={proposal}
+      propose={propose}
+      finish={() => {
+        propose(undefined)
+        hold(false)
+      }}
       actions={actions}
       s={s}
       check={check}
@@ -171,6 +224,9 @@ export function Motion({ s, check, edit, hold }: Props) {
   )
 }
 function Timeline({
+  propose,
+  proposal,
+  finish,
   actions,
   s,
   check,
@@ -178,7 +234,14 @@ function Timeline({
   hold,
   disabled,
   request
-}: Props & { actions: React.ReactNode; disabled: boolean; request: React.ReactNode }) {
+}: Props & {
+  propose: (sheet: Sheet) => void
+  proposal?: Sheet
+  finish: () => void
+  actions: React.ReactNode
+  disabled: boolean
+  request: React.ReactNode
+}) {
   const { doc: d } = s,
     j = s.motion!,
     walk = j.kind === 'walk' ? j : undefined,
@@ -194,7 +257,6 @@ function Timeline({
             ? ['움찔', '밀림', '반동', '버팀', '회복', '복귀']
             : ['움찔', '휘청', '주저앉기', '기울기', '넘어짐', '끝'],
     label = motionNames[j.kind],
-    { frames } = j,
     w = d.outputWidth,
     h = d.outputHeight
   const [playing, play] = useState(false),
@@ -206,8 +268,31 @@ function Timeline({
   const drag = useRef<{ start: number; ms: number; ratio: number; moved?: boolean }>(null)
   const mark = useRef<{ x: number; y: number; pos: [number, number]; ratio: number }>(null)
   const [work, working] = useState(false)
+  const batch = useBatch(s, hold, propose)
   const game = check || !work
-  const strides = walk?.frames.map((f) => Math.max(1, Math.round((f.stride * j.scale) / 100)))
+  const [previous, keep] = useState<number[]>([])
+  const offered = proposal?.motion.frames.flatMap((f, i) => (f.image === j.frames[i].image ? [] : [i])) ?? []
+  const accept = (i: number) => offered.includes(i) && !previous.includes(i)
+  const count = offered.filter(accept).length
+  const images = s.frames.map((c, i) => (proposal && accept(i) ? proposal.frames[i] : c))
+  const frames = j.frames.map((f, i) => (proposal && accept(i) ? proposal.motion.frames[i] : f))
+  function close(apply: boolean) {
+    if (proposal && apply && count) {
+      const mixed = structuredClone(proposal.motion)
+      j.frames.forEach((f, i) => {
+        if (!accept(i)) mixed.frames[i] = f
+      })
+      s.setSheet(mixed, images, proposal.ground)
+      s.select(index)
+    }
+    play(false)
+    keep([])
+    finish()
+  }
+  const strides = walk?.frames.map((f, i) => {
+    const stride = proposal?.motion.kind === 'walk' && accept(i) ? proposal.motion.frames[i].stride : f.stride
+    return Math.max(1, Math.round((stride * j.scale) / 100))
+  })
   const distance = strides?.reduce((a, b) => a + b, 0) ?? 0
   const durations =
     'airMs' in j
@@ -220,7 +305,7 @@ function Timeline({
   const total = sum(frames.length)
   const index = playing ? currentCut(durations, elapsed) : Math.max(skip ? 1 : 0, s.selected)
   const f = frames[index],
-    pic = s.frames[index],
+    pic = images[index],
     selected = sum(index)
   useEffect(() => {
     if (!playing) return
@@ -278,7 +363,7 @@ function Timeline({
           aspectRatio: w + '/' + h
         }}
       >
-        <Image source={s.frames[i]} height={560} />
+        <Image source={images[i]} height={560} />
       </div>
     )
   }
@@ -288,7 +373,7 @@ function Timeline({
     () =>
       !jump
         ? []
-        : s.frames.map((c) =>
+        : images.map((c) =>
             landmarks(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, w, h)
           ),
     [imageIds, w, h, jump]
@@ -296,11 +381,36 @@ function Timeline({
   const { ground, air } = 'airMs' in j ? misalignment(j, marks, w, h) : { ground: false, air: [] }
   const cropped = useMemo(
     () =>
-      s.frames.flatMap((c, i) =>
+      images.flatMap((c, i) =>
         clipped(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height) ? [i] : []
       ),
     [imageIds]
   )
+  const measurements = useMemo(() => {
+    if (check || proposal || jump) return
+    const measure = (c: HTMLCanvasElement) => {
+      const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+      return { shape: silhouette(data, c.width, h), mark: landmarks(data, c.width, c.height, w, h) }
+    }
+    return {
+      base: measure(s.base),
+      poses: images.map((c, i) => (upright[j.kind].includes(i) ? measure(c) : undefined))
+    }
+  }, [check, proposal, j.kind, imageIds, s.base, h, w])
+  const fit =
+    measurements &&
+    standingHeight(j.kind, j.scale, measurements.base.shape, (i) => measurements.poses[i]!.shape)
+  const alignment =
+    measurements?.base.mark &&
+    d.ground &&
+    bodyShift(
+      j,
+      w,
+      measurements.base.shape.height,
+      d.ground[0],
+      measurements.base.mark,
+      (i) => measurements.poses[i]?.mark?.body
+    )
   const target = d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정 · 공용 보관함'
   const clock =
     j.kind !== 'jump' && j.kind !== 'walk' ? (
@@ -376,7 +486,7 @@ function Timeline({
           <div className="reference">
             <div className="baseFoot" style={{ aspectRatio: w + '/' + h }}>
               <Image source={s.base} height={230} />
-              {!check && d.ground && (
+              {!check && !batch.active && !proposal && !disabled && d.ground && (
                 <button
                   className="footMark"
                   aria-label="기준 그림 발 위치 옮기기"
@@ -429,232 +539,336 @@ function Timeline({
             <i />
             <small>화면의 {Math.round(size * scale)}%</small>
           </p>
-          {!check && (
+          {!check && !batch.active && !proposal && (
             <>
               <hr />
-              <div inert={playing}>{request}</div>
+              <div inert={playing} className="makeJump">
+                <button className="hot" disabled={disabled} onClick={batch.start}>
+                  여러 컷 고치기
+                </button>
+                {request}
+              </div>
             </>
           )}
         </aside>
-        <section
-          className={'lightbox' + (check ? ' inGame' : '')}
-          style={{ '--size': scale, '--height': h + 'px' } as React.CSSProperties}
-        >
-          <div className="row">
-            {actions}
-            <b>{check ? '게임 크기 · 1:1' : '오른쪽'}</b>
-            <i />
-            {!check && (
-              <button aria-pressed={onion} onClick={() => show(!onion)}>
-                앞뒤 겹치기
-              </button>
-            )}
-          </div>
-          <div className="groundline">
-            <small>발 위치</small>
-          </div>
-          {!check && !playing && onion && stamp(index - 1, 'prev')}
-          {!check && !playing && onion && stamp(index + 1, 'next')}
-          {stamp(index, 'now')}
-          {!check && !playing && (
-            <button
-              className="footMark"
-              aria-label="발 위치 옮기기"
-              onPointerDown={(e) => {
-                const box = e.currentTarget.parentElement!.querySelector('.now')!.getBoundingClientRect()
-                mark.current = { x: e.clientX, y: e.clientY, pos: f.foot, ratio: w / box.width }
-                e.currentTarget.setPointerCapture(e.pointerId)
-              }}
-              onPointerMove={(e) => {
-                const a = mark.current
-                if (!a) return
-                const foot: [number, number] = [
-                  limit(a.pos[0] + (e.clientX - a.x) * a.ratio, w - 1),
-                  limit(a.pos[1] + (e.clientY - a.y) * a.ratio, h - 1)
-                ]
-                if (foot[0] === f.foot[0] && foot[1] === f.foot[1]) return
-                if (f.foot === a.pos) s.remember()
-                f.foot = foot
-                s.changed()
-              }}
-              onLostPointerCapture={() => (mark.current = null)}
-            >
-              ⊕
-            </button>
-          )}
-        </section>
-        <aside inert={disabled || sending}>
-          {check ? (
-            <>
-              <h3>게임에 보내기</h3>
-              <b>{target}</b>
-              <p>
-                캐릭터 · 기준 그림
-                {d.motions.map((m) => ' · ' + motionNames[m.kind] + ' ' + m.frames.length + '컷')}
-              </p>
-              <hr />
-              {clock}
-              <button className="primary" onClick={send} disabled={!d.layers[0].visible}>
-                {s.sent ? '고쳐 보내기' : '확정하고 보내기'}
-              </button>
-              {!d.layers[0].visible && <p>그리기에서 그림을 표시해 주세요.</p>}
-              {error && <p role="alert">{error}</p>}
-              {s.sent && (
-                <p>
-                  {s.sent.version}판 보냄 {s.sent.revision !== d.revision ? '· 이후 변경 있음' : ''}
-                </p>
-              )}
-            </>
-          ) : (
-            <>
+        {batch.center ??
+          (proposal && !playing ? (
+            <section className="compareCuts">
               <h3>
-                {index + 1}번째 그림 · {namesForMotion[index]}
-                <i />
-                <button
-                  className="hot"
-                  disabled={playing}
-                  onClick={() => {
-                    s.select(index)
-                    edit()
-                  }}
-                >
-                  컷 고치기
-                </button>
+                {label} · {index + 1}번째 그림 · {namesForMotion[index]}
               </h3>
-              <div className="neighbors">
-                {[index - 1, index + 1]
-                  .map((n) => (walk ? (n + 8) % 8 : n))
-                  .map((n, i) => (
-                    <button disabled={!frames[n]} key={i} onClick={() => pick(n)}>
-                      {frames[n] ? <Image source={s.frames[n]} height={132} /> : <span />}
-                      <small>{i ? '● 다음' : '● 이전'}</small>
-                    </button>
-                  ))}
-              </div>
-              <div inert={playing}>
-                {walk && (
-                  <div className="row">
-                    이동 거리
-                    <i />
-                    <NumberBox
-                      label="이동 거리"
-                      min={1}
-                      max={4096}
-                      value={walk.frames[index].stride}
-                      set={(v) => change(() => (walk.frames[index].stride = v))}
-                    />
-                    px
-                  </div>
-                )}
-                {!walk && (combat || !game || index === 4) && (
-                  <div className="row">
-                    {combat ? '컷 길이' : index === 4 ? '착지 길이' : '작업용 길이'}
-                    <i />
-                    <NumberBox
-                      label="컷 길이"
-                      min={20}
-                      max={2000}
-                      value={f.ms}
-                      set={(v) => change(() => (f.ms = v))}
-                    />
-                    ms
-                  </div>
-                )}
-                <div className="row">
-                  발 위치
-                  <i />
-                  {(['X', 'Y'] as const).map((key, i) => (
-                    <label key={key}>
-                      {key}{' '}
-                      <NumberBox
-                        label={'발 ' + key}
-                        min={0}
-                        max={(i ? h : w) - 1}
-                        value={f.foot[i]}
-                        set={(v) => change(() => (f.foot[i] = v))}
-                      />
-                    </label>
-                  ))}
+              {offered.includes(index) ? (
+                [false, true].map((next) => (
+                  <button
+                    key={String(next)}
+                    aria-pressed={accept(index) === next}
+                    onClick={() =>
+                      keep(
+                        next
+                          ? previous.filter((i) => i !== index)
+                          : [...previous.filter((i) => i !== index), index]
+                      )
+                    }
+                  >
+                    <Image source={next ? proposal.frames[index] : s.frames[index]} height={520} />
+                    <b>
+                      {accept(index) === next ? '✓ ' : ''}
+                      {next ? '새 그림' : '이전 그림'}
+                    </b>
+                  </button>
+                ))
+              ) : (
+                <div>
+                  <Image source={s.frames[index]} height={520} />
+                  <b>그대로 둔 컷</b>
                 </div>
+              )}
+            </section>
+          ) : (
+            <section
+              inert={disabled || !!proposal}
+              className={'lightbox' + (check ? ' inGame' : '')}
+              style={{ '--size': scale, '--height': h + 'px' } as React.CSSProperties}
+            >
+              <div className="row">
+                {!proposal && actions}
+                <b>{proposal ? '고른 그림 재생 중' : check ? '게임 크기 · 1:1' : '오른쪽'}</b>
+                <i />
+                {!check && !batch.active && !proposal && (
+                  <button aria-pressed={onion} onClick={() => show(!onion)}>
+                    앞뒤 겹치기
+                  </button>
+                )}
+              </div>
+              <div className="groundline">
+                <small>발 위치</small>
+              </div>
+              {!check && !playing && onion && stamp(index - 1, 'prev')}
+              {!check && !playing && onion && stamp(index + 1, 'next')}
+              {!playing && (fit || alignment) && d.ground && (
+                <Outline base={s.base} foot={d.ground} w={w} h={h} />
+              )}
+              {stamp(index, 'now')}
+              {!check && !playing && (
+                <button
+                  className="footMark"
+                  aria-label="발 위치 옮기기"
+                  onPointerDown={(e) => {
+                    const box = e.currentTarget.parentElement!.querySelector('.now')!.getBoundingClientRect()
+                    mark.current = { x: e.clientX, y: e.clientY, pos: f.foot, ratio: w / box.width }
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                  }}
+                  onPointerMove={(e) => {
+                    const a = mark.current
+                    if (!a) return
+                    const foot: [number, number] = [
+                      limit(a.pos[0] + (e.clientX - a.x) * a.ratio, w - 1),
+                      limit(a.pos[1] + (e.clientY - a.y) * a.ratio, h - 1)
+                    ]
+                    if (foot[0] === f.foot[0] && foot[1] === f.foot[1]) return
+                    if (f.foot === a.pos) s.remember()
+                    f.foot = foot
+                    s.changed()
+                  }}
+                  onLostPointerCapture={() => (mark.current = null)}
+                >
+                  ⊕
+                </button>
+              )}
+            </section>
+          ))}
+        <aside
+          className={batch.active ? 'pickPanel batchPanel' : proposal ? 'pickPanel' : ''}
+          inert={disabled || sending}
+        >
+          {batch.panel ??
+            (proposal ? (
+              <>
+                <h3>컷마다 그림 고르기</h3>
+                <p>아래에서 컷을 누르고 남길 그림을 고르세요. 재생하면 고른 그림이 이어집니다.</p>
                 <div className="row">
-                  {label} 전체 배율
-                  <i />
-                  <NumberBox
-                    label={label + ' 전체 배율'}
-                    min={60}
-                    max={140}
-                    value={j.scale}
-                    set={(v) => change(() => (j.scale = v))}
-                  />
-                  %
+                  <button onClick={() => keep(offered)}>모두 이전</button>
+                  <button onClick={() => keep([])}>모두 새 그림</button>
                 </div>
                 <hr />
-                {game ? (
-                  clock
-                ) : (
-                  <p>작업용은 준비부터 다섯 컷을 차례로 보여 줍니다. 게임에는 착지 길이만 반영됩니다.</p>
+                <b>
+                  새 그림 {count}컷 · 이전 그림 {frames.length - count}컷
+                </b>
+                <i />
+                <button className="primary" disabled={!count} onClick={() => close(true)}>
+                  고른 그림 적용
+                </button>
+                <button onClick={() => close(false)}>취소</button>
+              </>
+            ) : check ? (
+              <>
+                <h3>게임에 보내기</h3>
+                <b>{target}</b>
+                <p>
+                  캐릭터 · 기준 그림
+                  {d.motions.map((m) => ' · ' + motionNames[m.kind] + ' ' + m.frames.length + '컷')}
+                </p>
+                <hr />
+                {clock}
+                <button className="primary" onClick={send} disabled={!d.layers[0].visible}>
+                  {s.sent ? '고쳐 보내기' : '확정하고 보내기'}
+                </button>
+                {!d.layers[0].visible && <p>그리기에서 그림을 표시해 주세요.</p>}
+                {error && <p role="alert">{error}</p>}
+                {s.sent && (
+                  <p>
+                    {s.sent.version}판 보냄 {s.sent.revision !== d.revision ? '· 이후 변경 있음' : ''}
+                  </p>
                 )}
-              </div>
-            </>
-          )}
-          {!!cropped.length && (
+              </>
+            ) : (
+              <>
+                <h3>
+                  {index + 1}번째 그림 · {namesForMotion[index]}
+                  <i />
+                  <button
+                    className="hot"
+                    disabled={playing}
+                    onClick={() => {
+                      s.select(index)
+                      edit()
+                    }}
+                  >
+                    컷 고치기
+                  </button>
+                </h3>
+                <div className="neighbors">
+                  {[index - 1, index + 1]
+                    .map((n) => (walk ? (n + 8) % 8 : n))
+                    .map((n, i) => (
+                      <button disabled={!frames[n]} key={i} onClick={() => pick(n)}>
+                        {frames[n] ? <Image source={s.frames[n]} height={132} /> : <span />}
+                        <small>{i ? '● 다음' : '● 이전'}</small>
+                      </button>
+                    ))}
+                </div>
+                <div inert={playing}>
+                  {walk && (
+                    <div className="row">
+                      이동 거리
+                      <i />
+                      <NumberBox
+                        label="이동 거리"
+                        min={1}
+                        max={4096}
+                        value={walk.frames[index].stride}
+                        set={(v) => change(() => (walk.frames[index].stride = v))}
+                      />
+                      px
+                    </div>
+                  )}
+                  {!walk && (combat || !game || index === 4) && (
+                    <div className="row">
+                      {combat ? '컷 길이' : index === 4 ? '착지 길이' : '작업용 길이'}
+                      <i />
+                      <NumberBox
+                        label="컷 길이"
+                        min={20}
+                        max={2000}
+                        value={f.ms}
+                        set={(v) => change(() => (f.ms = v))}
+                      />
+                      ms
+                    </div>
+                  )}
+                  <div className="row">
+                    발 위치
+                    <i />
+                    {(['X', 'Y'] as const).map((key, i) => (
+                      <label key={key}>
+                        {key}{' '}
+                        <NumberBox
+                          label={'발 ' + key}
+                          min={0}
+                          max={(i ? h : w) - 1}
+                          value={f.foot[i]}
+                          set={(v) => change(() => (f.foot[i] = v))}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="row">
+                    {label} 전체 배율
+                    <i />
+                    <NumberBox
+                      label={label + ' 전체 배율'}
+                      min={60}
+                      max={140}
+                      value={j.scale}
+                      set={(v) => change(() => (j.scale = v))}
+                    />
+                    %
+                  </div>
+                  {alignment && (
+                    <button
+                      className="hot alignBody"
+                      disabled={playing}
+                      onClick={() =>
+                        change(() => {
+                          if (alignment.ground !== undefined) {
+                            d.ground = [alignment.ground, d.ground![1]]
+                            return
+                          }
+                          for (const frame of j.frames) frame.foot[0] += alignment.shift
+                        })
+                      }
+                    >
+                      서 있을 때와 {alignment.pixels} px 어긋남 ·{' '}
+                      {alignment.ground !== undefined ? '기준 발' : '동작 전체'} 맞추기
+                    </button>
+                  )}
+                  {fit && (
+                    <div className="fitHeight">
+                      <span>
+                        기준 {fit.base} px · {fit.cuts.join('·')}컷 키 {fit.current} px
+                      </span>
+                      <button className="hot" onClick={() => change(() => (j.scale = fit.target))}>
+                        키 맞추기 · {fit.after} px ({fit.target}%)
+                      </button>
+                    </div>
+                  )}
+                  <hr />
+                  {game ? (
+                    clock
+                  ) : (
+                    <p>작업용은 준비부터 다섯 컷을 차례로 보여 줍니다. 게임에는 착지 길이만 반영됩니다.</p>
+                  )}
+                </div>
+              </>
+            ))}
+          {!batch.active && !!cropped.length && (
             <p className="warn">
               {cropped.map((i) => i + 1 + '번째 ' + namesForMotion[i]).join(', ')} 그림이 칸 끝에서
               잘렸습니다. 컷을 고치거나 {label}를 다시 그려 주세요.
             </p>
           )}
-          {ground && <p className="warn">준비와 착지의 발이 어긋납니다. 발 위치를 맞춰 주세요.</p>}
-          {!!air.length && (
+          {!batch.active && ground && (
+            <p className="warn">준비와 착지의 발이 어긋납니다. 발 위치를 맞춰 주세요.</p>
+          )}
+          {!batch.active && !!air.length && (
             <p className="warn">
               {air.map((i) => names[i]).join('·')}에서 몸이 좌우로 튑니다. 앞뒤를 겹쳐 확인하세요.
             </p>
           )}
         </aside>
       </div>
-      <div className="strip" inert={disabled || sending}>
+      <div className="strip" inert={disabled || sending || batch.busy}>
         <div className="row">
-          <button title="이전 컷" onClick={() => pick(index - 1)}>
-            ◁
-          </button>
-          <button
-            title={playing ? '멈춤' : '재생'}
-            onClick={() => {
-              if (playing) pick(index)
-              else {
-                seek(0)
-                play(true)
-              }
-            }}
-          >
-            {playing ? 'Ⅱ' : '▶'}
-          </button>
-          <button title="다음 컷" onClick={() => pick(index + 1)}>
-            ▷
-          </button>
-          <b>
-            {playing ? Math.floor(elapsed) : selected} / {total} ms
-          </b>
-          <button aria-pressed={repeat} onClick={() => loop(!repeat)}>
-            반복
-          </button>
-          {!check && jump && (
-            <select
-              aria-label="재생 방식"
-              value={game ? 'game' : 'work'}
-              onChange={(e) => {
-                pick(index)
-                working(e.target.value === 'work')
-              }}
-            >
-              <option value="game">게임 미리 보기</option>
-              <option value="work">작업용 재생</option>
-            </select>
-          )}
-          <i />
-          {walk ? (
-            <small>컷마다 이동하는 거리 · 배율 적용</small>
+          {batch.active ? (
+            <b>{batch.marked.size}컷 선택 · 고칠 컷을 눌러 주세요</b>
           ) : (
-            !check && <small>{combat ? '각 컷' : '착지 컷'}의 오른쪽 끝을 끌어 길이 조절</small>
+            <>
+              <button title="이전 컷" onClick={() => pick(index - 1)}>
+                ◁
+              </button>
+              <button
+                title={playing ? '멈춤' : '재생'}
+                onClick={() => {
+                  if (playing) pick(index)
+                  else {
+                    seek(0)
+                    play(true)
+                  }
+                }}
+              >
+                {playing ? 'Ⅱ' : '▶'}
+              </button>
+              <button title="다음 컷" onClick={() => pick(index + 1)}>
+                ▷
+              </button>
+              <b>
+                {playing ? Math.floor(elapsed) : selected} / {total} ms
+              </b>
+              <button aria-pressed={repeat} onClick={() => loop(!repeat)}>
+                반복
+              </button>
+              {!check && jump && (
+                <select
+                  aria-label="재생 방식"
+                  value={game ? 'game' : 'work'}
+                  onChange={(e) => {
+                    pick(index)
+                    working(e.target.value === 'work')
+                  }}
+                >
+                  <option value="game">게임 미리 보기</option>
+                  <option value="work">작업용 재생</option>
+                </select>
+              )}
+              <i />
+              {proposal ? (
+                <small>비교할 컷을 고르세요</small>
+              ) : walk ? (
+                <small>컷마다 이동하는 거리 · 배율 적용</small>
+              ) : (
+                !check && <small>{combat ? '각 컷' : '착지 컷'}의 오른쪽 끝을 끌어 길이 조절</small>
+              )}
+            </>
           )}
         </div>
         <div className="cells">
@@ -663,10 +877,10 @@ function Timeline({
               key={frame.id}
               className={i === index ? 'chosen' : ''}
               disabled={skip && i === 0}
-              style={{ flex: walk ? 1 : durations[i] || 110 }}
+              style={{ flex: batch.active || walk || proposal ? 1 : durations[i] || 110 }}
               onClick={() => pick(i)}
             >
-              <Image source={s.frames[i]} height={150} />
+              <Image source={images[i]} height={150} />
               <span>
                 {j.kind === 'attack' && i === j.strike ? (
                   <strong className="impact">타격</strong>
@@ -674,15 +888,31 @@ function Timeline({
                   namesForMotion[i]
                 )}
                 <br />
-                {strides
-                  ? strides[i] + ' px'
-                  : jump && game && i < 4
-                    ? i === 0
-                      ? '게임에서 생략'
-                      : '속도에 따라'
-                    : frame.ms + ' ms'}
+                {batch.active ? (
+                  batch.marked.has(i) ? (
+                    <strong>선택함</strong>
+                  ) : (
+                    ''
+                  )
+                ) : proposal ? (
+                  accept(i) ? (
+                    <strong>새 그림</strong>
+                  ) : (
+                    '이전 그림'
+                  )
+                ) : strides ? (
+                  strides[i] + ' px'
+                ) : jump && game && i < 4 ? (
+                  i === 0 ? (
+                    '게임에서 생략'
+                  ) : (
+                    '속도에 따라'
+                  )
+                ) : (
+                  frame.ms + ' ms'
+                )}
               </span>
-              {!walk && !check && (combat || i === 4) && (
+              {!batch.active && !proposal && !walk && !check && (combat || i === 4) && (
                 <em
                   title={i + 1 + '컷 길이 조절'}
                   onPointerDown={(e) => {
