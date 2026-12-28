@@ -7,6 +7,7 @@ const studio: Studio = {
   recall:key=>ipc.invoke("recall",key),
   stop:()=>ipc.send('stop'),
   library: action => ipc.invoke('library', action),
+  reference:key=>ipc.invoke('reference',key),
   newWindow: () => ipc.invoke('newWindow'),
   open: id => ipc.invoke('open', id),
   save: (doc, pictures, thumb) => ipc.invoke('save', doc, pictures, thumb),

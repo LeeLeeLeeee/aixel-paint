@@ -1,3 +1,4 @@
+import { Background, landscape } from './Background'
 import { Motion } from './Motion'
 import { clearDraftHaze } from '../core/pixels'
 import { Start } from './Start'
@@ -10,7 +11,7 @@ import { Draw, Icon, Picture } from './Draw'
 import './style.css'
 
 const api = window.studio
-function Home({ start }: { start: (s: Session) => void }) {
+function Home({ open }: { open: (s: Session, heroes: Book['works']) => void }) {
   useEffect(() => api.onClose(() => api.close()), [])
   const [book, set] = useState<Book | null>(null),
     [error, fail] = useState(''),
@@ -41,6 +42,7 @@ function Home({ start }: { start: (s: Session) => void }) {
   useEffect(() => library('current'), [])
   const [character, kind] = useState(false)
   const target = book?.games.find((p) => p.gameId === game)
+  const start = (s: Session) => open(s, book?.works.filter((w) => w.hero) ?? [])
   function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
     const s = Session.create(name, c, target, bytes)
     if (character) {
@@ -89,6 +91,12 @@ function Home({ start }: { start: (s: Session) => void }) {
                 onClick={() => kind(true)}
               >
                 캐릭터
+              </button>
+              <button
+                disabled={drawing || target?.view === 'top'}
+                onClick={() => run(async () => start(landscape(target)))}
+              >
+                배경
               </button>
             </>
           ) : (
@@ -176,7 +184,7 @@ function Thumb({ bytes }: { bytes: Uint8Array }) {
   }, [bytes])
   return c ? <Picture source={c} /> : null
 }
-function Editor({ s, back }: { s: Session; back: () => void }) {
+function Editor({ s, back, heroes }: { heroes: Book['works']; s: Session; back: () => void }) {
   useSyncExternalStore(s.subscribe, s.get)
   const [busy, set] = useState(false)
   const [page, tab] = useState('draw'),
@@ -253,35 +261,41 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
           }}
         />
         <i />
-        <button
-          disabled={pending}
-          className={page === 'draw' ? 'active' : ''}
-          onClick={() => {
-            s.select(-1)
-            tab('draw')
-          }}
-        >
-          그리기
-        </button>
-        {doc.kind === 'character' && (
-          <button
-            disabled={pending}
-            className={page === 'motion' ? 'active' : ''}
-            onClick={() => {
-              if (s.selected < 0 && s.motion) s.select(s.active === 'jump' ? 2 : 0)
-              tab('motion')
-            }}
-          >
-            동작
-          </button>
+        {doc.scene ? (
+          <strong>배경 그리기</strong>
+        ) : (
+          <>
+            <button
+              disabled={pending}
+              className={page === 'draw' ? 'active' : ''}
+              onClick={() => {
+                s.select(-1)
+                tab('draw')
+              }}
+            >
+              그리기
+            </button>
+            {doc.kind === 'character' && (
+              <button
+                disabled={pending}
+                className={page === 'motion' ? 'active' : ''}
+                onClick={() => {
+                  if (s.selected < 0 && s.motion) s.select(s.active === 'jump' ? 2 : 0)
+                  tab('motion')
+                }}
+              >
+                동작
+              </button>
+            )}
+            <button
+              className={check ? 'active' : ''}
+              disabled={pending || (doc.kind === 'character' && !doc.motions.length)}
+              onClick={() => preview()}
+            >
+              게임에서 보기
+            </button>
+          </>
         )}
-        <button
-          className={check ? 'active' : ''}
-          disabled={pending || (doc.kind === 'character' && !doc.motions.length)}
-          onClick={() => preview()}
-        >
-          게임에서 보기
-        </button>
         <i />
         <button title="되돌리기" disabled={pending || !s.past.length} onClick={() => s.undo()}>
           <Icon name="undo" />
@@ -290,7 +304,7 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
           <Icon name="redo" />
         </button>
         <span>{s.status}</span>
-        {!check && (
+        {!doc.scene && !check && (
           <button className="primary" disabled={pending} onClick={() => preview()}>
             {doc.kind === 'character' && !doc.motions.length
               ? '동작 만들기'
@@ -315,7 +329,9 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
           </button>
         </div>
       )}
-      {page === 'draw' ? (
+      {doc.scene ? (
+        <Background s={s} hold={hold} heroes={heroes} />
+      ) : page === 'draw' ? (
         <Draw key={s.cut} s={s} onBusy={hold} />
       ) : doc.kind === 'character' ? (
         <Motion
@@ -335,6 +351,16 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
 }
 function App() {
   const [s, set] = useState<Session>()
-  return s ? <Editor s={s} back={() => set(undefined)} /> : <Home start={set} />
+  const [heroes, show] = useState<Book['works']>([])
+  return s ? (
+    <Editor heroes={heroes} s={s} back={() => set(undefined)} />
+  ) : (
+    <Home
+      open={(s, works) => {
+        show(works)
+        set(s)
+      }}
+    />
+  )
 }
 createRoot(document.getElementById('root')!).render(<App />)

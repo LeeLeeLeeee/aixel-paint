@@ -3,7 +3,7 @@ import {app, BrowserWindow, dialog} from 'electron'
 import {join} from 'node:path'
 import {existsSync, readFileSync, writeFileSync} from 'node:fs'
 import {appName} from '../shared/model'
-import {archive,list,recall,Work, book, createLibrary} from './library'
+import {reference,archive,list,recall,Work, book, createLibrary} from './library'
 
 app.setName(appName)
 if (process.env.PAINT_USER_DATA) app.setPath('userData', process.env.PAINT_USER_DATA)
@@ -17,6 +17,7 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
   wc.on('will-navigate', e=>e.preventDefault())
   let work: Work | undefined
   let run:AbortController|undefined
+  wc.ipc.handle('reference',(_,key)=>reference(root,key))
   wc.ipc.handle('list',(_,kind,cut)=>list(work?.dir??root,kind,cut))
   wc.ipc.handle('recall',(_,key)=>recall(work?.dir??root,key))
   wc.ipc.handle('generate',async(_,request)=>{

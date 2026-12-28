@@ -1,0 +1,18 @@
+.landscape{display:grid;flex:1;min-height:0;grid-template-columns:220px minmax(0,1fr) 250px}
+.landscape article{background:#eee7dc;display:grid;align-content:center;padding:24px;gap:14px}
+.scenery{position:relative;display:grid;place-items:center;background:repeating-conic-gradient(#faf6ef 0 25%,#f3eee6 0 50%) 0 0/24px 24px;box-shadow:0 3px 16px #61443116}
+.scenery b{position:absolute;color:#786c63}
+.scenery canvas{width:100%;max-height:calc(100vh - 236px);object-fit:contain}
+.landscape article span{min-width:72px;text-align:right;font-variant-numeric:tabular-nums}
+.landscape article input{margin:0}
+.landscape aside>button{width:100%;margin-block:5px;background:#f3ede6}
+.landscape aside>.primary{background:#ffb98b}
+.landscape aside>.hot{background:#ffe6d9}
+.landscape aside>button:hover{filter:brightness(.97)}
+.landscape aside canvas,.landscape em{display:grid;place-items:center;width:48px;height:38px;object-fit:contain;font-style:normal}
+.landscape aside{padding:14px 16px}
+.landscape select{max-width:100%}
+.landscape p{line-height:1.55;color:#786757}
+.landscape hr{border:0;border-bottom:1px solid #e8ded5;margin:18px 0}
+.landscape textarea{width:100%;resize:vertical;height:104px;border:1px solid #d7cbc2;border-radius:9px;padding:10px;line-height:1.45}
+.landscape aside input{display:block;margin:6px 0 16px}

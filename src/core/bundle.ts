@@ -12,7 +12,8 @@ import {
 import { join } from 'node:path'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
-import { id, painting, type Painting } from '../shared/model'
+import { id, names, painting, type Painting } from '../shared/model'
+import { wash } from './landscape'
 import { area } from './resize'
 
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2))
@@ -142,6 +143,34 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   return { files, kind: 'character', goal: 'move', motions }
 }
 
+function landscape(doc: Painting, src: Buffer, pictures: Buffer[]) {
+  const { scene, width, height } = doc
+  if (!scene || pictures.length !== 4 || scene.planes.some((p) => !p.image))
+    throw Error('네 겹을 다 그려 주세요.')
+  if (scene.planes.some((p) => p.speed && !p.joined)) throw Error('움직이는 겹의 양 끝을 이어 주세요.')
+  function panorama(bytes: Buffer, amount: number) {
+    const pic = scaled(doc, bytes, width, height)
+    wash(pic.data, amount)
+    return PNG.sync.write(pic)
+  }
+  const files: Record<string, Buffer> = { 'background.png': panorama(src, 0) }
+  const layers = scene.planes.map(({ part: id, speed, wash }, index) => {
+    const file = 'layer-' + id + '.png'
+    const bytes = panorama(pictures[index], wash)
+    files[file] = bytes
+    return {
+      id,
+      name: names[id],
+      file,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      speed,
+      ...(speed ? { repeat: 'x' } : {})
+    }
+  })
+  files['asset.json'] = json({ version: 1, kind: 'background', layers })
+  return { files, kind: 'background', motions: {} }
+}
+
 export function publish(
   root: string,
   libraryId: string,
@@ -153,7 +182,11 @@ export function publish(
   const doc = painting.parse(value),
     { id: key, game } = doc
   const { files, ...details } =
-    doc.kind === 'character' ? characterFiles(doc, src, pictures) : propFiles(doc, src)
+    doc.kind === 'background'
+      ? landscape(doc, src, pictures)
+      : doc.kind === 'character'
+        ? characterFiles(doc, src, pictures)
+        : propFiles(doc, src)
   const version = Math.max(edition(root, libraryId, key)?.version ?? 0, sent) + 1
   const manifest = {
     version: 2,
@@ -166,7 +199,9 @@ export function publish(
     rig: { body: null, weaponPart: false, hasPartRig: false },
     profile: game ? { gameId: game.gameId, version: game.version } : null,
     files: Object.fromEntries(
-      Object.entries(files).map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')])
+      Object.entries(files)
+        .filter(([name]) => !name.startsWith('layer-'))
+        .map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')])
     )
   }
   const exports = join(root, 'exports'),

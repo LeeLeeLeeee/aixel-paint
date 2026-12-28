@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'nod
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
-import type { Painting } from '../src/shared/model'
+import { joinStrip } from '../src/core/landscape'
+import { part, type Painting } from '../src/shared/model'
 
 function fixture(alpha = 255) {
   const root = mkdtempSync(join(tmpdir(), 'paint-'))
@@ -236,4 +237,75 @@ it('opens the single jump from version 2 with the same base, motion and cut iden
     motions: [{ kind: 'jump', id: jump.id, frames }]
   })
   expect(readWork({ schemaVersion: 3, drawing: got })).toEqual(got)
+})
+
+it('keeps one screen of landscape and lists layer hashes only inside asset.json', () => {
+  const { work, dir, doc, root, bytes } = fixture()
+  doc.kind = 'background'
+  doc.scene = {
+    text: '숲',
+    planes: part.options.map((part, i) => ({
+      part,
+      speed: i / 3,
+      image: randomUUID(),
+      wash: 0,
+      joined: i > 0
+    }))
+  }
+  doc.revision = work.save(doc, Object.fromEntries(doc.scene.planes.map((p) => [p.image!, bytes])), bytes)
+  work.send(doc.revision)
+  const read = (file: string) => readFileSync(join(dir, file))
+  expect(Object.keys(JSON.parse(read('export.json').toString()).files).sort()).toEqual([
+    'asset.json',
+    'background.png'
+  ])
+  expect(PNG.sync.read(read('background.png'))).toMatchObject({ width: 6, height: 9 })
+  const layers = JSON.parse(read('asset.json').toString()).layers
+  expect(layers.map((p: { id: string }) => p.id)).toEqual(part.options)
+  expect(layers[0]).not.toHaveProperty('repeat')
+  for (const layer of layers) {
+    if (layer.speed) expect(layer.repeat).toBe('x')
+    expect(layer.sha256).toBe(createHash('sha256').update(read(layer.file)).digest('hex'))
+  }
+  work.close()
+  const again = new Work(root, doc.id)
+  expect(again.open().doc.scene).toEqual(doc.scene)
+  doc.scene.planes[2].joined = false
+  const next = again.save(doc, {}, bytes)
+  expect(() => again.send(next)).toThrow('양 끝')
+  doc.revision = next
+  doc.scene.planes[2].joined = true
+  doc.scene.planes[2].wash = 30
+  const retry = again.save(doc, {}, bytes)
+  expect(again.send(retry).version).toBe(2)
+  const updated = JSON.parse(read('asset.json').toString()).layers
+  for (const [i, layer] of layers.entries()) {
+    expect(updated[i].sha256 !== layer.sha256).toBe(layer.id === 'trees')
+  }
+  again.close()
+})
+
+it('restores the shifted reference for a layer without mixing it with character edits', () => {
+  const { work, bytes } = fixture()
+  archive(
+    work.dir,
+    { text: '잇기', edit: { source: bytes, mask: bytes, part: 'trees', cut: randomUUID() } },
+    [bytes]
+  )
+  const [joined] = list(work.dir, 'background')
+  expect(joined).toMatchObject({ part: 'trees', joined: true })
+  expect(recall(work.dir, joined.id).edit?.source).toEqual(bytes)
+  work.close()
+})
+
+it('uses only the centre strip, meeting the source on matching paint', () => {
+  const w = 100,
+    base = new Uint8ClampedArray(w * 4 * 5),
+    patch = new Uint8ClampedArray(base.length).fill(255)
+  for (let y = 0; y < 5; y++) {
+    for (const x of [39 + y, 54 + y]) patch.fill(0, 4 * (y * w + x), 4 * (y * w + x + 1))
+  }
+  joinStrip(base, patch, w)
+  for (let y = 0; y < 5; y++)
+    for (let x = 0; x < w; x++) expect(base[4 * (y * w + x)]).toBe(x > 39 + y && x < 54 + y ? 255 : 0)
 })

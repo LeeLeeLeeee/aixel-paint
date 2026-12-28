@@ -32,13 +32,20 @@ const walk=jump.omit({airMs:true}).extend({
 const motion=z.discriminatedUnion('kind',[jump,walk])
 export type MotionData=z.infer<typeof motion>
 export type Jump=z.infer<typeof jump>
-export const painting = z.object({
-  kind:z.enum(['prop','character']),ground:foot.optional(),
+export const part=z.enum(['sky','hills','trees','land'])
+export type Part=z.infer<typeof part>
+export const names={sky:'하늘',hills:'먼 산',trees:'가까운 나무',land:'땅'}
+const plane=z.object({part,image:id.optional(),joined:z.boolean().optional(),speed:z.number().min(0).max(1),wash:z.number().int().min(0).max(80)})
+const scene=z.object({text:z.string().max(1200),planes:z.array(plane).length(4).refine(ps=>ps.every((p,i)=>p.part===part.options[i]))})
+export type Scene=z.infer<typeof scene>
+const documentShape = z.object({
+  kind:z.enum(['prop','character','background']),scene:scene.optional(),ground:foot.optional(),
   motions:z.array(motion).refine(ms=>new Set(ms.map(m=>m.kind)).size===ms.length), id, name: z.string().trim().min(1).max(80), width: size, height: size,
   outputWidth: size, outputHeight: size, game: profile.optional(), original: id,
   placement:placement.optional(), flat:z.boolean().optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
 })
-const oldPainting=painting.omit({kind:true,ground:true,motions:true}).extend({
+export const painting=documentShape.refine(d=>(d.kind==="background")===!!d.scene)
+const oldPainting=documentShape.omit({scene:true,kind:true,ground:true,motions:true}).extend({
   character:z.boolean().optional(),jump:jump.omit({kind:true}).extend({ground:foot}).optional()
 })
 export function migrate(raw:unknown):Painting{
@@ -53,22 +60,23 @@ export function motionFrames(doc:Painting){
   return doc.motions.flatMap(m=>m.frames.map(f=>f))
 }
 export function imagesOf(doc:Painting){
-  return new Set([doc.original,doc.layers[0].image,...motionFrames(doc).map(f=>f.image)])
+  return new Set([doc.original,doc.layers[0].image,...motionFrames(doc).map(f=>f.image),...(doc.scene?.planes.flatMap(p=>p.image?[p.image]:[])??[])])
 }
 export type Layer = z.infer<typeof layer>
 export type Pictures = Record<string, Uint8Array>
 export interface Book {
   name: string
   games: Profile[]
-  works: {id: string; name: string; thumbnail?: Uint8Array}[]
+  works: {id: string; name: string; hero?:{height:number;foot:number}; thumbnail?: Uint8Array}[]
 }
-export type RequestArt={text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
   recall(id:string):Promise<ArtResult>
   stop():void
   library(action: 'current' | 'create' | 'open'): Promise<Book | null>
+  reference(id:string):Promise<Uint8Array>
   newWindow(): Promise<void>
   open(id: string): Promise<{doc: Painting; pictures: Pictures;sent:Edition|null}>
   send(revision:number):Promise<Edition>
@@ -82,8 +90,8 @@ declare global {
   interface Window { studio: Studio }
 }
 
-export const archiveKind=z.enum(['prop','character','sheet','edit'])
+export const archiveKind=z.enum(['prop','character','sheet','edit','background'])
 export type ArtKind=z.infer<typeof archiveKind>
-export const entry=z.object({id,kind:archiveKind,motion:z.enum(['walk','jump']).optional(),cut:id.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
+export const entry=z.object({id,kind:archiveKind,joined:z.boolean().optional(),part:part.optional(),motion:z.enum(['walk','jump']).optional(),cut:id.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
 export type Entry=z.infer<typeof entry>
 export type ArtResult={pictures:Uint8Array[];edit?:{source:Uint8Array;mask:Uint8Array}}

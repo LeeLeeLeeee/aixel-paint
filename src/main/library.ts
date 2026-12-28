@@ -91,9 +91,20 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
   const { edit, text } = request
   const meta = entry.parse({
     id: randomUUID(),
-    kind: edit ? 'edit' : request.motion ? 'sheet' : request.character ? 'character' : 'prop',
+    part: request.background?.part ?? edit?.part,
+    joined: edit?.part ? true : undefined,
+    kind:
+      request.background || edit?.part
+        ? 'background'
+        : edit
+          ? 'edit'
+          : request.motion
+            ? 'sheet'
+            : request.character
+              ? 'character'
+              : 'prop',
     motion: request.motion?.kind,
-    cut: edit?.cut,
+    cut: edit?.part ? undefined : edit?.cut,
     text,
     count: pictures.length,
     at: Date.now()
@@ -134,8 +145,17 @@ export function recall(root: string, key: string) {
   }
   return {
     pictures: Array.from({ length: meta.count }, (_, i) => image(String(i))),
-    edit: meta.kind === 'edit' ? { source: image('source'), mask: image('mask') } : undefined
+    edit: meta.kind === 'edit' || meta.joined ? { source: image('source'), mask: image('mask') } : undefined
   }
+}
+
+export function reference(root: string, key: string) {
+  const dir = join(root, 'paintings', id.parse(key))
+  if (!lstatSync(dir).isDirectory()) throw Error('캐릭터 폴더를 확인해 주세요.')
+  const doc = readWork(read(join(dir, 'work.json')))
+  const file = join(dir, doc.layers[0].image + '.png')
+  if (doc.kind !== 'character' || !lstatSync(file).isFile()) throw Error('캐릭터 기준 그림을 확인해 주세요.')
+  return readFileSync(file)
 }
 
 export function book(root: string): Book {
@@ -148,15 +168,20 @@ export function book(root: string): Book {
     if (!entry.isDirectory() || !id.safeParse(entry.name).success) continue
     const dir = join(root, 'paintings', entry.name)
     if (!existsSync(join(dir, 'work.json'))) continue
-    let name = '열지 못한 그림'
+    let name = '열지 못한 그림',
+      hero
     try {
-      name = readWork(read(join(dir, 'work.json'))).name
+      const doc = readWork(read(join(dir, 'work.json')))
+      name = doc.name
+      if (doc.kind === 'character')
+        hero = { height: doc.outputHeight, foot: doc.ground?.[1] ?? doc.outputHeight }
     } catch {
       // One damaged picture must not hide the others. Opening it shows the reason.
     }
     const thumb = join(dir, 'thumb.png')
     works.push({
       id: entry.name,
+      hero,
       name,
       thumbnail: existsSync(thumb) && lstatSync(thumb).isFile() ? readFileSync(thumb) : undefined
     })
@@ -246,7 +271,9 @@ export class Work {
       doc,
       read(doc.layers[0].image),
       this.sentVersion(),
-      motionFrames(doc).map((f) => read(f.image))
+      doc.scene
+        ? doc.scene.planes.flatMap((p) => (p.image ? [read(p.image)] : []))
+        : motionFrames(doc).map((f) => read(f.image))
     )
     atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
     return result

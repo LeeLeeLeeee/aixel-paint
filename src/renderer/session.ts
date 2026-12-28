@@ -31,6 +31,8 @@ export async function decode(bytes: Uint8Array) {
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
 type Action = MotionData['kind']
 type Snapshot = {
+  scene: Painting['scene']
+  planes: (HTMLCanvasElement | undefined)[]
   base: HTMLCanvasElement
   image: string
   motions: MotionData[]
@@ -68,6 +70,7 @@ export class Session {
     public base: HTMLCanvasElement,
     private bytes?: Uint8Array
   ) {}
+  planes: Snapshot['planes'] = []
   active: Action = 'jump'
   sheets: Snapshot['sheets'] = {}
   get motion() {
@@ -116,6 +119,10 @@ export class Session {
       for (const m of doc.motions) {
         session.sheets[m.kind] = await Promise.all(m.frames.map((f) => decode(pictures[f.image])))
       }
+      if (doc.scene)
+        session.planes = await Promise.all(
+          doc.scene.planes.map((p) => (p.image ? decode(pictures[p.image]) : undefined))
+        )
       session.active = doc.motions[0]?.kind ?? 'jump'
       session.saved = new Set(Object.keys(pictures))
       session.sent = sent
@@ -154,6 +161,8 @@ export class Session {
   }
   private snapshot(): Snapshot {
     return {
+      scene: structuredClone(this.doc.scene),
+      planes: [...this.planes],
       base: this.base,
       image: this.doc.layers[0].image,
       motions: structuredClone(this.doc.motions),
@@ -186,6 +195,8 @@ export class Session {
     if (!snapshot) return
     // Keep the changed cut, not the one on screen, so going back again shows the change.
     ;(redo ? this.past : this.future).push({ ...this.snapshot(), cut: snapshot.cut })
+    this.doc.scene = snapshot.scene
+    this.planes = snapshot.planes
     this.doc.motions = snapshot.motions
     this.doc.layers[0].image = snapshot.image
     this.active = snapshot.active
@@ -226,6 +237,7 @@ export class Session {
         this.pending = false
         const doc = structuredClone(this.doc),
           c = this.base,
+          planes = [...this.planes],
           frames = doc.motions.flatMap((m) => this.sheets[m.kind]!)
         if (!doc.name.trim()) throw Error('그림 이름을 적어 주세요.')
         const scale = Math.min(96 / c.width, 96 / c.height)
@@ -235,6 +247,9 @@ export class Session {
         if (key !== doc.original && !this.saved.has(key)) pictures[key] = await png(c)
         for (const [i, f] of motionFrames(doc).entries()) {
           if (!this.saved.has(f.image)) pictures[f.image] = await png(frames[i])
+        }
+        for (const [i, p] of doc.scene?.planes.entries() ?? []) {
+          if (p.image && !this.saved.has(p.image)) pictures[p.image] = await png(planes[i]!)
         }
         const thumb = await png(canvas(Math.max(1, c.width * scale), Math.max(1, c.height * scale), c))
         this.doc.revision = await window.studio.save(doc, pictures, thumb)

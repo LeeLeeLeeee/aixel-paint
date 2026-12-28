@@ -5,12 +5,14 @@ import { message } from './session'
 export function History({
   kind,
   motion,
+  part,
   cut,
   busy,
   load,
   fail
 }: {
   kind: ArtKind
+  part?: Entry['part']
   motion?: Entry['motion']
   cut?: string
   busy: boolean
@@ -24,13 +26,20 @@ export function History({
       void window.studio
         .list(kind, cut)
         .then((data) => {
-          if (current) set(motion ? data.filter((d) => (d.motion ?? 'jump') === motion) : data)
+          if (current)
+            set(
+              part
+                ? data.filter((d) => d.part === part)
+                : motion
+                  ? data.filter((d) => (d.motion ?? 'jump') === motion)
+                  : data
+            )
         })
         .catch((e) => fail(message(e)))
     return () => {
       current = false
     }
-  }, [kind, motion, cut, busy, fail])
+  }, [kind, motion, part, cut, busy, fail])
   if (!items.length) return null
   return (
     <select
@@ -54,7 +63,7 @@ export function History({
       </option>
       {items.map((m) => (
         <option value={m.id} key={m.id}>
-          {new Date(m.at).toLocaleString()} · {m.text.slice(0, 38)}
+          {new Date(m.at).toLocaleString()} · {m.joined ? '이음' : m.text.slice(0, 38)}
         </option>
       ))}
     </select>
