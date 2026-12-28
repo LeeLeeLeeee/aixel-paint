@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Picture } from './Draw'
 import { looseEdges } from '../core/looseEdges'
 import type { FillArea } from '../core/pixels'
 import { canvas, type Session } from './session'
@@ -53,7 +54,7 @@ export function usePiece(s: Session, part: { base: HTMLCanvasElement; region?: F
     <div className="pieceGroup">
       <b>옮긴 조각을 놓을 곳</b>
       <div className="row">
-        <button aria-pressed={!separate} onClick={() => put('same')}>같은 층</button>
+        <button aria-pressed={!separate} onClick={() => put('same')}>같은 레이어</button>
         <button aria-pressed={side === 'front'} disabled={item?.clip} onClick={() => put('front')}>몸 앞</button>
         <button aria-pressed={side === 'back'} disabled={item?.clip} onClick={() => put('back')}>몸 뒤</button>
       </div>
@@ -69,4 +70,22 @@ export function usePiece(s: Session, part: { base: HTMLCanvasElement; region?: F
     </div>}
   </>
   return { panel, reset, base, side, changed, preview, mark: changed && show && !erase ? edges : undefined }
+}
+
+export function DonorCuts({ s, index, picking, choose }: {
+  s: Session; index: number; picking: boolean; choose: (index: number) => void
+}) {
+  const cuts = s.motion!.frames.map((f, i) => ({ f, i })).filter(c => c.i !== s.selected)
+  cuts.sort((a, b) => Math.abs(a.i - s.selected) - Math.abs(b.i - s.selected))
+  return <>
+    <div className="pieceCuts">
+      {cuts.map(({ f, i }) => (
+        <button key={i} aria-pressed={i === index} onClick={() => choose(i)}>
+          <Picture source={s.image(f.image)!} height={42} />{i+1}컷
+        </button>
+      ))}
+    </div>
+    {picking ? <small>{index+1}컷에서 가져올 부분만 고르세요. 이 컷은 바뀌지 않습니다.</small> :
+      <div className="row"><small>빈자리 뒤에 놓습니다.</small><button onClick={() => choose(index)}>다시 고르기</button></div>}
+  </>
 }
