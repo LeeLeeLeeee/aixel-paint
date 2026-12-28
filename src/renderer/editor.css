@@ -22,7 +22,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .drawEditor .palette{gap:7px}
 .palette button{border-radius:4px;flex:1;height:32px;border:1px solid #ffffff24}
 .palette button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:1px}
-.sample{height:68px}
+.sample{height:40px;display:block}
 .drawEditor input[type=color]{width:44px;height:30px;cursor:pointer}
 .drawEditor details{border-bottom:1px solid var(--line)}
 .drawEditor summary{display:flex;align-items:center;gap:6px;padding:12px 0;cursor:pointer}
@@ -40,3 +40,9 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .drawEditor~footer.status{order:1;flex:none}
 .neighbor{position:absolute;pointer-events:none;overflow:hidden}
 .neighbor canvas{inset:0;width:100%;height:100%}
+.colorBox{position:relative;height:clamp(90px,14vh,152px);border-radius:4px;touch-action:none;cursor:crosshair;background-image:linear-gradient(transparent,#000),linear-gradient(90deg,#fff,transparent)}
+.colorBox span{position:absolute;width:13px;height:13px;border:2px solid #fff;outline:1px solid #111;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+.drawEditor input.hue{appearance:none;display:block;width:100%;height:12px;background:linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta,red);margin:12px 0;border-radius:4px;cursor:pointer}
+.hue::-webkit-slider-thumb{appearance:none;width:7px;height:18px;outline:1px solid #111;border:2px solid #fff;border-radius:2px}
+.drawEditor :is(.palette,.hue)+h3{margin:10px 0 7px}
+.drawEditor .palette button{max-width:44px;height:26px}

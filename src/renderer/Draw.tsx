@@ -1,3 +1,5 @@
+import { Palette, recentColors, rememberColor } from './Palette'
+import { hex } from '../core/color'
 import { turnHeight } from '../core/turn'
 import { motionNames } from '../shared/model'
 import { useRedraw } from './Redraw'
@@ -42,7 +44,6 @@ const icons = {
   clear: 'bg_erase',
   spark: 'wand'
 } as const
-const colors = ['#482936', '#b95b39', '#ffedcd', '#e8574e', '#ffca60', '#51c5b4']
 const papers = ['#f1eadd', '#ffffff', '#302939', 'transparent']
 export function Draw({
   s,
@@ -68,7 +69,7 @@ export function Draw({
     ),
     [size, resize] = useState(eraseAt ? 4 : 14),
     [opacity, fade] = useState(100)
-  const [color, tint] = useState(colors[0]),
+  const [color, tint] = useState(() => recentColors()[0]),
     [paper, bg] = useState(eraseAt ? papers[2] : papers[3])
   const stage = useRef<HTMLElement>(null)
   const [fit, setFit] = useState(1)
@@ -134,7 +135,7 @@ export function Draw({
     if (!layer.visible) return
     if (tool === 'drop') {
       const [a, b, d, alpha] = ctx.getImageData(x, y, 1, 1).data
-      if (alpha) tint('#' + [a, b, d].map((v) => v.toString(16).padStart(2, '0')).join(''))
+      if (alpha) tint(hex([a, b, d]))
       pick('brush')
       return
     }
@@ -183,6 +184,7 @@ export function Draw({
     const c = ref.current!
     c.getContext('2d')!.restore()
     s.edit(canvas(c.width, c.height, c))
+    if (tool === 'brush') rememberColor(color)
   }
   function zoomTo(v?: number) {
     scale(v === undefined ? undefined : Math.max(0.025, Math.min(8, v)))
@@ -342,21 +344,14 @@ export function Draw({
       <aside>
         {!selecting && !preview && (
           <>
-            <h3>색</h3>
-            <div className="row palette">
-              {colors.map((c) => (
-                <button
-                  key={c}
-                  style={{ background: c }}
-                  title={c}
-                  aria-pressed={c === color}
-                  onClick={() => {
-                    tint(c)
-                    pick('brush')
-                  }}
-                />
-              ))}
-            </div>
+            <Palette
+              picture={picture}
+              color={color}
+              change={(c) => {
+                tint(c)
+                pick('brush')
+              }}
+            />
             <svg viewBox="0 0 220 96" className="sample">
               <path
                 d="M32 57 Q66 20 110 48 T188 36"
@@ -367,11 +362,6 @@ export function Draw({
                 opacity={opacity / 100}
               />
             </svg>
-            <p>
-              붓 색<i />
-              <small>{color}</small>
-              <input type="color" aria-label="붓 색" value={color} onChange={(e) => tint(e.target.value)} />
-            </p>
             <hr />
           </>
         )}
