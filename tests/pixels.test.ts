@@ -144,3 +144,19 @@ it('aligns the upper body without following the tail, stray dots or a single rai
   expect(turnMark(data, 100)).toMatchObject({ height: 80, tip: 2 })
   expect(cycleHeight([mark, mark, mark, { ...mark, height: 92 }])).toBe(80)
 })
+
+it('separates checkerboard matte from brown ink before fitting a turn sheet', () => {
+  const data = new Uint8ClampedArray(12 * 12 * 4)
+  for (let p = 0; p < 144; p++) data.set([250, 248, 247, 209], p * 4)
+  const ink = [86, 57, 40, 249]
+  for (let p = 17; p < 140; p += 12) data.set(ink, p * 4)
+  data.set([186, 171, 163, 235], 52 * 4)
+  data.set([247, 235, 233, 235], 51 * 4)
+  data.set([255, 248, 244, 255], 54 * 4)
+  const pixel = (p: number) => Array.from(data.slice(4 * p, 4 * p + 4))
+  expect(clearSheetHaze(data, 12)).toBe('cleared')
+  expect(pixel(51)[3]).toBe(0)
+  expect(pixel(52)).toEqual([86, 57, 40, 95])
+  expect(pixel(53)).toEqual(ink)
+  expect(pixel(54)).toEqual([255, 248, 244, 255])
+})

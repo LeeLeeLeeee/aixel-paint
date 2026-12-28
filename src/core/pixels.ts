@@ -276,6 +276,37 @@ export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: nu
     }
     if (n >= 25 && n < 1000 && matches) spots.push(Math.floor(hole[Math.floor(n/2)]/width)*width + Math.round(sum/n))
   }
+  // A pale checkerboard can be baked into the antialiasing, even above
+  // the flood threshold. Sample across the edge, from solid ink to exterior
+  // matte. Only unmix a translucent pixel that lies between those two colors.
+  const fringe = new Map<number, [number, number]>()
+  const steps = [-1, 1, -width, width, -width - 1, -width + 1, width - 1, width + 1]
+  // Nearly opaque matte can extend several pixels past the mixed edge.
+  function exterior(p: number, step: number) {
+    for (let distance = 2; distance <= 5; distance++) {
+      const q = p + distance * step
+      const b = q * 4
+      if (Math.abs(q % width - p % width) > distance || !data[b + 3] || data[b + 3] > 245 ||
+          Math.min(data[b], data[b + 1], data[b + 2]) < 200) break
+      if (seen[q] === 1) return q
+    }
+  }
+  for (let p = 0; p < count; p++) {
+    const k = p * 4
+    if (data[k + 3] < 215 || Math.max(data[k], data[k + 1], data[k + 2]) > 125) continue
+    for (const step of steps) {
+      const i = (p + step) * 4
+      if (!data[i + 3] || data[i + 3] > 245 || data[i] < 125) continue
+      const q = exterior(p, step)
+      if (q === undefined) continue
+      const b = q * 4
+      const coverage = Math.max(0, (data[b + 1] - data[i + 1]) / (data[b + 1] - data[k + 1]))
+      if (coverage >= 1 || Math.abs(data[i] - data[b] - coverage * (data[k] - data[b])) > 18 ||
+          Math.abs(data[i + 2] - data[b + 2] - coverage * (data[k + 2] - data[b + 2])) > 18) continue
+      if (!fringe.has(i)) fringe.set(i, [k, coverage * data[i + 3]])
+      for (let j = p + 2 * step; j !== q + step; j += step) fringe.set(j * 4, [k, 0])
+    }
+  }
   // Keep antialiasing beside solid ink. Only the original opaque pixels
   // anchor this ring, so a soft fringe cannot grow into the background.
   function inkNeighbours(p: number) {
@@ -297,6 +328,10 @@ export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: nu
       continue
     }
     data.fill(0, i, i + 4)
+  }
+  for (const [i, [k, alpha]] of fringe) {
+    data.set(data.subarray(k, k + 3), i)
+    data[i + 3] = alpha
   }
   return 'cleared'
 }
