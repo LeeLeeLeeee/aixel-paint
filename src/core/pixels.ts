@@ -360,6 +360,15 @@ export function fillRegion(
     for (let p = 0; p < queue.length; p++) if (accept(p)) queue[end++] = p
   }
   if (!changed) return false
+  // Fill beneath the antialiased edge of matching pen ink, without entering the outline.
+  if (background && tolerance) {
+    for (let p = 0; p < seen.length; p++) {
+      if (seen[p] !== 1) continue
+      const i = p * 4
+      const diff = Math.max(Math.abs(data[i] - color[0]), Math.abs(data[i + 1] - color[1]), Math.abs(data[i + 2] - color[2]))
+      if (diff <= tolerance) data[i + 3] += (255 - data[i + 3]) * opacity
+    }
+  }
   // Follow short ramps from the fill to an ink line. A mixed pixel retains the
   // line's contribution. Stop at the first contrast peak, never flood past it.
   if (!background && tolerance && seed[3] >= 230) {

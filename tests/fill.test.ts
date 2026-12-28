@@ -44,3 +44,8 @@ it('recolors disconnected pieces and their shadows in a different cut, excluding
   expect(fillRegion(p, 4, seed, 26, [220, 60, 40], 1)).toBe(false)
   expect(fillRegion(p, 4, new Uint8ClampedArray(4), 26, [220, 60, 40], 1)).toBe(false)
 })
+it('closes a transparent seam inside matching pen ink without crossing the edge', () => {
+  const p = Uint8ClampedArray.of(0, 0, 0, 0, 230, 80, 50, 140, 230, 80, 50, 255, 0, 0, 0, 0)
+  fillRegion(p, 4, 0, 26, [230, 80, 50], 1)
+  expect([...p]).toEqual([230, 80, 50, 255, 230, 80, 50, 255, 230, 80, 50, 255, 0, 0, 0, 0])
+})
