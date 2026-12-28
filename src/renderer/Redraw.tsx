@@ -146,8 +146,8 @@ export function useRedraw(s: Session, brush: () => void, hole?: HTMLCanvasElemen
     brush()
   }
   const cut = answer?.cut
-  const item = s.stack?.[0] ?? s.doc.layers[0]
-  const blocked = item.locked || !item.visible || s.layer !== s.stack?.[0]
+  const item = s.drawing ?? s.doc.layers[0]
+  const blocked = item.locked || !item.visible || s.layer !== s.drawing
   const request = <>
     <p>{hole ? '도려낸 자리는 포함했습니다. 더 바꿀 곳만 칠하세요.' : '바꿀 곳만 칠하세요. 보라색은 그림에 남지 않습니다.'}</p>
     <p>
@@ -242,7 +242,7 @@ export function useRedraw(s: Session, brush: () => void, hole?: HTMLCanvasElemen
             disabled={blocked || !result.changed || (!!result.conflicts && !pick)}
             onClick={() => {
               if (answer?.cutId !== s.cut) return
-              s.edit(result.next, s.stack?.[0])
+              s.edit(result.next, s.drawing)
               dismiss()
             }}
           >

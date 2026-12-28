@@ -539,7 +539,7 @@ export function UiKit({
                     onClick={() => {
                       const data = matchTail(pixels(bubble), pixels(s.bottom(kit.parts['bubble-tail']!)), bottom)
                       select('bubble-tail')
-                      s.edit(fromPixels(tail.width, tail.height, data), s.stack?.[0])
+                      s.edit(fromPixels(tail.width, tail.height, data), s.drawing)
                     }}
                   >
                     꼬리 색과 이음 맞추기

@@ -60,7 +60,7 @@ export function NewStage({
       const w = source.width * scale,
         h = source.height * scale
       replacement.getContext('2d')!.drawImage(source, (width - w) / 2, (height - h) / 2, w, h)
-      redo.edit(replacement, redo.stack?.[0])
+      redo.edit(replacement, redo.drawing)
       redo.doc.stage = { ...redo.doc.stage!, prompt, reference }
       start(redo)
       return

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { hex, rgb } from '../core/color'
 import { fillRegion, limitFill, type FillArea } from '../core/pixels'
 import { motionNames, type MotionData } from '../shared/model'
-import { compose, layer } from './layers'
+import { compose, drawingLayer, layer } from './layers'
 import { canvas, type Session } from './session'
 import { facingLabels } from './turnSheet'
 
@@ -50,9 +50,9 @@ function prepare(s: Session, cut: Cut, action: Fill | Paste, copies: Map<string,
     ctx.drawImage(ink, 0, 0)
   } else {
     const active = s.layer
-    item = active?.group ? stack?.find(l => l.group === active.group) : stack?.[0]
-    if (active && !active.group && active !== s.stack?.[0]) item = cut.id === s.cut ? active : undefined
-    if (!item && (active?.group || active !== s.stack?.[0])) return
+    item = active?.group ? stack?.find(l => l.group === active.group) : drawingLayer(stack)
+    if (active && !active.group && active !== s.drawing) item = cut.id === s.cut ? active : undefined
+    if (!item && (active?.group || active !== s.drawing)) return
     if (item && (item.locked || !item.visible || !item.opacity)) return
     const raw = item ? s.image(item.image)! : current
     const source = raw === action.after ? action.before : raw

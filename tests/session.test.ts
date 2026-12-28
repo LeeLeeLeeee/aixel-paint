@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { layer } from '../src/renderer/layers'
+import { layer, pieceName } from '../src/renderer/layers'
 import { Session } from '../src/renderer/session'
 import type { Painting } from '../src/shared/model'
 
@@ -47,6 +47,23 @@ it('replaces the underlying picture and moves hidden annotations by the change i
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('keeps redrawing and measuring the body when a moved piece sits behind it', () => {
+  const { s, images } = session(3)
+  const cut = { id: 'd', image: 'p0' }
+  const back = layer('p1', pieceName), body = layer('p0', '그림')
+  s.doc.stacks = { d: [back, body] }
+  expect(s.bottom(cut)).toBe(images.p0)
+  expect(s.layer).toBe(body)
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }) }) })
+  try {
+    s.replaceBottom({ ...cut, image: 'p2' }, cut)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+  expect(body.image).toBe('p2')
+  expect(back.image).toBe('p1')
 })
 
 it('keeps an attack request typed after the step being undone', () => {

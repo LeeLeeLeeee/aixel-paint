@@ -8,6 +8,12 @@ export function layer(image: string, name: string): PaintLayer {
 }
 
 export type PieceSide = 'front' | 'back'
+export const pieceName = '옮긴 조각'
+// A piece put behind the body sits lowest, but redrawing and measuring still need the body.
+export function drawingLayer(stack?: PaintLayer[]) {
+  if (!stack?.[0].name.startsWith(pieceName)) return stack?.[0]
+  return stack.find(l => l.name === '그림') ?? stack[0]
+}
 export function insertPiece(stack: PaintLayer[], active: PaintLayer, next: PaintLayer, side: PieceSide) {
   let at = stack.indexOf(active)
   if (side === 'front') {

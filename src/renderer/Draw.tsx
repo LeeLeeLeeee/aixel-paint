@@ -131,8 +131,8 @@ export function Draw({
   const redraw = useRedraw(s, () => pick('brush'))
   useLayoutEffect(() => {
     redraw.mark(false)
-  }, [s.cut, s.stack?.[0].id])
-  const bottom = s.layer === s.stack?.[0]
+  }, [s.cut, s.drawing?.id])
+  const bottom = s.layer === s.drawing
   useLayoutEffect(() => {
     if (tool === 'spark' && (!bottom || layer.locked || !layer.visible)) pick('brush')
   }, [bottom, layer.locked, layer.visible, tool])

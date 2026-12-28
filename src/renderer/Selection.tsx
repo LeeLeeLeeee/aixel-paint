@@ -122,7 +122,7 @@ export function useSelection(
   const [showGaps, highlight] = useState(true)
   const [before, compare] = useState(false)
   const edit = useRedraw(s, () => {}, ai ? piece.base : undefined)
-  const bottom = s.layer === s.stack?.[0]
+  const bottom = s.layer === s.drawing
   const changed = part && main && (pasted || piece.changed || !!donor || ai)
   function closeRepair() {
     if (!ai) return
@@ -223,7 +223,7 @@ export function useSelection(
   function copy() {
     if (!part || !box) return
     const { patch, box: original, path } = part
-    const wholeLayer = s.layer && s.layer !== s.stack?.[0] && !inkBounds(part.base)
+    const wholeLayer = s.layer && s.layer !== s.drawing && !inkBounds(part.base)
     clipboard.set(s, {
       source: { patch, box: original, path }, box, pad: frame?.pad,
       original: changed ? undefined : { cut: s.cut, picture, layer: wholeLayer ? s.layer?.id : undefined }
@@ -240,7 +240,7 @@ export function useSelection(
   }
   function remove() {
     if (!part) return
-    if (!pasted) s.edit(part.base)
+    if (!pasted) s.edit(piece.base!)
     end(false)
   }
   function shift(b: Box, x: number, y: number) {
@@ -256,7 +256,7 @@ export function useSelection(
       )
         return
       if (e.key === 'Escape') return end(false)
-      if (sampling || ai) return
+      if (sampling || (ai && e.key !== 'Enter')) return
       if (!drag.current && (e.metaKey || e.ctrlKey)) {
         if (e.code === 'KeyC' && box && !donor) {
           e.preventDefault()
@@ -274,7 +274,7 @@ export function useSelection(
         if (donor) return borrow({ index: donor.index })
         return remove()
       }
-      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))) {
+      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible:not([aria-pressed=true])'))) {
         e.preventDefault()
         return end(true)
       }

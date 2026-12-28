@@ -1,4 +1,4 @@
-import { compose, layer, insertPiece, type PieceSide, type Target } from './layers'
+import { compose, layer, insertPiece, drawingLayer, pieceName, type PieceSide, type Target } from './layers'
 import { motionKey, viewMotion, drawnView, type View, type Attack, type Padding } from '../shared/model'
 import { piece, type Piece } from '../shared/ui'
 import { type Facing, motionName, imagesOf, dropPlainStacks, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
@@ -171,10 +171,11 @@ export class Session {
   }
   get stack() { return this.doc.stacks?.[this.cut] }
   get layer() {
-    return this.stack?.find(l => l.id === this.picked[this.cut]) ?? this.stack?.[0]
+    return this.stack?.find(l => l.id === this.picked[this.cut]) ?? this.drawing
   }
   get ink() { return this.image(this.layer?.image) ?? this.picture }
-  bottom(t: Target) { return this.images[this.doc.stacks?.[t.id]?.[0].image ?? t.image] }
+  get drawing() { return drawingLayer(this.stack) }
+  bottom(t: Target) { return this.images[drawingLayer(this.doc.stacks?.[t.id])?.image ?? t.image] }
   get bottomBase() { return this.bottom(this.doc.turn?.[0] ?? {id:this.doc.id, image:this.doc.layers[0].image}) }
   get bottomFrames() { return this.motion?.frames.map(f => this.bottom(f)) ?? [] }
   ensureStack(t: Target) {
@@ -211,8 +212,10 @@ export class Session {
     const { width, height } = this.images[t.image]
     const x = (t.pad?.left ?? 0) - (old?.pad?.left ?? 0)
     const y = (t.pad?.top ?? 0) - (old?.pad?.top ?? 0)
-    stack[0].image = t.image
-    for (const item of stack.slice(1)) {
+    const drawing = drawingLayer(stack)!
+    drawing.image = t.image
+    for (const item of stack) {
+      if (item === drawing) continue
       const c = this.images[item.image]
       if (!x && !y && c.width === width && c.height === height) continue
       const next = canvas(width, height)
@@ -340,8 +343,8 @@ export class Session {
     const target = this.selectedPiece ?? this.motion?.frames[this.selected] ?? this.view ?? this.doc.layers[0]
     if (piece) {
       const stack = this.ensureStack(this.target)
-      item ??= stack[0]
-      const next = layer(this.add(piece.image), '옮긴 조각')
+      item ??= drawingLayer(stack)!
+      const next = layer(this.add(piece.image), pieceName)
       insertPiece(stack, item, next, piece.side)
       this.picked[this.cut] = next.id
     }
@@ -349,7 +352,7 @@ export class Session {
       item.image = this.add(c)
       this.refresh(this.target)
     } else target.image = this.add(c)
-    if (item === this.stack?.[0] && 'spots' in target && target.spots?.length) {
+    if (item === this.drawing && 'spots' in target && target.spots?.length) {
       const ctx = c.getContext('2d')!
       target.spots = target.spots.filter(([x,y]) => ctx.getImageData(x, y, 1, 1).data[3] > 0)
     }
