@@ -68,6 +68,8 @@ it('sizes an action by its head when the first pose crouches or lifts a prop', (
   const stand = figure(60)
   const height = (cut: typeof stand) => turnMark(cut.data, width).height
   expect(actionHeight(stand, [stand], 120)).toBe(120)
+  // A five-step correction shrinks the final picture by only 13.7%.
+  expect(actionHeight(stand, [stand], 104)).toBe(104)
   for (const cut of [figure(30), figure(60, 30)]) {
     expect(Math.abs(height(cut) / 120 - 1)).toBeGreaterThan(0.2)
     expect(Math.abs(actionHeight(stand, [cut], height(cut)) / 120 - 1)).toBeLessThan(0.06)

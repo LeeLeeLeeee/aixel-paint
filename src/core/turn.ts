@@ -234,5 +234,5 @@ export function actionHeight(stand: Pixels, cuts: Pixels[], pose: number) {
     }
   }
   // A best match at either end of the range is not a match.
-  return Math.abs(found) < 5 || found === -10 || found === 12 ? pose : pose * 1.03 ** found
+  return Math.abs(1.03 ** -found - 1) <= 0.15 || found === -10 || found === 12 ? pose : pose * 1.03 ** found
 }
