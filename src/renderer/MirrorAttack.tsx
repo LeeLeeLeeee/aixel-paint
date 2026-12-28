@@ -62,6 +62,7 @@ export function MirrorAttack({ s, target, opposite, action, close }: MirrorPrevi
     if (pair?.kind === 'attack') others.push(pair)
     else kept.push(motionName(m))
   }
+  const reactions = target.motions.filter(m => m.kind === 'hit' || m.kind === 'defeat').map(motionName)
   const current = s.motionFor(target)
   useEffect(() => { dialog.current?.showModal() }, [])
   return (
@@ -84,6 +85,7 @@ export function MirrorAttack({ s, target, opposite, action, close }: MirrorPrevi
         {missingWalk && <small>{labels[opposite.dir]} 걷기가 아직 없어요.</small>}
         {!!others.length && <label><input type="checkbox" checked={all}
           onChange={e => includeOthers(e.target.checked)} />다른 공격도 함께 뒤집기 · {others.map(motionName).join(', ')}</label>}
+        {together && !!reactions.length && <small>함께 바뀌지 않음 · {reactions.join(', ')}</small>}
         {!!kept.length && <small>맞은편 그림이 없어 유지 · {kept.join(', ')}</small>}
       </div>
       <p><ToolIcon name="alert" />{together

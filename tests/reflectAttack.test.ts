@@ -59,7 +59,9 @@ it('reflects only one attack with independent layers, padding, timing and stable
   const key = target.frames[0].id
   s.doc.stacks = { [first.id]: [layer(first.image, '그림'), star], [key]: [layer(target.frames[0].image, '전')] }
   const before = structuredClone(s.doc)
+  s.notes = { n: '왼뒤: 3컷 그림의 일부가 잘렸습니다.', e: '오른뒤' }
   reflectAttack(s, turn[2], source)
+  expect(s.notes).toEqual({ n: undefined, e: '오른뒤' })
   expect(ctx.scale).toHaveBeenCalledWith(-1, 1)
   expect(ctx.translate).toHaveBeenCalledWith(108, 0)
   expect(s.motion?.id).toBe(target.id)

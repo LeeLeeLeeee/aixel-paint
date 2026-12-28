@@ -69,6 +69,8 @@ export function reflectAttack(s: Session, target: View, source: Attack, together
   }
   copy(source)
   others.forEach(copy)
+  // A note about the replaced drawing, such as a cropped weapon, no longer applies.
+  s.notes = { ...s.notes, [target.dir]: undefined }
   s.dir = target.dir
   s.selected = source.strike
   s.changed()

@@ -5,7 +5,7 @@ import { silhouette, standingCuts } from '../core/standing'
 import { strikeSide } from '../core/strikeSide'
 import { turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { drawnView, motionName, motionNames, readyMotions, type View } from '../shared/model'
+import { drawnView, motionName, motionNames, readyMotions, type Padding, type View } from '../shared/model'
 import { Picture } from './Draw'
 import { oppositeAttack } from './reflectAttack'
 import { MirrorAttack, type MirrorPreview } from './MirrorAttack'
@@ -112,14 +112,19 @@ export function Turn({
   const warnings = useMemo(() => {
     const issues = new Map<View, string>()
     if (!attack) return issues
-    function sample(id: string) {
-      return canvas(96, 96, s.image(id)).getContext('2d')!.getImageData(0, 0, 96, 96).data
+    // Leave out added space, which would shift and squash the character.
+    function sample({ image, pad }: { image: string; pad?: Padding }) {
+      const art = s.image(image)!
+      const x = 96 / doc.width, y = 96 / doc.height
+      const ctx = canvas(96, 96).getContext('2d')!
+      ctx.drawImage(art, -(pad?.left ?? 0) * x, -(pad?.top ?? 0) * y, art.width * x, art.height * y)
+      return ctx.getImageData(0, 0, 96, 96).data
     }
     for (const v of views) {
       const a = find(v)
       if (v.flip || a?.kind !== 'attack' || !a.frames[a.strike]) continue
       const before = a.frames[a.strike - 1] ?? v
-      const side = strikeSide(v.dir, quarter, sample(before.image), sample(a.frames[a.strike].image))
+      const side = strikeSide(v.dir, quarter, sample(before), sample(a.frames[a.strike]))
       if (side) issues.set(v, `${labels[v.dir].slice(2)} 타격이 ${side}을 향해요.`)
     }
     return issues

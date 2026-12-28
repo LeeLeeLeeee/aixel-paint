@@ -43,3 +43,16 @@ it('ignores a static offhand, tiny marks, large body, scattered colour and oppos
     [cut(), cut([78, 60])]
   ]) expect(strikeSide('w', false, before, after)).toBeUndefined()
 })
+
+it('stays quiet when an uncoloured weapon reaches the intended side and a coloured tail trails behind', () => {
+  function sword(pixels: Uint8ClampedArray, left: number, top: number, width: number, height: number) {
+    for (let y = top; y < top + height; y++) {
+      for (let x = left; x < left + width; x++) pixels.set([175, 180, 185, 255], (y * 96 + x) * 4)
+    }
+    return pixels
+  }
+  const windup = sword(cut([48, 50]), 60, 10, 6, 24)
+  const tail: [number, number] = [20, 56]
+  expect(strikeSide('e', true, windup, sword(cut(tail), 62, 48, 30, 6))).toBeUndefined()
+  expect(strikeSide('e', true, windup, sword(cut(tail), 48, 48, 14, 6))).toBe('왼쪽')
+})

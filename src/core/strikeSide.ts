@@ -29,6 +29,19 @@ function patches(pixels: Uint8ClampedArray) {
   })
 }
 
+// How far the outline reaches from the centre towards the intended side.
+function reach(pixels: Uint8ClampedArray, vertical: boolean, positive: boolean) {
+  const size = Math.sqrt(pixels.length / 4)
+  let far = -0.5
+  for (let i = 3; i < pixels.length; i += 4) {
+    if (pixels[i] < 160) continue
+    const p = (i - 3) / 4
+    const offset = ((vertical ? Math.floor(p / size) : p % size) + 0.5) / size - 0.5
+    far = Math.max(far, positive ? offset : -offset)
+  }
+  return far
+}
+
 export function strikeSide(dir: Facing, quarter: boolean, before: Uint8ClampedArray, hit: Uint8ClampedArray) {
   // In quarter view the weapon's height can reverse its vertical displacement.
   const vertical = !quarter && (dir === 'n' || dir === 's')
@@ -45,6 +58,8 @@ export function strikeSide(dir: Facing, quarter: boolean, before: Uint8ClampedAr
     wrong = true
   }
   if (!wrong) return
+  // A grey weapon or bare paw may be the strike, with a coloured tail or cape trailing behind.
+  if (reach(hit, vertical, positive) - reach(before, vertical, positive) > 0.14) return
   if (vertical) return positive ? '위쪽' : '아래쪽'
   return positive ? '왼쪽' : '오른쪽'
 }
