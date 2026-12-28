@@ -27,6 +27,13 @@ export function padded(doc:{width:number;height:number}, pad?:Padding){
   if(!pad)return {width:doc.width,height:doc.height}
   return {width:doc.width+pad.left+pad.right,height:doc.height+pad.top+pad.bottom}
 }
+// The last foot position inside a cut, in output pixels. Space added below or to the right counts.
+export function footLimit(doc:{width:number;height:number;outputWidth:number;outputHeight:number}, pad?:Padding):[number,number]{
+  return [
+    doc.outputWidth-1+Math.floor((pad?.right??0)*doc.outputWidth/doc.width),
+    doc.outputHeight-1+Math.floor((pad?.bottom??0)*doc.outputHeight/doc.height)
+  ]
+}
 const cut=z.object({id,image:id,pad:padding.optional(),foot,ms:z.number().int().min(20).max(2000)})
 const jump=z.object({
   id,kind:z.literal('jump'),scale:z.number().int().min(60).max(140),airMs:z.number().int().min(1).max(10000),

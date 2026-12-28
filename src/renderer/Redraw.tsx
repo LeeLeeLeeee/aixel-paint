@@ -191,6 +191,9 @@ export function useRedraw(s: Session, brush: () => void) {
             fail={fail}
             load={async (m, res) => {
               if (!res.edit || m.cut !== s.cut) return
+              const source = await decode(res.edit.source)
+              if (source.width !== width || source.height !== height)
+                throw Error('이 제안을 받은 뒤 컷에 여백이 붙었거나 빠졌습니다. 그때 그림으로 되돌린 뒤 열어 주세요.')
               cancelled.current = false
               const binary = read(await decode(res.edit.mask))
               for (let i = 0; i < binary.length; i += 4) binary[i + 3] = binary[i]
@@ -198,7 +201,7 @@ export function useRedraw(s: Session, brush: () => void) {
               choose(undefined)
               slide(50)
               write(m.text)
-              await present(m.cut, res.pictures[0], await decode(res.edit.source), binary)
+              await present(m.cut, res.pictures[0], source, binary)
             }}
           />
           <p>바꿀 곳만 칠하세요. 보라색은 그림에 남지 않습니다.</p>

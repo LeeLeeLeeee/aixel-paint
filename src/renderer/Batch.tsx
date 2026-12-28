@@ -69,6 +69,8 @@ async function edit(
   if (Math.abs(rx / ry - 1) > 0.01) throw Error('받은 그림의 칸 비율이 다릅니다. 다시 요청해 주세요.')
   if (crops && (rx < 1 || ry < 1))
     throw Error('받은 그림이 작아 고친 곳이 흐려집니다. 컷 수를 줄여 다시 요청해 주세요.')
+  if (!answer.getContext('2d')!.getImageData(0, 0, answer.width, answer.height).data.some((v, k) => k % 4 === 3 && v > 8))
+    throw Error('받은 그림이 비어 있습니다. 다시 요청해 주세요.')
   for (const { i, x, y, sx, sy, sw, sh } of tiles) {
     const frame = frames[i],
       { width: w, height: h } = frame

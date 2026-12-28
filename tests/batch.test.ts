@@ -17,12 +17,14 @@ it('keeps two selected details at native resolution, including the extended edge
 })
 
 it('fits native selections for one to eight frames and refuses to shrink distant marks', () => {
-  const boxes = frames.map((_, i) => ({ i, x: 0, y: 0, w: 512, h: 512 }))
   for (let n = 1; n <= 8; n++) {
     const { cols, rows, w, h } = grid(n)
     expect(cols * rows).toBeGreaterThanOrEqual(n)
-    expect(Math.min(w, h)).toBeGreaterThanOrEqual(512)
-    expect(windows(frames, boxes.slice(0, n))).toEqual(boxes.slice(0, n).map(({ i }) => ({ i, x: 0, y: 0 })))
+    // Sizes seen from the AI: 1254×1254, 1536×1024 and 1774×887.
+    expect(cols * w * rows * h).toBeLessThanOrEqual(1774 * 887)
+    const boxes = frames.slice(0, n).map((_, i) => ({ i, x: 0, y: 0, w, h }))
+    expect(windows(frames, boxes)).toEqual(boxes.map(({ i }) => ({ i, x: 0, y: 0 })))
   }
+  const boxes = [0, 2, 4].map((i) => ({ i, x: 0, y: 0, w: 512, h: 512 }))
   expect(() => windows(frames, [...boxes, { i: 4, x: 512, y: 0, w: 1, h: 1 }])).toThrow('5번째 컷')
 })

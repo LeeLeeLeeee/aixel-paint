@@ -78,6 +78,8 @@ export class Session {
   active: Action = 'jump'
   // Survives a visit to the drawing page so a redraw asks for the same attack.
   weapon = ''
+  // Pictures the user left touching the edge. A redrawn cut has a new id and is checked again.
+  ignored = new Set<string>()
   get motion() {
     return this.doc.motions.find((m) => m.kind === this.active)
   }

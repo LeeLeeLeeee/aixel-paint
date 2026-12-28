@@ -7,7 +7,7 @@ import { Picture, Icon } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
 import { canvas, message, png, type Session } from './session'
-import { motionKind, motionNames } from '../shared/model'
+import { footLimit, motionKind, motionNames } from '../shared/model'
 import { originalPixels, readSheet, type Sheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
 import { silhouette, standingHeight, alignment as align, upright } from '../core/standing'
@@ -402,7 +402,6 @@ function Timeline({
     [imageIds, w, h, jump]
   )
   const { ground, air } = 'airMs' in j ? misalignment(j, marks, w, h) : { ground: false, air: [] }
-  const [ignored, ignore] = useState<string[]>([])
   const cropped = useMemo(
     () =>
       images.flatMap((c, i) => {
@@ -413,7 +412,7 @@ function Timeline({
         return cut ? [i] : []
       }),
     [imageIds]
-  ).filter((i) => !ignored.includes(frames[i].image))
+  ).filter((i) => !s.ignored.has(frames[i].image))
   const pair = useMemo(() => {
     if (!proposal) return
     const pics = [s.frames[index], proposal.frames[index]]
@@ -453,7 +452,9 @@ function Timeline({
     if (check || proposal || jump) return
     const measure = (c: HTMLCanvasElement, i?: number) => {
       const data = originalPixels(c, d, i === undefined ? undefined : frames[i].pad)
-      return { shape: silhouette(data, d.width, h), mark: landmarks(data, d.width, d.height, w, h) }
+      // Include what was drawn in the added space, or a mended hat still counts as missing height.
+      const full = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+      return { shape: silhouette(full, c.width, (h * c.height) / d.height), mark: landmarks(data, d.width, d.height, w, h) }
     }
     return {
       base: measure(s.base),
@@ -695,8 +696,8 @@ function Timeline({
                     const a = mark.current
                     if (!a) return
                     const foot: [number, number] = [
-                      limit(a.pos[0] + (e.clientX - a.x) * a.ratio, w - 1),
-                      limit(a.pos[1] + (e.clientY - a.y) * a.ratio, h - 1)
+                      limit(a.pos[0] + (e.clientX - a.x) * a.ratio, footLimit(d, f.pad)[0]),
+                      limit(a.pos[1] + (e.clientY - a.y) * a.ratio, footLimit(d, f.pad)[1])
                     ]
                     if (foot[0] === f.foot[0] && foot[1] === f.foot[1]) return
                     if (f.foot === a.pos) s.remember()
@@ -818,7 +819,7 @@ function Timeline({
                         <NumberBox
                           label={'발 ' + key}
                           min={0}
-                          max={(i ? h : w) - 1}
+                          max={footLimit(d, f.pad)[i]}
                           value={f.foot[i]}
                           set={(v) => change(() => (f.foot[i] = v))}
                         />
@@ -885,7 +886,10 @@ function Timeline({
                   <button className="green" disabled={playing} onClick={() => void extend()}>
                     {cropped.length > 1 && broken + 1 + '번째 · '}여백을 늘려 이어 그리기
                   </button>
-                  <button disabled={playing} onClick={() => ignore([...ignored, frames[broken].image])}>
+                  <button disabled={playing} onClick={() => {
+                      s.ignored.add(frames[broken].image)
+                      s.notify()
+                    }}>
                     이 컷은 그대로 두기
                   </button>
                   <History

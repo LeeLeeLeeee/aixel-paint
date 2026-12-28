@@ -543,5 +543,15 @@ it('saves and reopens two extended cuts without moving any other cut relative to
     expect(after.data[4 * (4 * i + 1) + 3]).toBe(i === 1 || i === 3 ? 85 : 0)
   }
   expect(old.width).toBe(12)
+  // Boots cut at the bottom end lower once they are mended, so the foot may enter the added space.
+  const f = doc.motions[0].frames[4]
+  const tall = new PNG({ width: 6, height: 12 })
+  tall.data.fill(255)
+  Object.assign(f, { pad: { left: 0, top: 0, right: 0, bottom: 3 }, image: randomUUID(), foot: [1, 3] })
+  doc.revision = reopened.save(doc, { [f.image]: PNG.sync.write(tall) }, bytes)
+  reopened.send(doc.revision)
+  f.foot = [1, 4]
+  doc.revision = reopened.save(doc, {}, bytes)
+  expect(() => reopened.send(doc.revision)).toThrow('발 위치')
   reopened.close()
 })

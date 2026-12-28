@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
-import { id, names, motionNames, painting, padded, type Padding, type Painting } from '../shared/model'
+import { id, names, motionNames, painting, padded, footLimit, type Padding, type Painting } from '../shared/model'
 import { wash } from './landscape'
 import { area, type SamplingGrid } from './resize'
 
@@ -99,7 +99,8 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   )
     throw Error('기준 그림과 동작을 확인해 주세요.')
   function cell([x, y]: number[], scale: number, pad?: Padding) {
-    if (x >= w || y >= h) throw Error('발 위치를 그림 안에 두세요.')
+    const [right, bottom] = footLimit(doc, pad)
+    if (x > right || y > bottom) throw Error('발 위치를 그림 안에 두세요.')
     const width = Math.round(w * scale),
       height = Math.round(h * scale)
     const base = { x: Math.round(x * scale), y: Math.round(y * scale), width, height }

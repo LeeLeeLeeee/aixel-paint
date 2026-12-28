@@ -5,6 +5,8 @@ export type Box = Crop & { w: number; h: number }
 export function grid(count: number) {
   const cols = count <= 2 ? count : Math.ceil(count / 2)
   const rows = count <= 2 ? 1 : 2
+  // The AI draws about 1.57 million pixels, so eight 512 px cells always come back smaller.
+  if (count > 6) return { cols, rows, w: 440, h: 440 }
   return { cols, rows, w: count === 1 ? 1024 : count === 2 ? 768 : 512, h: 1024 / rows }
 }
 
