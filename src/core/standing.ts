@@ -9,7 +9,9 @@ export const upright: Record<MotionData['kind'], number[]> = {
   jump: []
 }
 export function standingCuts(m: MotionData) {
-  return m.kind === 'attack' ? [0, m.frames.length - 1] : upright[m.kind]
+  if (m.kind !== 'attack') return upright[m.kind]
+  // A linked attack starts in the pose of the one before it, and a strike may stretch or crouch.
+  return [0, m.frames.length - 1].filter(i => i !== m.strike && (i || !m.start))
 }
 export function silhouette(data: Uint8ClampedArray, width: number, outputHeight: number) {
   const height = data.length / 4 / width
@@ -132,8 +134,8 @@ export function heightWarnings(doc: Painting, measure: (image: string) => number
       if (!frames.length || omitted?.has(motionKey(m))) return []
       const poses = kind === 'jump' ? frames : standingCuts(m).map(i => frames[i])
       const heights = poses.map(f => measure(f.image) * scale / 100)
-      // Jump has no upright pose. Don't flag an isolated tuck or stretch.
-      if (kind === 'jump' && Math.min(...heights) <= base * 1.1 && Math.max(...heights) >= base * 0.9) return []
+      // One pose near the standing height is enough. The others may tuck, crouch or stretch.
+      if (Math.min(...heights) <= base * 1.1 && Math.max(...heights) >= base * 0.9) return []
       const current = Math.round(heights.reduce((a, b) => a + b, 0) / heights.length)
       if (!current || Math.abs(current - base) * 10 <= base) return []
       return [{ dir: view.dir, kind, base, current, ...(m.kind === 'attack' && m.name ? {name:m.name} : {}) }]

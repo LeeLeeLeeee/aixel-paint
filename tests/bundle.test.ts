@@ -1022,3 +1022,45 @@ it.each(['top-down','quarter'] as const)('keeps separate attacks and prior skill
   work.send(doc.revision)
   expect(ids()['찌르기']).toEqual(first['찌르기'])
 })
+
+it('still reports unsent edits after sending one attack', () => {
+  const { work, doc, bytes } = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 2]
+  doc.placement = undefined
+  const attack = (name: string) => ({
+    name, kind: 'attack' as const, id: randomUUID(), scale: 100, strike: 1,
+    frames: Array.from({ length: 3 }, () => ({
+      id: randomUUID(), image: randomUUID(), foot: [1, 2] as [number, number], ms: 60
+    }))
+  })
+  const weak = attack('약한 주먹'), strong = attack('센 주먹')
+  doc.motions.push(weak, strong)
+  doc.revision = work.save(doc, Object.fromEntries(doc.motions.flatMap(m => m.frames.map(f => [f.image, bytes]))), bytes)
+  const full = work.send(doc.revision)
+  weak.frames[0].ms = 130
+  doc.revision = work.save(doc, {}, bytes)
+  expect(work.send(doc.revision, strong.id)).toEqual({ version: 2, revision: full.revision })
+  expect(work.open().sent?.revision).not.toBe(doc.revision)
+  expect(work.send(doc.revision).revision).toBe(doc.revision)
+  work.close()
+})
+
+it('ignores crouches, strikes and linked first poses when checking heights', () => {
+  const { doc } = fixture()
+  doc.kind = 'character'
+  const heights: Record<string, number> = { [doc.original]: 300, 0: 220, 1: 200, 2: 290 }
+  const frames = [0, 1, 2].map(i => ({
+    id: randomUUID(), image: String(i), foot: [1, 2] as [number, number], ms: 60
+  }))
+  const attack = { id: randomUUID(), kind: 'attack' as const, name: '올려치기', strike: 1, scale: 100, frames }
+  const check = () => heightWarnings(doc, image => heights[image])
+  doc.motions = [attack]
+  expect(check()).toEqual([])
+  heights[2] = 200
+  expect(check()).toMatchObject([{ name: '올려치기', current: 210 }])
+  doc.motions = [{ ...attack, start: { motion: randomUUID(), cut: randomUUID() } }]
+  expect(check()).toMatchObject([{ current: 200 }])
+  doc.motions = [{ ...attack, start: { motion: randomUUID(), cut: randomUUID() }, strike: 2 }]
+  expect(check()).toEqual([])
+})

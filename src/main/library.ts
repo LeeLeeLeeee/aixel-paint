@@ -30,6 +30,7 @@ import {
   painting, migrateViews,
   profile,
   type Book,
+  type Edition,
   type Painting,
   type Pictures
 } from '../shared/model'
@@ -266,7 +267,7 @@ export class Work {
     )
     return existsSync(path) ? schema.parse(read(path)) : []
   }
-  private lastSent(doc: Painting) {
+  private lastSent(doc: Painting): Edition | null {
     try {
       const spec = doc.stage
       if (spec?.kind === 'platform') {
@@ -333,7 +334,7 @@ export class Work {
     }
   }
 
-  send(revision: number, only?: string) {
+  send(revision: number, only?: string): Edition {
     const { doc, read } = this.savedDrawing(revision)
     const spec = doc.stage
     if (spec?.kind === 'platform') {
@@ -386,7 +387,8 @@ export class Work {
       (!only || motionKey(m) === only) && !omitted?.has(motionKey(m))) }))
     const views = turn?.filter(t => !t.flip)
     if (views && !views[0].motions.length) throw Error('동작 하나를 네 방향 모두 그려 주세요.')
-    const result = publish(
+    const before = only ? this.lastSent(doc)?.revision ?? -1 : revision
+    const result: Edition = publish(
       this.root,
       libraryInfo(this.root).libraryId,
       turn ? { ...doc, turn } : doc,
@@ -402,6 +404,8 @@ export class Work {
         : motionFrames(doc).map((f) => read(f.image)),
       only
     )
+    // One attack does not send the other edits, so the drawing still counts as changed.
+    result.revision = before
     atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
     return result
   }

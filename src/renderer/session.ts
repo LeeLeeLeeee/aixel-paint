@@ -1,7 +1,7 @@
 import { compose, layer, type Target } from './layers'
 import { motionKey, viewMotion, drawnView, type View, type Attack, type Padding } from '../shared/model'
 import { piece, type Piece } from '../shared/ui'
-import { type Facing, imagesOf, dropPlainStacks, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
+import { type Facing, motionName, imagesOf, dropPlainStacks, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
 
 export function canvas(width: number, height: number, source?: CanvasImageSource) {
   const c = document.createElement('canvas')
@@ -372,7 +372,13 @@ export class Session {
     this.doc.stage = snapshot.stage
     this.doc.scene = snapshot.scene
     this.images = snapshot.images
+    const requests = new Map(this.attacks.map(a => [a.id, a.text]))
     this.doc.motions = snapshot.motions
+    for (const a of this.attacks) {
+      if (!requests.has(a.id) || requests.get(a.id) === a.text) continue
+      a.text = requests.get(a.id)
+      a.name ??= motionName(a)
+    }
     this.doc.layers[0].image = snapshot.image
     this.doc.layers[0].visible = snapshot.visible
     this.active = snapshot.active

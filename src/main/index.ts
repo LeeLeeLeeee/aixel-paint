@@ -24,8 +24,10 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
     if(run)throw Error('이미 그림을 그리고 있습니다.')
     run=new AbortController()
     const dest=work?.dir??root
+    const drafts:Buffer[]=[]
     try{
       const images=await generate(request,run.signal,bytes=>{
+        drafts.push(bytes)
         if(!wc.isDestroyed() && !run?.signal.aborted)wc.send('draft',bytes)
       })
       try{archive(dest,request,images)}
@@ -35,6 +37,10 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
         void dialog.showMessageBox(win,{type:'warning',message:'받은 그림을 보관함에 남기지 못했습니다. 지금 화면에서만 쓸 수 있습니다.'})
       }
       return images
+    }catch(e){
+      // Stopping or closing the window keeps the drafts that already arrived.
+      if(drafts.length)try{archive(dest,request,drafts)}catch(e){console.error(e)}
+      throw e
     }finally{run=undefined}
   })
   wc.ipc.on('stop',()=>run?.abort())

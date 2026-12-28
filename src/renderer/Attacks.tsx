@@ -92,6 +92,17 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
     s.changed()
     fail('')
   }
+  // A beat chosen as a whole follows the strike. Lengths set by hand stay on their cuts.
+  function retime(run: () => void) {
+    change(() => {
+      run()
+      if (a.planned || !pace) return
+      const next = attackTimes(a.frames.length, a.strike, pace)
+      a.frames.forEach((f, i) => {
+        f.ms = next[i]
+      })
+    })
+  }
   function resizeTo(n: number) {
     if (a.planned)
       return change(() => {
@@ -104,7 +115,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
       resize(n)
       return
     }
-    change(() => {
+    retime(() => {
       for (const m of group) {
         const last = m.frames[count - 1]
         if (!last) continue
@@ -120,7 +131,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
   }
   function shorten() {
     const target = remove.includes(a.strike) ? replacement : a.frames[a.strike].id
-    change(() => {
+    retime(() => {
       for (const m of group) {
         if (m.planned) continue
         discard(s, remove.map((i) => m.frames[i].id))
@@ -230,7 +241,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
               aria-label="타격 컷"
               value={a.strike}
               onChange={(e) =>
-                change(() => {
+                retime(() => {
                   a.strike = +e.target.value
                   if (s.motion) s.selected = a.strike
                 })
