@@ -10,3 +10,6 @@
 .turn .strikeNotice{display:grid;gap:6px;background:var(--selected);padding:9px;border-radius:6px}
 .turn .strikeNotice button{background:var(--panel);flex:1}
 .turn .strikeNotice button:hover{background:var(--bg)}
+.mirrorOptions,.mirrorOptions label{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.mirrorOptions{flex-wrap:wrap;column-gap:24px}
+.mirrorOptions input{margin:0}

@@ -76,3 +76,38 @@ it('reflects only one attack with independent layers, padding, timing and stable
   s.undo(true)
   expect(s.doc).toEqual(after)
 })
+
+it.each([false, true])('reflects standing and walking with the chosen attack in one edit (other attacks: %s)', include => {
+  const { s, turn, attacks } = setup()
+  const [target,,, opposite] = turn
+  s.dir = target.dir
+  opposite.foot = [23, 41]
+  opposite.motions.push({
+    kind: 'walk', id: id(), scale: 100,
+    frames: Array.from({ length: 8 }, (_, i) => ({
+      id: id(), image: opposite.image, foot: [22, 39] as [number, number], stride: 2 + i, ms: 100 + i
+    }))
+  })
+  const group = id()
+  function extra(a: Attack) {
+    return { ...a, id: id(), group, name: '둘', frames: a.frames.map(f => ({ ...f, id: id() })) }
+  }
+  const other = extra(attacks[3])
+  opposite.motions.push(other)
+  target.motions.push(extra(attacks[0]))
+  const before = structuredClone(s.doc)
+  reflectAttack(s, target, attacks[3], opposite, include ? [other] : [])
+  expect(s.doc.layers[0].image).toBe(target.image)
+  expect(s.doc.ground).toEqual([25, 41])
+  expect(target.motions.find(m => m.kind === 'walk')?.frames[7]).toMatchObject({
+    image: target.image, stride: 9, ms: 107, foot: [26, 39]
+  })
+  const second = target.motions[1]
+  if (include) expect(second.frames[0].image).toBe(target.motions[0].frames[0].image)
+  else expect(second).toEqual(before.turn![0].motions[1])
+  expect(opposite).toEqual(before.turn![3])
+  painting.parse(s.doc)
+  expect(s.past).toHaveLength(1)
+  s.undo()
+  expect(s.doc).toEqual(before)
+})

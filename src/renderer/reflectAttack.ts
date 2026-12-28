@@ -1,4 +1,4 @@
-import { footLimit, motionKey, type Attack, type View } from '../shared/model'
+import { footLimit, motionKey, type Attack, type MotionData, type Padding, type View } from '../shared/model'
 import { canvas, type Session } from './session'
 
 export function oppositeAttack(s: Session, target: View) {
@@ -13,10 +13,7 @@ export function oppositeAttack(s: Session, target: View) {
 }
 
 // Keep the target cut IDs for chained attacks. Unlike view.flip this is an editable copy.
-export function reflectAttack(s: Session, target: View, source: Attack) {
-  const previous = target.motions.find(m => motionKey(m) === motionKey(source))
-  const action = structuredClone(source)
-  action.id = previous?.id ?? crypto.randomUUID()
+export function reflectAttack(s: Session, target: View, source: Attack, together?: View, others: Attack[] = []) {
   const copies = new Map<string, string>()
   function reflect(id: string) {
     const found = copies.get(id)
@@ -31,27 +28,48 @@ export function reflectAttack(s: Session, target: View, source: Attack) {
     copies.set(id, image)
     return image
   }
-  s.remember()
-  for (const [i, frame] of action.frames.entries()) {
+  type Art = Pick<View, 'id' | 'image' | 'foot' | 'spots'> & { pad?: Padding }
+  function reflectArt(original: Art, frame: Art) {
     const stacks = s.doc.stacks
-    const layers = stacks?.[frame.id]
-    frame.id = previous?.frames[i]?.id ?? crypto.randomUUID()
+    const layers = stacks?.[original.id]
     if (stacks) delete stacks[frame.id]
     delete s.picked[frame.id]
     if (stacks && layers) {
       stacks[frame.id] = layers.map(l => ({ ...l, id: crypto.randomUUID(), image: reflect(l.image) }))
     }
-    const width = s.image(frame.image)!.width
-    frame.image = reflect(frame.image)
+    const width = s.image(original.image)!.width
+    frame.image = reflect(original.image)
     const pad = frame.pad
     if (pad) [pad.left, pad.right] = [pad.right, pad.left]
     // Foot anchors use output coordinates. Spots mark pixels on the original canvas.
-    frame.foot[0] = Math.max(0, Math.min(footLimit(s.doc, pad)[0], s.doc.outputWidth - frame.foot[0]))
-    if (frame.spots) frame.spots = frame.spots.map(([x, y]) => [width - 1 - x, y])
+    const x = s.doc.outputWidth - original.foot[0]
+    frame.foot = [Math.max(0, Math.min(footLimit(s.doc, pad)[0], x)), original.foot[1]]
+    frame.spots = original.spots?.map(([x, y]) => [width - 1 - x, y])
   }
-  if (previous) target.motions[target.motions.indexOf(previous)] = action
-  else target.motions.push(action)
+  function copy(motion: MotionData) {
+    const previous = target.motions.find(m => motionKey(m) === motionKey(motion))
+    const action = structuredClone(motion)
+    action.id = previous?.id ?? crypto.randomUUID()
+    action.frames.forEach((frame, i) => {
+      frame.id = previous?.frames[i]?.id ?? crypto.randomUUID()
+      reflectArt(motion.frames[i], frame)
+    })
+    if (previous) target.motions[target.motions.indexOf(previous)] = action
+    else target.motions.push(action)
+  }
+  s.remember()
+  if (together) {
+    reflectArt(together, target)
+    if (target === s.doc.turn![0]) {
+      s.doc.layers[0].image = target.image
+      s.doc.ground = target.foot
+    }
+    const walk = together.motions.find(m => m.kind === 'walk')
+    if (walk) copy(walk)
+  }
+  copy(source)
+  others.forEach(copy)
   s.dir = target.dir
-  s.selected = action.strike
+  s.selected = source.strike
   s.changed()
 }
