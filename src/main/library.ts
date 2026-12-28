@@ -111,6 +111,7 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
               : 'prop'),
     motion: request.motion?.kind,
     repair: edit?.repair,
+    crops: edit?.crops,
     cut: edit?.part ? undefined : edit?.cut,
     text,
     count: pictures.length,
@@ -152,7 +153,7 @@ export function recall(root: string, key: string) {
   }
   return {
     pictures: Array.from({ length: meta.count }, (_, i) => image(String(i))),
-    edit: meta.kind === 'edit' || meta.joined ? { source: image('source'), mask: image('mask') } : undefined
+    edit: meta.kind === 'edit' || meta.joined ? { source: image('source'), mask: image('mask'), crops: meta.crops } : undefined
   }
 }
 

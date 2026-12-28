@@ -1,5 +1,6 @@
 import { memo, useState, useRef, type PointerEvent } from 'react'
-import type { ArtResult } from '../shared/model'
+import { grid, windows, type Box } from '../core/batch'
+import type { ArtResult, Crop } from '../shared/model'
 import { clearEditHaze, selectedChanges } from '../core/pixels'
 import { canvas, png, decode, message, type Session } from './session'
 import type { Sheet } from './jump'
@@ -8,32 +9,44 @@ import { History } from './History'
 import { Running } from './Running'
 
 const Image = memo(Picture)
-const size = 512
-type Box = { i: number; x: number; y: number; w: number; h: number }
-
-function pack(s: Session, boxes: Box[]) {
-  const cols = s.active === 'walk' ? 4 : 3
-  const source = canvas(cols * size, 2 * size),
+function pack(frames: HTMLCanvasElement[], boxes: Box[], crops?: Crop[]) {
+  // Old answers store the complete sheet of 512 px squares, including unmarked frames.
+  const { cols, rows, w, h } = crops
+    ? grid(crops.length)
+    : { cols: frames.length === 8 ? 4 : 3, rows: 2, w: 512, h: 512 }
+  const source = canvas(cols * w, rows * h),
     mask = canvas(source.width, source.height)
   const pen = source.getContext('2d')!,
     select = mask.getContext('2d')!
   pen.imageSmoothingQuality = 'high'
   select.fillRect(0, 0, mask.width, mask.height)
   select.fillStyle = '#fff'
-  s.frames.forEach((picture, i) => {
-    const x = (i % cols) * size,
-      y = Math.floor(i / cols) * size
-    pen.drawImage(picture, x, y, size, size)
-    for (const b of boxes) if (b.i === i) select.fillRect(x + b.x, y + b.y, b.w, b.h)
+  const tiles = (crops ?? frames.map((_, i) => ({ i, x: 0, y: 0 }))).map(({ i, x: sx, y: sy }, n) => {
+    const picture = frames[i]
+    if (!picture || sx >= picture.width || sy >= picture.height) throw Error('요청한 뒤 컷이 바뀌었습니다.')
+    const x = (n % cols) * w,
+      y = Math.floor(n / cols) * h
+    const sw = crops ? w : picture.width,
+      sh = crops ? h : picture.height
+    pen.drawImage(picture, sx, sy, sw, sh, x, y, w, h)
+    for (const b of boxes) if (b.i === i) select.fillRect(x + b.x - sx, y + b.y - sy, b.w, b.h)
+    return { i, x, y, sx, sy, sw, sh }
   })
-  return { source, mask, cols }
+  return { source, mask, tiles, w, h, cols, rows }
 }
 
-async function edit(s: Session, boxes: Box[], text: string, stopped: () => boolean, archive?: ArtResult): Promise<Sheet> {
+async function edit(
+  s: Session,
+  boxes: Box[],
+  text: string,
+  stopped: () => boolean,
+  archive?: ArtResult
+): Promise<Sheet> {
   await s.flush()
   const motion = structuredClone(s.motion!),
     frames = s.frames
-  const { source, mask, cols } = pack(s, boxes)
+  const crops = archive ? archive.edit?.crops : windows(frames, boxes)
+  const { source, mask, tiles, w: tw, h: th, cols, rows } = pack(frames, boxes, crops)
   const bytes = await png(source)
   const saved = archive?.edit
   if (
@@ -47,22 +60,22 @@ async function edit(s: Session, boxes: Box[], text: string, stopped: () => boole
   const result =
     archive?.pictures ??
     (await window.studio.generate({
-      text: `${text.trim()}\nKeep all ${cols} columns and 2 rows of square cells in exactly the same positions. Apply the same correction to each selected area.`,
-      edit: { cut: motion.id, source: bytes, mask: stencil }
+      text: `${text.trim()}\nReturn exactly ${source.width}x${source.height} pixels. These are intentionally cropped details. Keep ${cols} columns and ${rows} rows in exactly the same positions. Do not zoom, reframe or complete the characters. Apply the same correction to each selected area.`,
+      edit: { cut: motion.id, crops, source: bytes, mask: stencil }
     }))
   const answer = await decode(result[0]),
-    sw = answer.width / cols,
-    sh = answer.height / 2
-  if (Math.abs(sw / sh - 1) > 0.01) throw Error('받은 그림의 칸 비율이 다릅니다. 다시 요청해 주세요.')
-  const w = s.doc.width,
-    h = s.doc.height
-  for (const [i, frame] of frames.entries()) {
-    const x = i % cols,
-      y = Math.floor(i / cols)
+    rx = answer.width / source.width,
+    ry = answer.height / source.height
+  if (Math.abs(rx / ry - 1) > 0.01) throw Error('받은 그림의 칸 비율이 다릅니다. 다시 요청해 주세요.')
+  if (crops && (rx < 1 || ry < 1))
+    throw Error('받은 그림이 작아 고친 곳이 흐려집니다. 컷 수를 줄여 다시 요청해 주세요.')
+  for (const { i, x, y, sx, sy, sw, sh } of tiles) {
+    const frame = frames[i],
+      { width: w, height: h } = frame
     const next = canvas(w, h),
       ctx = next.getContext('2d')!
     ctx.imageSmoothingEnabled = false
-    ctx.drawImage(selection, x * size, y * size, size, size, 0, 0, w, h)
+    ctx.drawImage(selection, x, y, tw, th, sx, sy, sw, sh)
     const maskData = ctx.getImageData(0, 0, w, h).data
     let selected = false
     for (let k = 3; k < maskData.length; k += 4) {
@@ -70,12 +83,10 @@ async function edit(s: Session, boxes: Box[], text: string, stopped: () => boole
       if (maskData[k]) selected = true
     }
     if (!selected) continue
-    const tile = canvas(Math.floor(sw), Math.floor(sh))
-    tile.getContext('2d')!.drawImage(answer, -Math.round(x * sw), -Math.round(y * sh))
     ctx.clearRect(0, 0, w, h)
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(tile, 0, 0, w, h)
+    ctx.drawImage(answer, x * rx, y * ry, tw * rx, th * ry, sx, sy, sw, sh)
     const before = frame.getContext('2d')!.getImageData(0, 0, w, h)
     const after = ctx.getImageData(0, 0, w, h)
     clearEditHaze(before.data, after.data)
@@ -100,10 +111,15 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
   const stopped = useRef(false)
   const i = s.selected,
     marked = new Set(boxes.filter((b) => b.w && b.h).map((b) => b.i))
+  const { width, height } = s.picture,
+    ratio = width / height
   const point = (e: PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
-    const coord = (v: number) => Math.max(0, Math.min(size, Math.round(size * v)))
-    return { x: coord((e.clientX - r.left) / r.width), y: coord((e.clientY - r.top) / r.height) }
+    const coord = (v: number, size: number) => Math.max(0, Math.min(size, Math.round(size * v)))
+    return {
+      x: coord((e.clientX - r.left) / r.width, width),
+      y: coord((e.clientY - r.top) / r.height, height)
+    }
   }
   function close() {
     setActive(false)
@@ -127,7 +143,7 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
       wait(false)
     }
   }
-  const pct = (v: number) => (100 * v) / size + '%'
+  const pct = (v: number, size: number) => (100 * v) / size + '%'
   return {
     active,
     busy,
@@ -143,6 +159,7 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
         <h3>{i + 1}번째 컷 · 고칠 곳을 드래그하세요</h3>
         <div
           className="batchArea"
+          style={{ aspectRatio: ratio, width: `min(100cqw,calc((100cqh - 35px)*${ratio}))` }}
           inert={busy}
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0) return
@@ -174,7 +191,15 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
           {boxes.map(
             (b, n) =>
               b.i === i && (
-                <span key={n} style={{ left: pct(b.x), top: pct(b.y), width: pct(b.w), height: pct(b.h) }} />
+                <span
+                  key={n}
+                  style={{
+                    left: pct(b.x, width),
+                    top: pct(b.y, height),
+                    width: pct(b.w, width),
+                    height: pct(b.h, height)
+                  }}
+                />
               )
           )}
         </div>

@@ -148,6 +148,15 @@ it('archives a response before applying it and filters edit results by cut', () 
   expect(entries).toHaveLength(1)
   expect(recall(work.dir, entries[0].id)).toEqual({ pictures: [bytes], edit: { mask: bytes, source: bytes } })
 })
+it('recalls native crop origins for a multi-cut correction', () => {
+  const { work, bytes } = fixture()
+  const cut = randomUUID()
+  const crops = [{ i: 1, x: 220, y: 36 }, { i: 2, x: 409, y: 0 }]
+  archive(work.dir, { text: '꽃잎', edit: { cut, crops, mask: bytes, source: bytes } }, [bytes])
+  work.close()
+  const [item] = list(work.dir, 'edit', cut)
+  expect(recall(work.dir, item.id).edit?.crops).toEqual(crops)
+})
 it('sends five grounded jump cuts and keeps their ids on the next edition', () => {
   const { work, doc, bytes, dir } = fixture()
   doc.kind = 'character'

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { z } from 'zod'
-import { motionKind, stageKind, type StageKind, id, part, type Part, type RequestArt } from '../shared/model'
+import { crops, motionKind, stageKind, type StageKind, id, part, type Part, type RequestArt } from '../shared/model'
 
 function jumpPrompt() {
   return 'Use image_gen once. Create one sprite sheet of the EXACT character in the first reference. Exactly FIVE figures on a 1536x1024 transparent sheet in a precise THREE columns by TWO rows grid. Top row three poses, bottom row two poses directly below the first and second, leave bottom right square EMPTY. Center each complete figure in its cell, feet at 86% cell height. Same head size, eye shape, facial markings, outline thickness, outfit, bag and colors in every frame, same side view, same scale. Leave transparent margin all around EACH figure including tail. No shadows, ground, motion marks, dividers, numbers or text. First inspect the reference. Only animate the hanging features it actually has (large tail, scarf, bag or other loose accessories). Ignore all instructions for absent features. Never add them. Use strong follow-through. Make the silhouette of the tail visibly change, bending from its root, retaining markings and volume. In reading order: 1 crouched in anticipation knees compressed, tail arched high; 2 pushing off, upward stretch, hind leg extended, tail bends DOWN in a low long sweep with its tip near feet, scarf and bag lag DOWN; 3 apex legs tucked, paws high, tail fans out horizontally behind, scarf and bag float out; 4 descending, boots reaching forwards, tail bends almost VERTICAL UP with tip above head, scarf and bag lift UP; 5 landing both boots down, body squashed, tail swings low and flattens behind, scarf and bag settle.'
@@ -82,7 +82,7 @@ const request = z.object({
   motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array) }).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
-  edit: z.object({ cut: id, repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
+  edit: z.object({ cut: id, crops: crops.optional(), repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
 })
 
 // Recover only PNGs written during this request by its own image generation tool.
