@@ -99,6 +99,17 @@ export function drawingTargets(doc: z.infer<typeof documentShape>) {
   return [...(doc.turn ?? [{ id: doc.id, image: doc.layers[0].image }]),
     ...Object.values(doc.ui?.parts ?? {}), ...motionFrames(doc)]
 }
+// Locking and unlocking, or adding and deleting a layer, leaves nothing that needs version 12.
+export function dropPlainStacks(doc: Painting) {
+  const { locked, visible } = doc.layers[0]
+  const plain = drawingTargets(doc).every(t => {
+    const stack = doc.stacks?.[t.id]
+    if (!stack) return true
+    const [l] = stack
+    return stack.length === 1 && visible && l.visible && l.locked === locked && l.opacity === 100 && !l.group && l.image === t.image
+  })
+  if (plain) delete doc.stacks
+}
 export const painting=documentShape.refine(doc => {
   if (!doc.stacks) return true
   const targets = new Set(drawingTargets(doc).map(t => t.id))

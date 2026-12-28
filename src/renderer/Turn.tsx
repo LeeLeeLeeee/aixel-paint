@@ -217,6 +217,8 @@ export function Turn({
     focus(point)
     animate(false)
     s.select(frames ? index : -1)
+    // The dirt to erase is on the bottom layer.
+    if (point && s.stack) s.picked[s.cut] = s.stack[0].id
     tab('draw')
   }
   function pick(i: number) {

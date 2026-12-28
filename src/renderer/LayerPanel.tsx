@@ -64,6 +64,8 @@ export function LayerPanel({ s, busy, preview }: { s: Session; busy: boolean; pr
     }
     const visible = !items[at].visible
     s.remember()
+    // Older works hide the whole drawing with this flag, and sending checks it.
+    if (op === 'show' && visible) s.doc.layers[0].visible = true
     for (const t of targets) {
       const stack = s.ensureStack(t)
       const i = t.id === s.cut ? at : stack.findIndex(l => l.group === group)
@@ -73,6 +75,8 @@ export function LayerPanel({ s, busy, preview }: { s: Session; busy: boolean; pr
         const next = op === 'add'
           ? layer(s.add(canvas(width, height)), '레이어 ' + (stack.length + 1))
           : { ...item, id: crypto.randomUUID(), group: undefined, name: item.name.slice(0, 24) + ' 사본', locked: false }
+        // Between a base and its clipped layers, the new one must not become their base.
+        if (stack[i + 1]?.clip) next.clip = true
         stack.splice(i + 1, 0, next)
         s.picked[t.id] = next.id
       }

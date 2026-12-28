@@ -346,7 +346,8 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   useEffect(() => api.onClose(() => void leave(true)))
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (!(e.metaKey || e.ctrlKey) || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+      // Opacity sliders and check boxes keep the focus, but only text fields have their own undo.
+      if (!(e.metaKey || e.ctrlKey) || (e.target instanceof HTMLElement && e.target.matches('textarea,input:not([type=range],[type=checkbox])')))
         return
       if (!pending && e.key.toLowerCase() === 'z') {
         e.preventDefault()
