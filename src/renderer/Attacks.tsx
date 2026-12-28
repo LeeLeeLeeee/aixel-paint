@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { attackName, motionName, type Attack } from '../shared/model'
 import { Picture } from './Draw'
 import type { Session } from './session'
@@ -28,6 +28,10 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
   const [error, fail] = useState('')
   const a = s.attack!
   const list = s.attacks
+  const current = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: 'nearest' })
+  }, [a.id])
   const count = a.planned ?? a.frames.length
   const choices = list.filter((m) => m !== a && m.frames.length)
   const source = choices.find((m) => m.id === a.start?.motion)
@@ -92,6 +96,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
         {list.map((m, i) => (
           <button
             key={m.id}
+            ref={a === m ? current : null}
             aria-pressed={a === m}
             disabled={check && !m.frames.length}
             onClick={() => {
@@ -108,9 +113,8 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
       </div>
       {!check && (
         <>
-          <div className="row">
+          <div className="row attackFields">
             이름
-            <i />
             <input
               key={motionName(a)}
               aria-label="공격 이름"
@@ -157,7 +161,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
             </button>
           </div>
           {error && <small role="alert">{error}</small>}
-          <div className="row">
+          <div className="row attackFields">
             컷 수
             <select
               title="늘리면 마지막 컷을 복제합니다."
@@ -171,7 +175,6 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
                 </option>
               ))}
             </select>
-            <i />
             타격 컷
             <select
               aria-label="타격 컷"
@@ -242,9 +245,8 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
             </dialog>
           )}
           {!!choices.length && (
-            <div className="row">
+            <div className="row attackFields">
               첫 자세
-              <i />
               <select
                 aria-label="이어서 그릴 공격"
                 value={source?.id ?? ''}

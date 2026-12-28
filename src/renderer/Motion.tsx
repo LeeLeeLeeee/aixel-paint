@@ -147,7 +147,8 @@ export function Motion({ s, check, hold }: Props) {
         />
       )}
       {s.attack && !busy && (
-        <input
+        <textarea
+          rows={2}
           aria-label="공격 방법"
           placeholder="예) 가방을 휘두르기"
           maxLength={180}
@@ -594,7 +595,7 @@ function Timeline({
   const clock =
     j.kind !== 'jump' && j.kind !== 'walk' ? (
       <>
-        {check && j.kind === 'attack' && <b>타격 컷 · {j.strike + 1}번째</b>}
+        {check && j.kind === 'attack' && <b className="strike">타격 컷 · {j.strike + 1}번째</b>}
         <p>
           그림 전체 <b>{total} ms</b>
         </p>

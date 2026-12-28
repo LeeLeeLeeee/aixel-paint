@@ -4,6 +4,7 @@
 .makeJump{display:grid;gap:8px}
 
 .motion{display:flex;flex-direction:column;min-height:0;flex:1}
+.motion b:not(.strike){color:var(--text)}
 .motion .layout{grid-template-columns:var(--rail) minmax(0,1fr) var(--inspector)}
 .motion aside{grid-column:3;grid-row:1}
 .motion aside[hidden]{display:none}
@@ -94,13 +95,19 @@
 .draftAttack{width:360px;max-height:70vh;overflow:auto;margin-top:20px}
 .attacks h3,.attacks .row{display:flex;align-items:center;gap:6px;margin:8px 0}
 .attacks i{flex:1}
-.attacks .attackList{max-height:124px;overflow:auto;border-block:1px solid var(--line);margin-bottom:10px}
-.attackList button{display:grid;grid-template-columns:16px 36px minmax(0,1fr) auto;gap:6px;align-items:center;width:100%;padding:2px 5px;text-align:left}
+.attacks .attackList{max-height:170px;overflow:auto;border-block:1px solid var(--line);margin-bottom:10px}
+.attackList button{height:42px;display:grid;grid-template-columns:16px 36px minmax(0,1fr) auto;gap:6px;align-items:center;width:100%;padding:2px 7px 2px 9px;text-align:left}
 .attackList b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.attackList button[aria-pressed=true],.trimCuts button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+.attackList button[aria-pressed=true]{background:var(--selected);box-shadow:inset 3px 0 var(--accent)}
+.trimCuts button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
 .attacks canvas{height:36px;width:36px;object-fit:contain}
-.attacks .row input{width:58%;text-align:left}
-.attacks select{max-width:75%}
+.attacks .attackFields{display:grid;grid-template-columns:46px minmax(0,1fr) 50px minmax(0,1fr);color:var(--subtle)}
+.attacks .attackFields input,.attackFields select,.attacks textarea{min-width:0;width:100%;background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:6px;text-align:left;padding:6px 8px}
+.attacks .attackFields input{grid-column:2/4}
+.attackFields select:only-child{grid-column:2/-1}
+.attackFields :is(input,select):focus,.attacks textarea:focus{outline:1px solid var(--accent)}
+.attacks textarea{resize:none;line-height:1.5}
+.attacks .linked select{min-width:0}
 .attacks .linked canvas{width:48px;height:48px}
 .attacks .makeJump{margin-top:10px}
 .trimCuts{display:flex;gap:6px;margin:16px 0}
