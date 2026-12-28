@@ -79,70 +79,67 @@ function propFiles(doc: Painting, src: Buffer) {
 }
 
 function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
-  const { jump, outputWidth: w, outputHeight: h } = doc
-  if (!jump || pictures.length !== 5 || !doc.layers[0].visible)
-    throw Error('기준 그림과 점프 다섯 컷을 확인해 주세요.')
-  const cells = [jump.ground, ...jump.frames.map((f) => f.foot)].map(([x, y], i) => {
+  const { motions: actions, outputWidth: w, outputHeight: h } = doc
+  if (
+    !doc.ground ||
+    !actions.length ||
+    pictures.length !== actions.reduce((n, m) => n + m.frames.length, 0) ||
+    !doc.layers[0].visible
+  )
+    throw Error('기준 그림과 동작을 확인해 주세요.')
+  function cell([x, y]: number[], scale: number) {
     if (x >= w || y >= h) throw Error('발 위치를 그림 안에 두세요.')
-    const scale = i ? jump.scale / 100 : 1
     return {
       x: Math.round(x * scale),
       y: Math.round(y * scale),
       width: Math.round(w * scale),
       height: Math.round(h * scale)
     }
-  })
+  }
+  const cells = [
+    cell(doc.ground, 1),
+    ...actions.flatMap((m) => m.frames.map((f) => cell(f.foot, m.scale / 100)))
+  ]
   // Align every foot to the same ground line. Keep padding transparent, including behind the tail.
   const center = Math.max(...cells.map((c) => Math.max(c.x, c.width - c.x)))
   const ground = Math.max(...cells.map((c) => c.y))
   const height = ground + Math.max(...cells.map((c) => c.height - c.y))
   const width = center * 2
-  if (width * 5 > 8192 || height > 4096)
-    throw Error('점프 그림이 너무 큽니다. 배율이나 발 위치를 확인해 주세요.')
-  const idle = new PNG({ width, height }),
-    sheet = new PNG({ width: width * 5, height })
-  cells.forEach((c, i) => {
-    const pic = scaled(doc, i ? pictures[i - 1] : src, c.width, c.height)
-    PNG.bitblt(
-      pic,
-      i ? sheet : idle,
-      0,
-      0,
-      c.width,
-      c.height,
-      (i ? i - 1 : 0) * width + center - c.x,
-      ground - c.y
-    )
-  })
-  const common = { frameWidth: width, frameHeight: height, directionGroundY: ground }
-  const files: Record<string, Buffer> = {
-    '기준그림.png': PNG.sync.write(idle),
-    '점프.png': PNG.sync.write(sheet),
-    'asset.json': json({
-      version: 1,
-      kind: 'character',
-      display: 'smooth',
-      motions: {
-        기준그림: { ...common, frameCount: 1 },
-        점프: {
-          ...common,
-          frameCount: 5,
-          loop: false,
-          grounded: [true, false, false, false, true],
-          durations: jump.frames.map((f) => f.ms)
-        }
-      }
-    })
+  if (width * Math.max(...actions.map((m) => m.frames.length)) > 8192 || height > 4096)
+    throw Error('동작 그림이 너무 큽니다. 배율이나 발 위치를 확인해 주세요.')
+  let offset = 0
+  function strip(count: number) {
+    const sheet = new PNG({ width: width * count, height })
+    for (let i = 0; i < count; i++, offset++) {
+      const c = cells[offset]
+      const pic = scaled(doc, offset ? pictures[offset - 1] : src, c.width, c.height)
+      PNG.bitblt(pic, sheet, 0, 0, c.width, c.height, i * width + center - c.x, ground - c.y)
+    }
+    return PNG.sync.write(sheet)
   }
-  return {
-    files,
-    kind: 'character',
-    goal: 'move',
-    motions: {
-      기준그림: { motionId: doc.original, cutIds: [doc.id] },
-      점프: { motionId: jump.id, cutIds: jump.frames.map((f) => f.id) }
+  const common = { frameWidth: width, frameHeight: height, directionGroundY: ground }
+  const files: Record<string, Buffer> = { '기준그림.png': strip(1) }
+  const motions: Record<string, { motionId: string; cutIds: string[] }> = {
+    기준그림: { motionId: doc.original, cutIds: [doc.id] }
+  }
+  const specs: Record<string, object> = { 기준그림: { ...common, frameCount: 1 } }
+  for (const action of actions) {
+    const isJump = 'airMs' in action
+    const name = isJump ? '점프' : '걷기'
+    files[name + '.png'] = strip(action.frames.length)
+    motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }
+    specs[name] = {
+      ...common,
+      frameCount: action.frames.length,
+      loop: !isJump,
+      durations: action.frames.map((f) => f.ms),
+      ...(isJump
+        ? { grounded: [true, false, false, false, true] }
+        : { strides: action.frames.map((f) => Math.max(1, Math.round((f.stride * action.scale) / 100))) })
     }
   }
+  files['asset.json'] = json({ version: 1, kind: 'character', display: 'smooth', motions: specs })
+  return { files, kind: 'character', goal: 'move', motions }
 }
 
 export function publish(
@@ -155,7 +152,8 @@ export function publish(
 ) {
   const doc = painting.parse(value),
     { id: key, game } = doc
-  const { files, ...details } = doc.character ? characterFiles(doc, src, pictures) : propFiles(doc, src)
+  const { files, ...details } =
+    doc.kind === 'character' ? characterFiles(doc, src, pictures) : propFiles(doc, src)
   const version = Math.max(edition(root, libraryId, key)?.version ?? 0, sent) + 1
   const manifest = {
     version: 2,

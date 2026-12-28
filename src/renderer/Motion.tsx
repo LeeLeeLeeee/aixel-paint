@@ -45,7 +45,9 @@ function NumberBox({
 type Props = { s: Session; check: boolean; edit: () => void; hold: (busy: boolean) => void }
 export function Motion({ s, check, edit, hold }: Props) {
   const d = s.doc,
-    j = d.jump
+    j = s.motion,
+    walk = s.active === 'walk',
+    label = walk ? '걷기' : '점프'
   const [busy, wait] = useState(false),
     [error, fail] = useState('')
   async function draw(bytes?: Uint8Array) {
@@ -58,8 +60,8 @@ export function Motion({ s, check, edit, hold }: Props) {
         bytes ??
         (
           await window.studio.generate({
-            text: 'Side view, jump to the right.',
-            jump: { ref: await png(s.base) }
+            text: walk ? 'Right-facing walk cycle.' : 'Side view, jump to the right.',
+            motion: { kind: s.active, ref: await png(s.base) }
           })
         )[0]
       await useSheet(s, sheet)
@@ -77,11 +79,31 @@ export function Motion({ s, check, edit, hold }: Props) {
       ) : (
         <button className={j ? 'hot' : 'primary'} onClick={() => void draw()}>
           <Icon name="spark" />
-          {j ? '점프 다시 그리기' : '점프 다섯 컷 그리기'}
+          {label}
+          {j ? ' 다시 그리기' : walk ? ' 여덟 컷 그리기' : ' 다섯 컷 그리기'}
         </button>
       )}
-      <History kind="sheet" busy={busy} fail={fail} load={async (_, res) => draw(res.pictures[0])} />
+      <History
+        kind="sheet"
+        motion={s.active}
+        key={s.active}
+        busy={busy}
+        fail={fail}
+        load={async (_, res) => draw(res.pictures[0])}
+      />
       {error && <p role="alert">{error}</p>}
+    </div>
+  )
+  const actions = (
+    <div className="actions">
+      {(['jump', 'walk'] as const).map((key) =>
+        check && !d.motions.some((m) => m.kind === key) ? null : (
+          <button key={key} disabled={busy} aria-pressed={s.active === key} onClick={() => s.choose(key)}>
+            {!d.motions.some((m) => m.kind === key) && s.active !== key ? '＋ ' : ''}
+            {key === 'jump' ? '점프' : '걷기'}
+          </button>
+        )
+      )}
     </div>
   )
   if (!j)
@@ -91,24 +113,44 @@ export function Motion({ s, check, edit, hold }: Props) {
           <Image source={s.base} height={460} />
         </div>
         <div>
-          <h1>오른쪽으로 점프</h1>
-          <p>기준 그림을 보고 준비부터 착지까지 다섯 자세를 그립니다.</p>
+          {actions}
+          <h1>오른쪽으로 {label}</h1>
+          <p>
+            {walk
+              ? '기준 그림을 보고 두 걸음을 반복하는 여덟 자세를 그립니다.'
+              : '기준 그림을 보고 준비부터 착지까지 다섯 자세를 그립니다.'}
+          </p>
           {request}
         </div>
       </div>
     )
-  return <Timeline s={s} check={check} edit={edit} hold={hold} disabled={busy} request={request} />
+  return (
+    <Timeline
+      key={j.id}
+      actions={actions}
+      s={s}
+      check={check}
+      edit={edit}
+      hold={hold}
+      disabled={busy}
+      request={request}
+    />
+  )
 }
 function Timeline({
+  actions,
   s,
   check,
   edit,
   hold,
   disabled,
   request
-}: Props & { disabled: boolean; request: React.ReactNode }) {
+}: Props & { actions: React.ReactNode; disabled: boolean; request: React.ReactNode }) {
   const { doc: d } = s,
-    j = d.jump!,
+    j = s.motion!,
+    walk = 'airMs' in j ? undefined : j,
+    namesForMotion = walk ? ['디딤', '낮춤', '모음', '들기', '반대 디딤', '낮춤', '모음', '들기'] : names,
+    label = walk ? '걷기' : '점프',
     { frames } = j,
     w = d.outputWidth,
     h = d.outputHeight
@@ -122,10 +164,13 @@ function Timeline({
   const mark = useRef<{ x: number; y: number; pos: [number, number]; ratio: number }>(null)
   const [work, working] = useState(false)
   const game = check || !work
-  const durations = lengths(j, game)
+  const strides = walk?.frames.map((f) => Math.max(1, Math.round((f.stride * j.scale) / 100)))
+  const distance = strides?.reduce((a, b) => a + b, 0) ?? 0
+  const durations = 'airMs' in j ? lengths(j, game) : strides!.map((n) => (n * 1000) / distance)
+  const skip = check && !walk
   const sum = (end: number) => Math.round(durations.slice(0, end).reduce((a, b) => a + b, 0))
-  const total = sum(5)
-  const index = playing ? currentCut(durations, elapsed) : Math.max(check ? 1 : 0, s.selected)
+  const total = sum(frames.length)
+  const index = playing ? currentCut(durations, elapsed) : Math.max(skip ? 1 : 0, s.selected)
   const f = frames[index],
     pic = s.frames[index],
     selected = sum(index)
@@ -137,7 +182,7 @@ function Timeline({
       const t = now - start
       if (!repeat && t >= total) {
         play(false)
-        s.select(4)
+        s.select(frames.length - 1)
         return
       }
       seek(t % total)
@@ -148,7 +193,7 @@ function Timeline({
   }, [playing, repeat, total, s, game])
   function pick(n: number) {
     play(false)
-    s.select(check ? ((n + 3) % 4) + 1 : (n + 5) % 5)
+    s.select(skip ? ((n + 3) % 4) + 1 : (n + frames.length) % frames.length)
   }
   function change(fn: () => void) {
     s.remember()
@@ -173,6 +218,7 @@ function Timeline({
   const scale = j.scale / 100
   const screen = d.game?.screenHeight ?? 1080
   const stamp = (i: number, cls: string) => {
+    if (walk) i = (i + frames.length) % frames.length
     const frame = frames[i]
     if (!frame) return null
     return (
@@ -191,12 +237,14 @@ function Timeline({
   const size = (100 * h) / screen
   const marks = useMemo(
     () =>
-      s.frames.map((c) =>
-        landmarks(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, w, h)
-      ),
-    [s.frames, w, h]
+      walk
+        ? []
+        : s.frames.map((c) =>
+            landmarks(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, w, h)
+          ),
+    [s.frames, w, h, walk]
   )
-  const { ground, air } = misalignment(j, marks, w, h)
+  const { ground, air } = 'airMs' in j ? misalignment(j, marks, w, h) : { ground: false, air: [] }
   const cropped = useMemo(
     () =>
       s.frames.flatMap((c, i) =>
@@ -205,7 +253,13 @@ function Timeline({
     [s.frames]
   )
   const target = d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정 · 공용 보관함'
-  const clock = (
+  const clock = !('airMs' in j) ? (
+    <>
+      <h3>걸음에 맞는 속도 · {distance} px/초</h3>
+      <p>1초에 두 걸음입니다. 게임에서 더 느리면 발이 밀려 보이고, 빠르면 종종걸음이 됩니다.</p>
+      <small>게임의 이동 속도는 바뀌지 않습니다.</small>
+    </>
+  ) : (
     <>
       <h3>게임에서 뛰는 시간</h3>
       <div className="row">
@@ -233,7 +287,39 @@ function Timeline({
             <small>옆모습</small>
           </h3>
           <div className="reference">
-            <Image source={s.base} height={230} />
+            <div className="baseFoot" style={{ aspectRatio: w + '/' + h }}>
+              <Image source={s.base} height={230} />
+              {!check && d.ground && (
+                <button
+                  className="footMark"
+                  aria-label="기준 그림 발 위치 옮기기"
+                  title="서 있을 때의 발 위치를 끌어 맞춥니다."
+                  style={{ left: (d.ground[0] * 100) / w + '%', top: (d.ground[1] * 100) / h + '%' }}
+                  onPointerDown={(e) => {
+                    mark.current = {
+                      x: e.clientX,
+                      y: e.clientY,
+                      pos: d.ground!,
+                      ratio: w / e.currentTarget.parentElement!.getBoundingClientRect().width
+                    }
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                  }}
+                  onPointerMove={(e) => {
+                    const a = mark.current
+                    if (!a || !d.ground) return
+                    const x = limit(a.pos[0] + (e.clientX - a.x) * a.ratio, w - 1),
+                      y = limit(a.pos[1] + (e.clientY - a.y) * a.ratio, h - 1)
+                    if (x === d.ground[0] && y === d.ground[1]) return
+                    if (d.ground === a.pos) s.remember()
+                    d.ground = [x, y]
+                    s.changed()
+                  }}
+                  onLostPointerCapture={() => (mark.current = null)}
+                >
+                  ⊕
+                </button>
+              )}
+            </div>
           </div>
           <hr />
           <h3>
@@ -268,7 +354,8 @@ function Timeline({
           style={{ '--size': scale, '--height': h + 'px' } as React.CSSProperties}
         >
           <div className="row">
-            <b>{check ? '게임 크기 · 1:1' : '점프 · 오른쪽'}</b>
+            {actions}
+            <b>{check ? '게임 크기 · 1:1' : '오른쪽'}</b>
             <i />
             {!check && (
               <button aria-pressed={onion} onClick={() => show(!onion)}>
@@ -314,7 +401,12 @@ function Timeline({
             <>
               <h3>게임에 보내기</h3>
               <b>{target}</b>
-              <p>캐릭터 · 기준 그림과 점프 5컷</p>
+              <p>
+                캐릭터 · 기준 그림
+                {d.motions.map(
+                  (m) => ' · ' + (m.kind === 'jump' ? '점프' : '걷기') + ' ' + m.frames.length + '컷'
+                )}
+              </p>
               <hr />
               {clock}
               <button className="primary" onClick={send} disabled={!d.layers[0].visible}>
@@ -331,7 +423,7 @@ function Timeline({
           ) : (
             <>
               <h3>
-                {index + 1}번째 그림 · {names[index]}
+                {index + 1}번째 그림 · {namesForMotion[index]}
                 <i />
                 <button
                   className="hot"
@@ -345,15 +437,31 @@ function Timeline({
                 </button>
               </h3>
               <div className="neighbors">
-                {[index - 1, index + 1].map((n, i) => (
-                  <button disabled={!frames[n]} key={i} onClick={() => pick(n)}>
-                    {frames[n] ? <Image source={s.frames[n]} height={132} /> : <span />}
-                    <small>{i ? '● 다음' : '● 이전'}</small>
-                  </button>
-                ))}
+                {[index - 1, index + 1]
+                  .map((n) => (walk ? (n + 8) % 8 : n))
+                  .map((n, i) => (
+                    <button disabled={!frames[n]} key={i} onClick={() => pick(n)}>
+                      {frames[n] ? <Image source={s.frames[n]} height={132} /> : <span />}
+                      <small>{i ? '● 다음' : '● 이전'}</small>
+                    </button>
+                  ))}
               </div>
               <div inert={playing}>
-                {(!game || index === 4) && (
+                {walk && (
+                  <div className="row">
+                    이동 거리
+                    <i />
+                    <NumberBox
+                      label="이동 거리"
+                      min={1}
+                      max={4096}
+                      value={walk.frames[index].stride}
+                      set={(v) => change(() => (walk.frames[index].stride = v))}
+                    />
+                    px
+                  </div>
+                )}
+                {!walk && (!game || index === 4) && (
                   <div className="row">
                     {index === 4 ? '착지 길이' : '작업용 길이'}
                     <i />
@@ -384,10 +492,10 @@ function Timeline({
                   ))}
                 </div>
                 <div className="row">
-                  점프 전체 배율
+                  {label} 전체 배율
                   <i />
                   <NumberBox
-                    label="점프 전체 배율"
+                    label={label + ' 전체 배율'}
                     min={60}
                     max={140}
                     value={j.scale}
@@ -406,8 +514,8 @@ function Timeline({
           )}
           {!!cropped.length && (
             <p className="warn">
-              {cropped.map((i) => names[i]).join(', ')} 그림이 칸 끝에서 잘렸습니다. 컷을 고치거나 점프를 다시 그려
-              주세요.
+              {cropped.map((i) => names[i]).join(', ')} 그림이 칸 끝에서 잘렸습니다. 컷을 고치거나 점프를 다시
+              그려 주세요.
             </p>
           )}
           {ground && <p className="warn">준비와 착지의 발이 어긋납니다. 발 위치를 맞춰 주세요.</p>}
@@ -444,7 +552,7 @@ function Timeline({
           <button aria-pressed={repeat} onClick={() => loop(!repeat)}>
             반복
           </button>
-          {!check && (
+          {!check && !walk && (
             <select
               aria-label="재생 방식"
               value={game ? 'game' : 'work'}
@@ -458,24 +566,34 @@ function Timeline({
             </select>
           )}
           <i />
-          {!check && <small>착지 컷의 오른쪽 끝을 끌어 길이 조절</small>}
+          {walk ? (
+            <small>컷마다 이동하는 거리 · 배율 적용</small>
+          ) : (
+            !check && <small>착지 컷의 오른쪽 끝을 끌어 길이 조절</small>
+          )}
         </div>
         <div className="cells">
           {frames.map((frame, i) => (
             <button
               key={frame.id}
               className={i === index ? 'chosen' : ''}
-              disabled={check && i === 0}
-              style={{ flex: durations[i] || 110 }}
+              disabled={skip && i === 0}
+              style={{ flex: walk ? 1 : durations[i] || 110 }}
               onClick={() => pick(i)}
             >
               <Image source={s.frames[i]} height={150} />
               <span>
-                {names[i]}
+                {namesForMotion[i]}
                 <br />
-                {game && i < 4 ? (i === 0 ? '게임에서 생략' : '속도에 따라') : frame.ms + ' ms'}
+                {strides
+                  ? strides[i] + ' px'
+                  : game && i < 4
+                    ? i === 0
+                      ? '게임에서 생략'
+                      : '속도에 따라'
+                    : frame.ms + ' ms'}
               </span>
-              {!check && i === 4 && (
+              {!walk && !check && i === 4 && (
                 <em
                   title={i + 1 + '컷 길이 조절'}
                   onPointerDown={(e) => {

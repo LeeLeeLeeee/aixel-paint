@@ -1,4 +1,11 @@
-import type { Painting, Profile, Edition, Jump } from '../shared/model'
+import {
+  motionFrames,
+  imagesOf,
+  type Painting,
+  type Profile,
+  type Edition,
+  type MotionData
+} from '../shared/model'
 
 export function canvas(width: number, height: number, source?: CanvasImageSource) {
   const c = document.createElement('canvas')
@@ -22,11 +29,14 @@ export async function decode(bytes: Uint8Array) {
   return c
 }
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
+type Action = MotionData['kind']
 type Snapshot = {
   base: HTMLCanvasElement
   image: string
-  jump?: Jump
-  frames: HTMLCanvasElement[]
+  motions: MotionData[]
+  ground: Painting['ground']
+  active: Action
+  sheets: Partial<Record<Action, HTMLCanvasElement[]>>
   cut: string
 }
 export class Session {
@@ -58,10 +68,22 @@ export class Session {
     public base: HTMLCanvasElement,
     private bytes?: Uint8Array
   ) {}
-  frames: HTMLCanvasElement[] = []
+  active: Action = 'jump'
+  sheets: Snapshot['sheets'] = {}
+  get motion() {
+    return this.doc.motions.find((m) => m.kind === this.active)
+  }
+  get frames() {
+    return this.sheets[this.active] ?? []
+  }
+  choose(action: Action) {
+    this.active = action
+    this.selected = this.motion ? 0 : -1
+    this.notify()
+  }
   selected = -1
   get cut() {
-    return this.doc.jump?.frames[this.selected]?.id ?? this.doc.id
+    return this.motion?.frames[this.selected]?.id ?? this.doc.id
   }
   get picture() {
     return this.frames[this.selected] ?? this.base
@@ -72,11 +94,14 @@ export class Session {
 
     this.notify()
   }
-  setJump(jump: Jump, frames: HTMLCanvasElement[]) {
+  setSheet(motion: MotionData, frames: HTMLCanvasElement[], ground: [number, number]) {
     this.remember()
-    this.doc.jump = jump
-    this.frames = frames
-    this.select(2)
+    this.doc.ground = ground
+    const index = this.doc.motions.findIndex((m) => m.kind === motion.kind)
+    if (index < 0) this.doc.motions.push(motion)
+    else this.doc.motions[index] = motion
+    this.sheets[this.active] = frames
+    this.select(this.active === 'jump' ? 2 : 0)
     this.changed()
   }
   private saved = new Set<string>()
@@ -88,7 +113,10 @@ export class Session {
         await decode(pictures[doc.original]),
         await decode(pictures[doc.layers[0].image])
       )
-      session.frames = await Promise.all((doc.jump?.frames ?? []).map((f) => decode(pictures[f.image])))
+      for (const m of doc.motions) {
+        session.sheets[m.kind] = await Promise.all(m.frames.map((f) => decode(pictures[f.image])))
+      }
+      session.active = doc.motions[0]?.kind ?? 'jump'
       session.saved = new Set(Object.keys(pictures))
       session.sent = sent
       return session
@@ -103,6 +131,8 @@ export class Session {
     const outputHeight = Math.min(Math.max(1, Math.round(height / 3)), game?.screenHeight ?? 1080)
     return new Session(
       {
+        kind: 'prop',
+        motions: [],
         id: crypto.randomUUID(),
         name: name.slice(0, 80),
         width,
@@ -126,8 +156,10 @@ export class Session {
     return {
       base: this.base,
       image: this.doc.layers[0].image,
-      jump: structuredClone(this.doc.jump),
-      frames: this.frames.slice(),
+      motions: structuredClone(this.doc.motions),
+      ground: this.doc.ground,
+      active: this.active,
+      sheets: { ...this.sheets },
       cut: this.cut
     }
   }
@@ -139,9 +171,9 @@ export class Session {
   }
   edit(c: HTMLCanvasElement) {
     this.remember()
-    const frame = this.doc.jump?.frames[this.selected]
+    const frame = this.motion?.frames[this.selected]
     if (frame) {
-      this.frames = this.frames.with(this.selected, c)
+      this.sheets[this.active] = this.frames.with(this.selected, c)
       frame.image = crypto.randomUUID()
     } else {
       this.base = c
@@ -154,11 +186,13 @@ export class Session {
     if (!snapshot) return
     // Keep the changed cut, not the one on screen, so going back again shows the change.
     ;(redo ? this.past : this.future).push({ ...this.snapshot(), cut: snapshot.cut })
-    this.doc.jump = snapshot.jump
+    this.doc.motions = snapshot.motions
     this.doc.layers[0].image = snapshot.image
-    this.frames = snapshot.frames
+    this.active = snapshot.active
+    this.doc.ground = snapshot.ground
+    this.sheets = snapshot.sheets
     this.base = snapshot.base
-    this.selected = snapshot.jump?.frames.findIndex((f) => f.id === snapshot.cut) ?? -1
+    this.selected = this.motion?.frames.findIndex((f) => f.id === snapshot.cut) ?? -1
     this.changed()
   }
   changed() {
@@ -192,19 +226,19 @@ export class Session {
         this.pending = false
         const doc = structuredClone(this.doc),
           c = this.base,
-          frames = this.frames.slice()
+          frames = doc.motions.flatMap((m) => this.sheets[m.kind]!)
         if (!doc.name.trim()) throw Error('그림 이름을 적어 주세요.')
         const scale = Math.min(96 / c.width, 96 / c.height)
         const pictures: Record<string, Uint8Array> = {}
         if (!doc.revision) pictures[doc.original] = this.bytes ?? (await png(this.original))
         const key = doc.layers[0].image
         if (key !== doc.original && !this.saved.has(key)) pictures[key] = await png(c)
-        for (const [i, f] of (doc.jump?.frames ?? []).entries()) {
+        for (const [i, f] of motionFrames(doc).entries()) {
           if (!this.saved.has(f.image)) pictures[f.image] = await png(frames[i])
         }
         const thumb = await png(canvas(Math.max(1, c.width * scale), Math.max(1, c.height * scale), c))
         this.doc.revision = await window.studio.save(doc, pictures, thumb)
-        this.saved = new Set([key, ...(doc.jump?.frames ?? []).map((f) => f.image)])
+        this.saved = imagesOf(doc)
         this.bytes = undefined
       }
       this.status = '저장됨'

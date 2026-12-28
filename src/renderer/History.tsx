@@ -4,12 +4,14 @@ import { message } from './session'
 
 export function History({
   kind,
+  motion,
   cut,
   busy,
   load,
   fail
 }: {
   kind: ArtKind
+  motion?: Entry['motion']
   cut?: string
   busy: boolean
   load: (entry: Entry, result: ArtResult) => Promise<void>
@@ -22,13 +24,13 @@ export function History({
       void window.studio
         .list(kind, cut)
         .then((data) => {
-          if (current) set(data)
+          if (current) set(motion ? data.filter((d) => (d.motion ?? 'jump') === motion) : data)
         })
         .catch((e) => fail(message(e)))
     return () => {
       current = false
     }
-  }, [kind, cut, busy, fail])
+  }, [kind, motion, cut, busy, fail])
   if (!items.length) return null
   return (
     <select
@@ -47,7 +49,8 @@ export function History({
       }}
     >
       <option value="">
-        받은 {kind === 'edit' ? '제안' : kind === 'sheet' ? '점프' : '시안'} 다시 보기 · {items.length}
+        받은 {kind === 'edit' ? '제안' : motion === 'walk' ? '걷기' : kind === 'sheet' ? '점프' : '시안'} 다시
+        보기 · {items.length}
       </option>
       {items.map((m) => (
         <option value={m.id} key={m.id}>

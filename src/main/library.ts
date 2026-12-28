@@ -16,9 +16,11 @@ import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import {
+  migrate,
   entry,
   type RequestArt,
   type ArtKind,
+  motionFrames,
   imagesOf,
   id,
   painting,
@@ -72,11 +74,11 @@ export function libraryInfo(root: string) {
 // Keep the document nested so a versionless app cannot silently strip animation data.
 export function readWork(raw: unknown) {
   if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
-    if (raw.schemaVersion !== 2 || !('drawing' in raw))
+    if ((raw.schemaVersion !== 2 && raw.schemaVersion !== 3) || !('drawing' in raw))
       throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
-    return painting.parse(raw.drawing)
+    return raw.schemaVersion === 2 ? migrate(raw.drawing) : painting.parse(raw.drawing)
   }
-  return painting.parse(raw)
+  return migrate(raw)
 }
 
 function folder(parent: string, name: string) {
@@ -89,7 +91,8 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
   const { edit, text } = request
   const meta = entry.parse({
     id: randomUUID(),
-    kind: edit ? 'edit' : request.jump ? 'sheet' : request.character ? 'character' : 'prop',
+    kind: edit ? 'edit' : request.motion ? 'sheet' : request.character ? 'character' : 'prop',
+    motion: request.motion?.kind,
     cut: edit?.cut,
     text,
     count: pictures.length,
@@ -243,7 +246,7 @@ export class Work {
       doc,
       read(doc.layers[0].image),
       this.sentVersion(),
-      doc.jump?.frames.map((f) => read(f.image))
+      motionFrames(doc).map((f) => read(f.image))
     )
     atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
     return result
@@ -270,7 +273,7 @@ export class Work {
       this.known.add(key)
     }
     doc.revision++
-    const next = JSON.stringify({ schemaVersion: 2, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: 3, drawing: doc })
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next

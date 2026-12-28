@@ -5,7 +5,7 @@ import type { Jump } from '../src/shared/model'
 function fixture(): Jump {
   return {
     id: 'jump',
-    ground: [50, 95],
+    kind: 'jump',
     scale: 100,
     airMs: 780,
     frames: timings.map((ms, i) => ({ id: String(i), image: String(i), foot: [50, i === 2 ? 65 : 95], ms }))

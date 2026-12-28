@@ -153,7 +153,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
       <aside>
         <h3>
           <Icon name="pin" />
-          {s.selected<0?"기준 그림":"점프 "+(s.selected+1)+"컷 수정"}
+          {s.selected<0?"기준 그림":(s.active==="walk"?"걷기 ":"점프 ")+(s.selected+1)+"컷 수정"}
           <i />
           <small>원본</small>
         </h3>

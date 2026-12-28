@@ -66,7 +66,7 @@ export function currentCut(durations: number[], elapsed: number) {
     end += ms
     if (elapsed < end) return i
   }
-  return 4
+  return durations.length - 1
 }
 
 export function misalignment(jump: Jump, marks: ReturnType<typeof landmarks>[], w: number, h: number) {
@@ -122,4 +122,58 @@ export function clipped(data: Uint8ClampedArray, w: number, h: number) {
     sides[3] += ink(l + span - 1, t + i)
   }
   return sides.some((n) => n > 2)
+}
+
+// Face right. The leading outline of the head is more stable than the centre
+// of the whole silhouette when a tail rises or the trailing arm swings.
+export function walkMark(data: Uint8ClampedArray, w: number, h: number, outW: number, outH: number) {
+  const visible = (x: number, y: number) => data[(y * w + x) * 4 + 3] > 96
+  let top = h,
+    bottom = -1
+  for (let y = 0; y < h; y++) {
+    let count = 0
+    for (let x = 0; x < w; x++) if (visible(x, y)) count++
+    if (count < Math.max(3, w * 0.01)) continue
+    top = Math.min(top, y)
+    bottom = y
+  }
+  if (bottom < 0) throw Error('걷기 그림에 빈 칸이 있습니다.')
+  const height = bottom - top
+  let face = 0
+  for (let y = top + Math.floor(height * 0.15); y <= top + height * 0.49; y++) {
+    for (let x = w - 1; x > face; x--)
+      if (visible(x, y)) {
+        face = x
+        break
+      }
+  }
+  const shoes: { left: number; right: number }[] = []
+  for (let x = 0; x < w; x++)
+    for (let y = bottom; y >= bottom - height * 0.032; y--) {
+      if (!visible(x, y)) continue
+      const prev = shoes.at(-1)
+      if (!prev || x - prev.right > w * 0.03) shoes.push({ left: x, right: x })
+      else prev.right = x
+      break
+    }
+  const mid = (shoe: (typeof shoes)[number]) => ((shoe.left + shoe.right) * 0.5 * outW) / w
+  return {
+    face: (face * outW) / w,
+    back: mid(shoes[0]),
+    front: mid(shoes.at(-1)!),
+    y: Math.min(outH - 1, Math.round((bottom * outH) / h))
+  }
+}
+
+export function walkSteps(marks: ReturnType<typeof walkMark>[], width: number) {
+  const offset = [marks[0], marks[4]].reduce((sum, m) => sum + m.face - (m.front + m.back) / 2, 0) / 2
+  const x = marks.map((m) => Math.max(0, Math.min(width - 1, Math.round(m.face - offset))))
+  return marks.map((m, i) => {
+    const next = (i + 1) % marks.length
+    // At each change of support, measure to the rear foot of the next contact,
+    // then start the new step on the front foot.
+    const foot = (i % 4 < 2 ? m.front : m.back) - x[i]
+    const end = (next % 4 === 1 ? marks[next].front : marks[next].back) - x[next]
+    return { foot: [x[i], m.y] as [number, number], stride: Math.max(1, Math.round(foot - end)) }
+  })
 }

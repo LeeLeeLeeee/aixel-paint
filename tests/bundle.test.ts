@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
-import { archive, list, recall, book, createLibrary, Work } from '../src/main/library'
+import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
 import type { Painting } from '../src/shared/model'
 
 function fixture(alpha = 255) {
@@ -21,6 +21,8 @@ function fixture(alpha = 255) {
     outputHeight: 3,
     original,
     layers: [{ image: original, locked: false, visible: true, name: '그림' }],
+    kind: 'prop',
+    motions: [],
     revision: 0,
     placement: {
       anchor: [1, 3],
@@ -125,8 +127,8 @@ it('opens a versionless work and checks the version before reading a newer drawi
   expect(old.open().doc).toEqual(doc)
   old.save(doc, {}, bytes)
   old.close()
-  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 2, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 3, drawing: doc }))
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 3, drawing: { id: doc.id } })
+  writeFileSync(file, JSON.stringify({ schemaVersion: 4, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -146,7 +148,8 @@ it('archives a response before applying it and filters edit results by cut', () 
 })
 it('sends five grounded jump cuts and keeps their ids on the next edition', () => {
   const { work, doc, bytes, dir } = fixture()
-  doc.character = true
+  doc.kind = 'character'
+  doc.ground = [1, 2]
   doc.placement = undefined
   const frames = [110, 190, 180, 200, 100].map((ms) => ({
     id: randomUUID(),
@@ -154,7 +157,7 @@ it('sends five grounded jump cuts and keeps their ids on the next edition', () =
     foot: [1, 2] as [number, number],
     ms
   }))
-  doc.jump = { id: randomUUID(), scale: 100, ground: [1, 2], airMs: 780, frames }
+  doc.motions.push({ kind: 'jump', id: randomUUID(), scale: 100, airMs: 780, frames })
   doc.revision = work.save(doc, Object.fromEntries(frames.map((f) => [f.image, bytes])), bytes)
   work.send(doc.revision)
   const read = (name: string) => JSON.parse(readFileSync(join(dir, name + '.json'), 'utf8'))
@@ -179,4 +182,58 @@ it('sends five grounded jump cuts and keeps their ids on the next edition', () =
   expect(read('export').motions).toEqual(first.motions)
   expect(read('asset').motions.점프.durations[4]).toBe(250)
   work.close()
+})
+
+it('adds a loop with scaled strides, then a jump without replacing the walk', () => {
+  const { work, doc, bytes, dir, root } = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 2]
+  doc.placement = undefined
+  const cut = () => ({ id: randomUUID(), image: randomUUID(), foot: [1, 2] as [number, number], ms: 125 })
+  const frames = Array.from({ length: 8 }, (_, i) => ({ ...cut(), stride: 10 * (i + 1) }))
+  doc.motions.push({ kind: 'walk', id: randomUUID(), scale: 110, frames })
+  doc.revision = work.save(doc, Object.fromEntries(frames.map((f) => [f.image, bytes])), bytes)
+  work.send(doc.revision)
+  const read = (name: string) => JSON.parse(readFileSync(join(dir, name + '.json'), 'utf8'))
+  expect(read('asset').motions.걷기).toMatchObject({
+    loop: true,
+    frameCount: 8,
+    strides: [11, 22, 33, 44, 55, 66, 77, 88]
+  })
+  const first = read('export')
+  doc.motions.push({
+    kind: 'jump',
+    id: randomUUID(),
+    scale: 100,
+    airMs: 780,
+    frames: Array.from({ length: 5 }, cut)
+  })
+  doc.revision = work.save(doc, Object.fromEntries(doc.motions[1].frames.map((f) => [f.image, bytes])), bytes)
+  work.send(doc.revision)
+  work.close()
+  expect(read('export').motions.걷기).toEqual(first.motions.걷기)
+  expect(read('asset').motions.점프.frameCount).toEqual(5)
+  const reopened = new Work(root, doc.id)
+  expect(reopened.open().doc).toEqual(doc)
+  reopened.close()
+})
+
+it('opens the single jump from version 2 with the same base, motion and cut identities', () => {
+  const { doc } = fixture()
+  const frames = Array.from({ length: 5 }, () => ({
+    id: randomUUID(),
+    image: randomUUID(),
+    foot: [1, 2],
+    ms: 100
+  }))
+  const jump = { id: randomUUID(), scale: 110, ground: [1, 2], airMs: 780, frames }
+  const old = { ...doc, kind: undefined, motions: undefined, character: true, jump }
+  const got = readWork({ schemaVersion: 2, drawing: old })
+  expect(got).toMatchObject({
+    kind: 'character',
+    ground: jump.ground,
+    id: doc.id,
+    motions: [{ kind: 'jump', id: jump.id, frames }]
+  })
+  expect(readWork({ schemaVersion: 3, drawing: got })).toEqual(got)
 })

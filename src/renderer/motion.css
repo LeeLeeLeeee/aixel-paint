@@ -6,7 +6,8 @@
 .motion{display:flex;flex-direction:column;min-height:0;flex:1}
 .motion .layout{grid-template-columns:234px minmax(0,1fr) 270px}
 .motion aside{padding:14px 18px}
-.motion .reference canvas{height:clamp(116px,19vh,190px)}
+.motion .baseFoot{height:clamp(116px,19vh,190px);max-width:100%;margin:auto;position:relative}
+.motion .baseFoot canvas{height:100%;padding:0}
 .motion p{line-height:1.45;margin:10px 0}
 .motion input{width:55px;padding:7px 3px;text-align:center;border-radius:6px;border:none;background:#f1eadd}
 .motion aside .row{margin:6px 0}
@@ -42,3 +43,5 @@
 .chosen em:before{opacity:1;background:#d9422e}
 @container (max-width:152px){.cells span{font-size:12px}.cells canvas{width:34%;margin-right:5px}}
 @container (max-width:108px){.cells canvas{display:none}}
+.actions{display:flex;gap:4px}
+.actions button[aria-pressed=true]{background:#d8f1e9;color:#107b6d;font-weight:bold}

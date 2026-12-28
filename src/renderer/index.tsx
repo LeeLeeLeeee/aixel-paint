@@ -44,7 +44,7 @@ function Home({ start }: { start: (s: Session) => void }) {
   function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
     const s = Session.create(name, c, target, bytes)
     if (character) {
-      s.doc.character = true
+      s.doc.kind = 'character'
       s.doc.outputHeight = Math.min(384, target?.screenHeight ?? 1080)
       s.doc.outputWidth = Math.round((c.width * s.doc.outputHeight) / c.height)
     }
@@ -194,6 +194,13 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
       set(false)
     }
   }
+  function preview() {
+    if (doc.kind === 'character' && !s.motion) {
+      if (!doc.motions.length) return tab('motion')
+      s.choose(doc.motions[0].kind)
+    }
+    tab('check')
+  }
   async function takeOut() {
     const url = URL.createObjectURL(new Blob([new Uint8Array(await png(s.picture))], { type: 'image/png' }))
     const a = document.createElement('a')
@@ -256,12 +263,12 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
         >
           그리기
         </button>
-        {doc.character && (
+        {doc.kind === 'character' && (
           <button
             disabled={pending}
             className={page === 'motion' ? 'active' : ''}
             onClick={() => {
-              if (s.selected < 0 && doc.jump) s.select(2)
+              if (s.selected < 0 && s.motion) s.select(s.active === 'jump' ? 2 : 0)
               tab('motion')
             }}
           >
@@ -270,8 +277,8 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
         )}
         <button
           className={check ? 'active' : ''}
-          disabled={pending || (doc.character && !doc.jump)}
-          onClick={() => tab('check')}
+          disabled={pending || (doc.kind === 'character' && !doc.motions.length)}
+          onClick={() => preview()}
         >
           게임에서 보기
         </button>
@@ -284,14 +291,10 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
         </button>
         <span>{s.status}</span>
         {!check && (
-          <button
-            className="primary"
-            disabled={pending}
-            onClick={() => tab(doc.character && !doc.jump ? 'motion' : 'check')}
-          >
-            {doc.character && !doc.jump
-              ? '점프 만들기'
-              : doc.character
+          <button className="primary" disabled={pending} onClick={() => preview()}>
+            {doc.kind === 'character' && !doc.motions.length
+              ? '동작 만들기'
+              : doc.kind === 'character'
                 ? '게임 크기로 미리 보기'
                 : '기준점과 충돌 설정'}
           </button>
@@ -314,7 +317,7 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
       )}
       {page === 'draw' ? (
         <Draw key={s.cut} s={s} onBusy={hold} />
-      ) : doc.character ? (
+      ) : doc.kind === 'character' ? (
         <Motion
           s={s}
           check={check}
