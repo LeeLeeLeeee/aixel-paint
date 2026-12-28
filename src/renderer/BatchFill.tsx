@@ -17,12 +17,13 @@ export type Fill = {
 }
 
 export type Paste = {
-  draw: (ctx: CanvasRenderingContext2D, pad: Cut['pad']) => void
+  draw: (ctx: CanvasRenderingContext2D, pad: Cut['pad']) => boolean
   original?: { cut: string; picture: HTMLCanvasElement; layer?: string }
 }
 type Cut = MotionData['frames'][number]
 
-function prepare(s: Session, cut: Cut, action: Fill | Paste, copies: Map<string, HTMLCanvasElement>) {
+type Overlay = { ink: HTMLCanvasElement; clipped: boolean }
+function prepare(s: Session, cut: Cut, action: Fill | Paste, copies: Map<string, Overlay>) {
   const current = s.image(cut.image)!
   const { width, height } = current
   const { pad } = cut
@@ -30,17 +31,20 @@ function prepare(s: Session, cut: Cut, action: Fill | Paste, copies: Map<string,
   const result = canvas(width, height)
   const ctx = result.getContext('2d')!
   const before = new Uint32Array(current.getContext('2d')!.getImageData(0, 0, width, height).data.buffer)
-  let ink, item
+  let ink, item, clipped = false
   if ('draw' in action) {
     const origin = action.original
     if (origin?.cut === cut.id && (origin.picture === current || stack?.some(l => s.image(l.image) === origin.picture))) return
     // Identical, immutable overlays share one PNG until a cut is edited.
     const key = [width, height, pad?.left ?? 0, pad?.top ?? 0].join(',')
-    ink = copies.get(key)
-    if (!ink) {
+    const cached = copies.get(key)
+    if (cached) {
+      ink = cached.ink
+      clipped = cached.clipped
+    } else {
       ink = canvas(width, height)
-      action.draw(ink.getContext('2d')!, pad)
-      copies.set(key, ink)
+      clipped = action.draw(ink.getContext('2d')!, pad)
+      copies.set(key, { ink, clipped })
     }
     ctx.drawImage(current, 0, 0)
     ctx.drawImage(ink, 0, 0)
@@ -79,7 +83,7 @@ function prepare(s: Session, cut: Cut, action: Fill | Paste, copies: Map<string,
   const scale = Math.min(1, 460 / Math.max(width, height))
   const mask = canvas(width, height)
   mask.getContext('2d')!.putImageData(image, 0, 0)
-  return { result, ink, item, highlight: canvas(Math.round(width * scale), Math.round(height * scale), mask) }
+  return { result, ink, item, clipped, highlight: canvas(Math.round(width * scale), Math.round(height * scale), mask) }
 }
 
 function Thumb({ image, highlight }: { image: HTMLCanvasElement; highlight?: HTMLCanvasElement }) {
@@ -114,7 +118,7 @@ export function BatchCuts({
   const [all, scope] = useState(false)
   const [mode, display] = useState('바꾼 모습')
   const [skip, exclude] = useState<string[]>([])
-  const copies = useRef(new Map<string, HTMLCanvasElement>())
+  const copies = useRef(new Map<string, Overlay>())
   const [ready, update] = useState(new Map<Cut, ReturnType<typeof prepare>>())
   const { turn } = s.doc
   const labels = facingLabels(s.doc.game?.camera === 'quarter')
@@ -140,6 +144,8 @@ export function BatchCuts({
     return () => clearTimeout(timer)
   }, [left[0], action, s])
   function apply() {
+    const cropped = selected.filter(f => ready.get(f)?.clipped)
+    if (cropped.length && !confirm(cropped.length + '컷에서 캔버스 밖으로 나간 부분이 잘립니다. 그대로 붙일까요?')) return
     s.remember()
     const group = crypto.randomUUID()
     const shared = new Map<HTMLCanvasElement, string>()
@@ -222,7 +228,7 @@ export function BatchCuts({
                         checked={active}
                         onChange={() => exclude(active ? [...skip, f.id] : skip.filter((id) => id !== f.id))}
                       />
-                      {i + 1}컷 {f.id === s.cut && <b>현재</b>}
+                      {i + 1}컷 {active && change.clipped && <b>일부 잘림</b>} {f.id === s.cut && <b>현재</b>}
                       <i />
                       <small>{!ready.has(f) ? '찾는 중' : !change ? '변경 없음' : !active ? '제외' : ''}</small>
                     </div>

@@ -64,6 +64,27 @@ function drawPatch(ctx: CanvasRenderingContext2D, patch: HTMLCanvasElement, box:
   ctx.restore()
 }
 
+// A rotated rectangle can extend past the frame while every painted pixel still fits.
+export function cutsInk(patch: HTMLCanvasElement, box: Box, width: number, height: number) {
+  const c = center(box)
+  const cos = Math.cos(box.angle), sin = Math.sin(box.angle)
+  const horizontal = (Math.abs(cos) * box.w + Math.abs(sin) * box.h) / 2
+  const vertical = (Math.abs(sin) * box.w + Math.abs(cos) * box.h) / 2
+  if (c.x >= horizontal && c.x + horizontal <= width && c.y >= vertical && c.y + vertical <= height) return false
+  const { data } = patch.getContext('2d')!.getImageData(0, 0, patch.width, patch.height)
+  const dx = box.w / patch.width, dy = box.h / patch.height
+  const rx = (Math.abs(cos) * dx + Math.abs(sin) * dy) / 2 - 1e-6
+  const ry = (Math.abs(sin) * dx + Math.abs(cos) * dy) / 2 - 1e-6
+  for (let p = 0; p < data.length / 4; p++) {
+    if (!data[4*p + 3]) continue
+    const u = (p % patch.width + 0.5) * dx - box.w / 2
+    const v = (Math.floor(p / patch.width) + 0.5) * dy - box.h / 2
+    const x = c.x + u * cos - v * sin, y = c.y + u * sin + v * cos
+    if (x < rx || x + rx > width || y < ry || y + ry > height) return true
+  }
+  return false
+}
+
 export function useSelection(
   s: Session,
   ref: RefObject<HTMLCanvasElement | null>,
@@ -109,6 +130,8 @@ export function useSelection(
   function end(apply: boolean) {
     drag.current = null
     const c = ref.current!
+    if (apply && changed && part && box && cutsInk(part.patch, box, width, height) &&
+        !confirm('캔버스 밖으로 나간 부분이 잘립니다. 그대로 적용할까요?')) return
     if (apply && changed) s.edit(canvas(width, height, c))
     else if (part) {
       const ctx = c.getContext('2d')!
@@ -319,9 +342,11 @@ export function useSelection(
       disabled={blocked}
       onClick={() =>
         batch({
-          draw: (ctx, pad) => drawPatch(ctx, saved.source.patch, box
-            ? rebase(box, frame?.pad, pad)
-            : rebase(saved.box, saved.pad, pad)),
+          draw: (ctx, pad) => {
+            const dest = box ? rebase(box, frame?.pad, pad) : rebase(saved.box, saved.pad, pad)
+            drawPatch(ctx, saved.source.patch, dest)
+            return cutsInk(saved.source.patch, dest, ctx.canvas.width, ctx.canvas.height)
+          },
           original: !box || sameBox(box, rebase(saved.box, saved.pad, frame?.pad)) ? saved.original : undefined
         })
       }
