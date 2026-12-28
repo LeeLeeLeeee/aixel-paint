@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { cuts } from '../src/renderer/uiScene'
-import { fillChoice, middleScale, barClip, splitUi, tailGap, tailOverlap, matchTail, guides, uneven } from '../src/core/ui'
+import { fillChoice, middleScale, barClip, splitUi, tailGap, tailOverlap, tailShowsThrough, matchTail, guides, uneven } from '../src/core/ui'
 import { piece, dimensions, type Piece } from '../src/shared/ui'
 
 function solid(key: Piece) {
@@ -136,7 +136,12 @@ it('covers the measured outline with paper while leaving the edge ink translucen
   expect(bottom).toBe(9)
   tail.set([30, 10, 5, 170], 0)
   tail.set([246, 240, 221, 50], 42 * 4)
+  expect(tailShowsThrough(body, tail, bottom)).toBe(false)
+  for (let x = 40; x <= 44; x++) tail[4 * (84 + x) + 3] = 163
+  expect(tailGap(body, tail, bottom)).toBe(0)
+  expect(tailShowsThrough(body, tail, bottom)).toBe(true)
   const joined = matchTail(body, tail, bottom)
+  expect(tailShowsThrough(body, joined, bottom)).toBe(false)
   expect(joined[3]).toBe(170)
   expect(joined[42 * 4 + 3]).toBe(255)
   expect(tail[42 * 4 + 3]).toBe(50)

@@ -296,6 +296,25 @@ export function tailGap(body: Uint8ClampedArray, tail: Uint8ClampedArray, bottom
   return Math.max(0, gap)
 }
 
+// Check the middle five columns, away from the ink on the sides of the tail.
+export function tailShowsThrough(body: Uint8ClampedArray, tail: Uint8ClampedArray, bottom: number) {
+  const [w, h] = dimensions.bubble,
+    [tw] = dimensions['bubble-tail']
+  for (let y = 0; y < bottom; y++) {
+    let visible = 0
+    for (let dx = -2; dx <= 2; dx++) {
+      const t = 4 * (y * tw + tw / 2 + dx)
+      const i = 4 * ((h - bottom + y) * w + w / 2 + dx)
+      const paper = i - 4 * w * (y + 4)
+      if (tail[t + tw * 8 + 3] < 200 || body[i + 3] < 128) continue
+      const contrast = Math.hypot(body[i] - body[paper], body[i + 1] - body[paper + 1], body[i + 2] - body[paper + 2])
+      if (contrast * (1 - tail[t + 3] / 255) > 15) visible++
+    }
+    if (visible >= 3) return true
+  }
+  return false
+}
+
 // A seam crosses the whole image. Compare the inner colours separately so
 // patterned borders don't hide a slow gradient or force flat paper to stretch.
 export function fillChoice(
