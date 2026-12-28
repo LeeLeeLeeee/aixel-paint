@@ -1,3 +1,4 @@
+import { attackTimes } from '../core/pace'
 import { balance, cadence, defaultStride, gait, outline, screenFront, track } from '../core/walk'
 import { canvas, decode, type Session } from './session'
 import { clearNeighbours, fitSwings, landmarks, timings, walkMark, walkSteps } from '../core/jump'
@@ -113,7 +114,7 @@ export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): P
   }
   const times = {
     jump: timings,
-    attack: [60, 140, 30, 100, 60, 70, 70, 70],
+    attack: kind === 'attack' ? attackTimes(count, attack?.strike ?? 3, attack?.pace) : [],
     hit: [30, 40, 50, 40, 40, 40],
     defeat: [70, 80, 90, 90, 110, 160]
   }
@@ -135,9 +136,9 @@ export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): P
     const start = s.startingCut
     if (start) {
       frames[0] = s.image(start.image)!
-      common.frames[0] = { ...structuredClone(start), id: common.frames[0].id, image: common.frames[0].image }
+      common.frames[0] = { ...structuredClone(start), id: common.frames[0].id, image: common.frames[0].image, ms: common.frames[0].ms }
     }
-    return { motion: { ...attack, ...common, kind, planned: undefined, strike: attack?.strike ?? 3 }, frames, ground }
+    return { motion: { ...attack, ...common, kind, pace: undefined, planned: undefined, strike: attack?.strike ?? 3 }, frames, ground }
   }
   return { motion: { ...common, kind }, frames, ground }
 }

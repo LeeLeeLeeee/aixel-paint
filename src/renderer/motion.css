@@ -92,12 +92,12 @@
 .motion aside:has(.alignBody,.fitHeight) .neighbors{display:none}
 .motion aside:has(.alignBody):has(.fitHeight) p{margin:6px 0}
 }
-.draftAttack{width:360px;max-height:70vh;overflow:auto;margin-top:20px}
+.draftAttack{width:360px;max-height:76vh;overflow:auto;margin-top:20px}
 .attacks h3,.attacks .row{display:flex;align-items:center;gap:6px;margin:8px 0}
 .attacks i{flex:1}
 .attacks .attackList{max-height:170px;overflow:auto;border-block:1px solid var(--line);margin-bottom:10px}
 .attackList button{height:42px;display:grid;grid-template-columns:16px 36px minmax(0,1fr) auto;gap:6px;align-items:center;width:100%;padding:2px 7px 2px 9px;text-align:left}
-.attackList b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.attackList b{color:var(--text);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .attackList button[aria-pressed=true]{background:var(--selected);box-shadow:inset 3px 0 var(--accent)}
 .trimCuts button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
 .attacks canvas{height:36px;width:36px;object-fit:contain}
@@ -113,3 +113,13 @@
 .trimCuts{display:flex;gap:6px;margin:16px 0}
 .trimCuts button{display:grid;gap:5px}
 .trimCuts canvas{width:88px;height:88px}
+.currentPace .rhythm{flex:1;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.rhythm{display:block;color:var(--subtle);font-size:11px;font-variant-numeric:tabular-nums}
+.rhythm>span{display:flex;height:5px;border-radius:2px;overflow:hidden;margin:5px 0;background:var(--bg)}
+.rhythm>span>span{background:var(--subtle)}
+.rhythm>span>span:nth-child(2){background:var(--accent)}
+.rhythm>span>span:last-child{background:var(--muted)}
+.paceOptions{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:10px 0 4px}
+.attacks .paceOptions button{display:block;min-width:0;background:var(--panel);border:1px solid var(--border);text-align:left;padding:6px 8px;height:auto;color:var(--text)}
+.attacks .paceOptions button:hover,.attacks .paceOptions button[aria-pressed=true]{background:var(--selected);border-color:var(--accent)}
+.attacks .paceKey b{color:var(--accent)}

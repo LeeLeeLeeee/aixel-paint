@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { attackName, motionName, type Attack } from '../shared/model'
+import { attackTimes, paceOf, paces, type Pace } from '../core/pace'
 import { Picture } from './Draw'
 import type { Session } from './session'
 
@@ -21,6 +22,25 @@ function discard(s: Session, ids: string[]) {
   for (const m of s.attacks) if (m.start && ids.includes(m.start.cut)) delete m.start
 }
 
+const paceNames = { fast: '빠르게', normal: '보통', heavy: '묵직하게' }
+function Rhythm({ times, strike, compare = false }: { times: number[]; strike: number; compare?: boolean }) {
+  const total = times.reduce((a, b) => a + b)
+  const prep = times.slice(0, strike).reduce((a, b) => a + b, 0)
+  const hit = times[strike]
+  const tail = total - prep - hit
+  const detail = '준비 ' + prep + ' · 타격 ' + hit + ' · 거두기 ' + tail + ' ms'
+  return (
+    <span className="rhythm" title={detail} aria-label={detail}>
+      <span style={{ width: compare ? (total / 780) * 100 + '%' : '100%' }}>
+        <span style={{ flex: prep }} />
+        <span style={{ flex: hit }} />
+        <span style={{ flex: tail }} />
+      </span>
+      {total} ms
+    </span>
+  )
+}
+
 export function Attacks({ s, request, check = false }: { s: Session; request?: ReactNode; check?: boolean }) {
   const [remove, setRemove] = useState<number[]>([])
   const [size, resize] = useState(0)
@@ -33,12 +53,30 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
     current.current?.scrollIntoView({ block: 'nearest' })
   }, [a.id])
   const count = a.planned ?? a.frames.length
+  const [timing, toggleTiming] = useState(false)
+  const times = a.planned ? attackTimes(count, a.strike, a.pace) : a.frames.map((f) => f.ms)
+  const pace = paceOf(times, a.strike)
+  function applyPace(key: Pace) {
+    if (!pace && !confirm('직접 조절한 컷 길이를 ‘' + paceNames[key] + '’ 박자로 덮어쓸까요?')) return
+    if (key !== pace)
+      change(() => {
+        if (a.planned) {
+          a.pace = key
+          return
+        }
+        const next = attackTimes(count, a.strike, key)
+        a.frames.forEach((f, i) => {
+          f.ms = next[i]
+        })
+      })
+    toggleTiming(false)
+  }
   const choices = list.filter((m) => m !== a && m.frames.length)
   const source = choices.find((m) => m.id === a.start?.motion)
   function change(run: () => void) {
     s.remember()
-    a.name ??= motionName(a)
     run()
+    if (a.start || a.frames.length !== 6) a.name ??= motionName(a)
     s.changed()
     fail('')
   }
@@ -243,6 +281,35 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
                 </button>
               </div>
             </dialog>
+          )}
+          {!a.planned && (
+            <div className="row currentPace">
+              {pace ? paceNames[pace] : '직접 조절'}
+              <Rhythm times={times} strike={a.strike} />
+              <button aria-expanded={timing} onClick={() => toggleTiming(!timing)}>
+                {timing ? '닫기' : '박자 바꾸기'}
+              </button>
+            </div>
+          )}
+          {(timing || !!a.planned) && (
+            <>
+              <div className="paceOptions" role="group" aria-label="공격 박자">
+                {paces.map((key) => (
+                  <button
+                    key={key}
+                    aria-label={paceNames[key]}
+                    aria-pressed={key === pace}
+                    onClick={() => applyPace(key)}
+                  >
+                    {paceNames[key]}
+                    <Rhythm times={attackTimes(count, a.strike, key)} strike={a.strike} compare />
+                  </button>
+                ))}
+              </div>
+              <small className="paceKey">
+                준비 · <b>타격</b> · 거두기
+              </small>
+            </>
           )}
           {!!choices.length && (
             <div className="row attackFields">

@@ -1,3 +1,4 @@
+import { paces } from '../core/pace'
 import { walkGuide } from './pose'
 import { ui, batch } from './ui'
 import { z } from 'zod'
@@ -65,7 +66,7 @@ const attack=six.extend({
   kind:z.literal('attack'), strike:z.number().int().min(0).max(7),
   name:attackName.optional(), text:z.string().max(180).optional(),
   start:z.object({motion:id,cut:id}).optional(),
-  planned:z.number().int().min(2).max(8).optional(), frames:z.array(cut).max(8)
+  pace:z.enum(paces).optional(), planned:z.number().int().min(2).max(8).optional(), frames:z.array(cut).max(8)
 }).refine(a => {
   if (!a.name) return a.frames.length === 6 && !a.planned && a.strike < 6
   if (a.planned) return !a.frames.length && a.strike < a.planned
