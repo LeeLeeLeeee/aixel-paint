@@ -38,14 +38,17 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
     pen.drawImage(tile, (w - span) / 2, (h - span) / 2, span, span)
     return c
   })
-  const anchor = (c: HTMLCanvasElement, standing = false) => {
-    const mark = landmarks(c.getContext('2d')!.getImageData(0, 0, w, h).data, w, h, outputWidth, outputHeight)
+  const measure = (c: HTMLCanvasElement, planted?: number) => {
+    const { data } = c.getContext('2d')!.getImageData(0, 0, w, h)
+    const mark = landmarks(data, w, h, outputWidth, outputHeight, planted)
     if (!mark) throw Error('빈 그림이 있습니다. 기준 그림과 각 컷을 확인해 주세요.')
-    if (standing && mark.stance !== undefined) mark.foot[0] = mark.stance
-    return mark.foot
+    return mark
+  }
+  const standing = ({ stance, foot }: ReturnType<typeof measure>): [number, number] => {
+    return [stance ?? foot[0], foot[1]]
   }
   const old = s.motion,
-    ground = s.doc.ground ?? anchor(s.base, true)
+    ground = s.doc.ground ?? standing(measure(s.base))
   if (walk) {
     const steps = walkSteps(
       frames.map((c) =>
@@ -75,15 +78,27 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
     hit: [30, 40, 50, 40, 40, 40],
     defeat: [70, 80, 90, 90, 110, 160]
   }
+  const stands = kind === 'attack' || kind === 'hit'
+  let planted: number | undefined, offset = 0
   const common = {
     id: old?.id ?? crypto.randomUUID(),
     scale: old?.scale ?? 100,
-    frames: frames.map((c, i) => ({
-      id: old?.frames[i].id ?? crypto.randomUUID(),
-      image: crypto.randomUUID(),
-      foot: anchor(c, upright[kind].includes(i)),
-      ms: old?.frames[i].ms ?? times[kind][i]
-    }))
+    frames: frames.map((c, i) => {
+      const mark = measure(c, planted)
+      const foot = !stands && upright[kind].includes(i) ? standing(mark) : mark.foot
+      // Track one sole, keeping the initial distance from that sole to the stance midpoint.
+      if (stands && i === 0) offset = (mark.stance ?? foot[0]) - foot[0]
+      if (stands) {
+        planted = foot[0]
+        foot[0] = Math.max(0, Math.min(outputWidth - 1, planted + offset))
+      }
+      return {
+        id: old?.frames[i].id ?? crypto.randomUUID(),
+        image: crypto.randomUUID(),
+        foot,
+        ms: old?.frames[i].ms ?? times[kind][i]
+      }
+    })
   }
   if (kind === 'jump')
     return { motion: { ...common, kind, airMs: old?.kind === 'jump' ? old.airMs : 780 }, frames, ground }

@@ -8,7 +8,8 @@ export function landmarks(
   w: number,
   h: number,
   outW: number,
-  outH: number
+  outH: number,
+  planted?: number
 ): { foot: [number, number]; body: number; stance?: number } | null {
   // Separate the bottom contacts. A tail touching the floor is often far from the body's centre.
   let y = h - 1
@@ -24,13 +25,15 @@ export function landmarks(
     n = 0
   const columns = new Uint32Array(w)
   const band = new Set<number>()
+  // A swinging bag can brush the ground just below both soles.
+  const depth = h * (planted === undefined ? 0.006 : 0.012)
   for (let j = y; j >= 0; j--)
     for (let x = 0; x < w; x++) {
       if (!visible(x, j)) continue
       xSum += x
       n++
       columns[x]++
-      if (y - j <= h * 0.006) band.add(x)
+      if (y - j <= depth) band.add(x)
     }
   const center = xSum / n
   const regions: { l: number; r: number }[] = []
@@ -41,7 +44,9 @@ export function landmarks(
     else last.r = x
   }
   const mid = ({ l, r }: { l: number; r: number }) => (l + r) / 2
-  const closest = regions.sort((a, b) => Math.abs(mid(a) - center) - Math.abs(mid(b) - center))[0]
+  // A lunge can move the torso over the other foot. Follow the previous contact.
+  const near = planted === undefined ? center : (planted * w) / outW
+  const closest = regions.sort((a, b) => Math.abs(mid(a) - near) - Math.abs(mid(b) - near))[0]
   // Give long vertical runs through the torso more weight than the thin extremities.
   let weight = 0,
     body = 0
@@ -113,6 +118,9 @@ export function fitSwings(data: Uint8ClampedArray, width: number) {
       while (ink[x]) x++
       const column = Math.floor(((left + x) * columns) / (2 * width))
       const start = Math.round((column * width) / columns)
+      // A detached tip at a boundary could belong to either cut. Keep the clipping warning.
+      const middle = start + span / 2
+      if (left > middle || x < middle) continue
       const over = left < start ? start - left : x - start - span
       if (left === 0 || x === width || over <= 0 || over > span / 10 || x - left > span - 2 * inset) continue
       const dx = (left < start ? 1 : -1) * (over + inset)

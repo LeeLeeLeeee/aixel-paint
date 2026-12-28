@@ -93,7 +93,7 @@ export function Motion({ s, check, edit, hold }: Props) {
     label = motionNames[s.active]
   const [busy, wait] = useState(false),
     [error, fail] = useState('')
-  const [weapon, setWeapon] = useState('')
+  const [weapon, setWeapon] = useState(s.weapon)
   const [proposal, propose] = useState<Sheet>()
   const prompts = {
     walk: 'Right-facing walk cycle.',
@@ -136,7 +136,10 @@ export function Motion({ s, check, edit, hold }: Props) {
           placeholder="예) 가방을 휘두르기"
           maxLength={180}
           value={weapon}
-          onChange={(e) => setWeapon(e.target.value)}
+          onChange={(e) => {
+            s.weapon = e.target.value
+            setWeapon(s.weapon)
+          }}
         />
       )}
       {busy ? (
@@ -447,6 +450,9 @@ function Timeline({
           <>
             <b>다시 공격까지 {Math.max(600, total + 180)} ms (어림)</b>
             <p>게임의 기본 스킬 기준입니다. 타격 정지와 스킬 설정에 따라 달라집니다.</p>
+            {check && s.sent && (
+              <p>이미 만든 스킬의 맞는 컷은 그대로입니다. 타격 컷을 옮겼다면 게임에서도 바꿔 주세요.</p>
+            )}
           </>
         )}
       </>
@@ -804,7 +810,7 @@ function Timeline({
           {!batch.active && !!cropped.length && (
             <p className="warn">
               {cropped.map((i) => i + 1 + '번째 ' + namesForMotion[i]).join(', ')} 그림이 칸 끝에서
-              잘렸습니다. 컷을 고치거나 {label}를 다시 그려 주세요.
+              잘렸습니다. 컷을 고치거나 {label}{j.kind === 'attack' ? '을' : '를'} 다시 그려 주세요.
             </p>
           )}
           {!batch.active && ground && (

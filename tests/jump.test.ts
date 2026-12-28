@@ -80,6 +80,27 @@ it('fits an overhanging bag back into the pose without losing ink or covering it
   expect(inked(cell(data, 4))).toBe(72 * 85)
   expect(clipped(cell(data, 3), 100, 100)).toBe(false)
 })
+it('leaves a loose tip at the line for the warning instead of giving it to the next pose', () => {
+  const data = sheet([
+    [20, 20, 80, 90],
+    [94, 40, 112, 50],
+    [130, 20, 180, 90]
+  ])
+  const before = data.slice()
+  fitSwings(data, 300)
+  expect(data).toEqual(before)
+  clearNeighbours(data, 300, 3)
+  expect([0, 1, 2].map((i) => clipped(cell(data, i), 100, 100))).toEqual([true, true, false])
+})
+it('stays on the planted foot when a lunge moves the body over the other one', () => {
+  const data = cell(sheet([[25, 80, 35, 95], [60, 80, 70, 95], [55, 20, 90, 80]]), 0)
+  expect(landmarks(data, 100, 100, 100, 100)!.foot[0]).toBe(65)
+  expect(landmarks(data, 100, 100, 100, 100, 32)!.foot[0]).toBe(30)
+})
+it('keeps the sole when a swinging bag reaches one row below both feet', () => {
+  const data = cell(sheet([[25, 80, 35, 95], [60, 80, 70, 95], [82, 70, 92, 96]]), 0)
+  expect(landmarks(data, 100, 100, 100, 100, 63)!.foot[0]).toBe(65)
+})
 it('keeps a tail tip out of the next pose and reports the pose it was cut from', () => {
   const data = sheet([[20, 20, 80, 90], [90, 40, 180, 60]])
   clearNeighbours(data, 300, 3)

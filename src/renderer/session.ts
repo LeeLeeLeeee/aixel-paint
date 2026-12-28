@@ -76,6 +76,8 @@ export class Session {
     return id
   }
   active: Action = 'jump'
+  // Survives a visit to the drawing page so a redraw asks for the same attack.
+  weapon = ''
   get motion() {
     return this.doc.motions.find((m) => m.kind === this.active)
   }
@@ -235,10 +237,13 @@ export class Session {
         if (!doc.name.trim()) throw Error('그림 이름을 적어 주세요.')
         const scale = Math.min(96 / c.width, 96 / c.height)
         const pictures: Record<string, Uint8Array> = {}
-        for (const key of imagesOf(doc)) {
-          if (this.saved.has(key)) continue
-          pictures[key] = key === doc.original && this.bytes ? this.bytes : await png(images[key])
-        }
+        // The browser may hold each PNG back for a second, so ask for a whole sheet at once.
+        await Promise.all(
+          [...imagesOf(doc)].map(async (key) => {
+            if (this.saved.has(key)) return
+            pictures[key] = key === doc.original && this.bytes ? this.bytes : await png(images[key])
+          })
+        )
         const thumb = await png(canvas(Math.max(1, c.width * scale), Math.max(1, c.height * scale), c))
         this.doc.revision = await window.studio.save(doc, pictures, thumb)
         this.saved = imagesOf(doc)

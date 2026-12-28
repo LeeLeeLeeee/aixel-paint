@@ -34,7 +34,7 @@
 .strip b{min-width:138px;padding-left:8px}
 .strip button[title=재생],.strip button[title=멈춤]{background:#302939;color:white;border-radius:50%;width:38px;height:38px}
 .cells{display:flex;gap:6px}
-.cells button{position:relative;min-width:132px;padding:0;gap:0;border:2px solid #f1eae3;background:#f6f1eb;height:clamp(76px,13vh,128px);container-type:inline-size}
+.cells button{position:relative;min-width:min(132px,calc(12.5% - 6px));padding:0;gap:0;border:2px solid #f1eae3;background:#f6f1eb;height:clamp(76px,13vh,128px);container-type:inline-size}
 .cells canvas{width:44%;height:90%;object-fit:contain}
 .cells span{text-align:left;line-height:1.6}
 .cells em{position:absolute;right:0;width:19px;height:100%;cursor:ew-resize;touch-action:none;display:grid;place-items:center}
@@ -75,4 +75,11 @@
 .motion aside:first-child:has(.makeJump input) .baseFoot{height:116px}
 .motion aside:first-child:has(.makeJump input) hr{margin-block:8px}
 .motion aside:has(.alignBody,.fitHeight) .neighbors canvas{height:62px}
+}
+@media(max-height:760px){
+.motion hr{margin:7px 0}
+.motion .forest{aspect-ratio:5/2}
+.motion aside:first-child:has(.makeJump input) .baseFoot{height:86px}
+.motion aside:first-child:has(.makeJump input) hr{margin-block:4px}
+.motion aside:first-child:has(.makeJump input) .makeJump{gap:4px}
 }
