@@ -156,13 +156,13 @@ export function Draw({
   useLayoutEffect(() => {
     // Moving to another cut, playing or undoing mid-stroke would drop the stroke or save it to that cut.
     function guard(e: KeyboardEvent) {
-      if (!drag.current) return
+      if (!drag.current && !selection.dragging.current) return
       e.preventDefault()
       e.stopImmediatePropagation()
     }
     window.addEventListener('keydown', guard, true)
     return () => window.removeEventListener('keydown', guard, true)
-  }, [])
+  }, [selection.dragging])
   const tail = useRef<(() => void) | null>(null)
   const drag = useRef<((e: PointerEvent) => void) | null>(null)
   useLayoutEffect(() => {

@@ -312,5 +312,5 @@ export function useSelection(
       <span>{lasso ? '옮길 부분을 따라 그리세요.' : '옮길 부분을 사각형으로 드래그하세요.'}</span>
     </>
   )
-  return { active: !!box || !!outline, overlay, options, cancel: () => end(false) }
+  return { active: !!box || !!outline, dragging: drag, overlay, options, cancel: () => end(false) }
 }
