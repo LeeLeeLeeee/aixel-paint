@@ -25,7 +25,9 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
     run=new AbortController()
     const dest=work?.dir??root
     try{
-      const images=await generate(request,run.signal)
+      const images=await generate(request,run.signal,bytes=>{
+        if(!wc.isDestroyed() && !run?.signal.aborted)wc.send('draft',bytes)
+      })
       try{archive(dest,request,images)}
       catch(e){
         // The answer took a minute to draw. Show it even if the disk refuses the copy.

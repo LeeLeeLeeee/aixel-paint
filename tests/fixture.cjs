@@ -32,6 +32,16 @@ process.stdin.on('end', () => {
       fs.writeFileSync(path.join(out, '1.png'), PNG.sync.write(base))
       return
     }
+    if (text.includes('차례로')) {
+      // Reverse filename order and expose an incomplete PNG for one poll.
+      files.forEach((v, i) => {
+        const bytes = fs.readFileSync(path.join(process.env.FIXTURES, v + '.png'))
+        const file = path.join(out, 3 - i + '.png')
+        fs.writeFileSync(file, bytes.subarray(0, -12))
+        setTimeout(() => fs.appendFileSync(file, bytes.subarray(-12)), i * 1400)
+      })
+      return
+    }
     files.forEach((v, i) => {
       const png = PNG.sync.read(fs.readFileSync(path.join(process.env.FIXTURES, v + '.png')))
       if (i === 0)

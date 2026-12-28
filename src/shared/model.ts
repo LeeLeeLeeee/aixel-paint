@@ -167,7 +167,7 @@ export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:
 export type Crop=z.infer<typeof crops>[number]
 export type RequestArt={turn?:{quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
-  generate(request:RequestArt):Promise<Uint8Array[]>
+  generate(request:RequestArt, preview?:(bytes:Uint8Array)=>void):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
   recall(id:string):Promise<ArtResult>
   stop():void

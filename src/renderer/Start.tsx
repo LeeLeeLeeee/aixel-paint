@@ -29,13 +29,26 @@ export function Start({
   async function draw() {
     wait(true)
     fail('')
+    set([])
+    pick(0)
+    name(description.trim().slice(0, 80))
+    const pending: Promise<Draft | null>[] = []
+    function receive(bytes: Uint8Array) {
+      pending.push(decode(bytes).then(picture => ({ bytes, picture }), () => null))
+      void Promise.all(pending).then(items => set(items.filter(d => d !== null)))
+    }
     try {
       const view = game?.camera || game?.view || 'side'
-      const bytes = await window.studio.generate(top ? {turn:{quarter},text:description.trim()} : { character, text: view + ' view. ' + description.trim() })
-      await show(bytes, description.trim())
+      const bytes = await window.studio.generate(
+        top ? {turn:{quarter},text:description.trim()} : { character, text: view + ' view. ' + description.trim() },
+        top ? undefined : receive
+      )
+      bytes.slice(pending.length).forEach(receive)
+      if (!(await Promise.all(pending)).some(Boolean)) throw Error('받은 그림을 열 수 없습니다.')
     } catch (e) {
       fail(message(e))
     } finally {
+      await Promise.all(pending)
       wait(false)
     }
   }
@@ -83,7 +96,10 @@ export function Start({
           onChange={(e) => write(e.target.value)}
         />
         {busy ? (
-          <Running />
+          <>
+            <Running />
+            <button onClick={() => window.studio.newWindow()}>새 창에서 다른 그림 그리기</button>
+          </>
         ) : (
           <button className="primary" disabled={!description.trim()} onClick={draw}>
             {error ? '다시 그리기' : top ? '네 방향 서기 그리기' : '시안 세 장 그리기'}
@@ -98,26 +114,25 @@ export function Start({
             return (
               <button
                 key={i}
-                disabled={busy || !d}
-                aria-pressed={!busy && !!d && active === i}
+                disabled={!d}
+                aria-pressed={!!d && active === i}
                 onClick={() => pick(i)}
               >
                 <strong>{String.fromCharCode(65 + i)}</strong>
-                {busy ? (
-                  '그리는 중…'
-                ) : d ? (
+                {d ? (
                   <Picture
                     source={d.picture}
                     height={Math.min(640, (640 * d.picture.height) / d.picture.width)}
                   />
                 ) : (
-                  '도착하지 않음'
+                  busy ? '그리는 중…' : '도착하지 않음'
                 )}
               </button>
             )
           })}
         </div>
       )}
+      {busy && !top && <div className="row" role="status">시안 {drawings.length} / 3장 도착{current && ' · 멈춰도 받은 그림은 고를 수 있습니다.'}</div>}
       {current && !busy && (
         <div className="row decision">
           <b>{top ? '네 방향 서기' : String.fromCharCode(65 + active)+' 선택'}</b>

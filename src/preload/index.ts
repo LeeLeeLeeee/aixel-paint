@@ -2,7 +2,15 @@ import {contextBridge, ipcRenderer as ipc} from 'electron'
 import type {Studio} from '../shared/model'
 
 const studio: Studio = {
-  generate:request=>ipc.invoke('generate',request),
+  async generate(request, preview) {
+    const receive = (_: Electron.IpcRendererEvent, bytes: Uint8Array) => preview?.(bytes)
+    if (preview) ipc.on('draft', receive)
+    try {
+      return await ipc.invoke('generate', request)
+    } finally {
+      ipc.off('draft', receive)
+    }
+  },
   list:(kind,cut)=>ipc.invoke("list",kind,cut),
   recall:key=>ipc.invoke("recall",key),
   stop:()=>ipc.send('stop'),

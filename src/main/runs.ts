@@ -88,27 +88,29 @@ const request = z.object({
 })
 
 // Recover only PNGs written during this request by its own image generation tool.
-async function results(thread: string, since: number, limit: number) {
+async function results(thread: string, since: number, limit: number, found: Map<string, Buffer>, preview?: (png: Buffer) => void) {
   const root = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'generated_images')
   const dir = join(root, thread)
-  if (!id.safeParse(thread).success) return []
-  for (const d of [root, dir]) if (!(await lstat(d).catch(() => null))?.isDirectory()) return []
-  const images: Buffer[] = []
+  if (!id.safeParse(thread).success) return
+  for (const d of [root, dir]) if (!(await lstat(d).catch(() => null))?.isDirectory()) return
+  if (found.size >= limit) return
   for (const name of (await readdir(dir)).sort()) {
-    if (!/\.png$/i.test(name)) continue
+    if (found.has(name) || !/\.png$/i.test(name)) continue
     const path = join(dir, name)
     const stat = await lstat(path)
     if (!stat.isFile() || stat.mtimeMs < since || stat.size > 70000000) continue
     const bytes = await readFile(path)
     if (bytes.length < 24 || bytes.readUInt32BE(0) !== 0x89504e47) continue
     if (bytes.readUInt32BE(16) > 4096 || bytes.readUInt32BE(20) > 4096) continue
-    images.push(bytes)
-    if (images.length === limit) break
+    // A file can be visible while the tool is still writing its last rows.
+    if (bytes.toString('hex', bytes.length - 12) !== '0000000049454e44ae426082') continue
+    found.set(name, bytes)
+    preview?.(bytes)
+    if (found.size === limit) break
   }
-  return images
 }
 
-export async function generate(input: RequestArt, signal: AbortSignal) {
+export async function generate(input: RequestArt, signal: AbortSignal, preview?: (png: Buffer) => void) {
   const { text, edit, turn, character, motion, background, stage, ui } = request.parse(input)
   const cwd = await mkdtemp(join(tmpdir(), 'paint-'))
   try {
@@ -190,9 +192,24 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
       : ''
     const brief = 'Only draw. Prioritize this art request for the subject, setting and action:\n' + text + '\n'
     child.stdin.end(motion || background || stage ? brief + prompt + margin : prompt + margin + '\nOnly draw. The following is a description of the art:\n' + text)
-    await closed
+    const limit = edit || motion || turn || ui || stage || background ? 1 : 3
+    const found = new Map<string, Buffer>()
+    let scan: Promise<void> | undefined
+    const timer = limit === 3 && preview ? setInterval(() => {
+      if (!thread || scan || found.size === limit) return
+      scan = results(thread, since, limit, found, preview)
+        .catch(() => {}) // Retry transient file reads on the next scan.
+        .finally(() => { scan = undefined })
+    }, 400) : undefined
+    try {
+      await closed
+    } finally {
+      clearInterval(timer)
+      await scan
+    }
     signal.throwIfAborted()
-    const pictures = await results(thread, since, edit || motion || turn || ui || stage || background ? 1 : 3)
+    await results(thread, since, limit, found)
+    const pictures = [...found.values()]
     if (!pictures.length)
       throw Error(reason || '받은 PNG가 없습니다. Codex 로그인과 이미지 생성 권한을 확인해 주세요.')
     return pictures
