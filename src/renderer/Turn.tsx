@@ -39,7 +39,7 @@ export function Turn({
   const [strikes, showStrikes] = useState(false)
   const [overview, seeAll] = useState(false)
   const [error, fail] = useState(''),
-    [job, running] = useState('')
+    [job, running] = useState<{ target: View; controller: AbortController }>()
   const [play, animate] = useState(false),
     [compare, show] = useState(false)
   const [dark, shade] = useState(true),
@@ -126,15 +126,21 @@ export function Turn({
   }, [s, s.pictureRevision, attack?.id, quarter])
   const flagged = warnings.has(view) ? view : warnings.keys().next().value
   const busy = !!job
+  const preview = busy && moving
+  const drawing = (v: View) => job?.target === drawnView(views, v)
+  const waiting = (v: View) => {
+    if (!preview) return '아직 그리지 않았습니다.'
+    return drawing(v) ? <b>그리는 중</b> : '대기 중'
+  }
   const panel = busy || (tool === 'ask' && !mirror && (kind !== 'attack' || attack)) ? 'ask' : tool === 'ref' ? 'ref' : 'props'
   useEffect(() => {
-    if (!play || !frames || !frame || busy) return
+    if (!play || !frames || !frame) return
     const timer = window.setTimeout(() => s.select((index + 1) % frames.length), frame.ms)
     return () => clearTimeout(timer)
-  }, [s, play, frames, busy, index, frame])
+  }, [s, play, frames, index, frame])
   const paint = useCutPaint(s, hold, !!frame && !busy && !play && !mirror)
   useEffect(() => {
-    if (!frames || !moving || busy || paint.busy || overview) return
+    if (!frames || !moving || paint.busy || overview) return
     function key(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
       if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,dialog')) return
@@ -164,19 +170,24 @@ export function Turn({
     animate(false)
     fail('')
     hold(true)
+    const controller = new AbortController()
     try {
       for (const target of list) {
-        running(labels[target.dir])
-        const data = answer ?? (await requestView(s, target, moving, attack?.text ?? text))[0]
-        applyTurn(s, target, await decode(data), moving)
+        running({ target, controller })
+        const data = answer ?? (await requestView(s, target, moving, attack?.text ?? text, controller.signal))[0]
+        const sheet = await decode(data)
+        // A later direction must not interrupt the cut the user is watching.
+        const keep = moving && s.view !== target && !!find(drawnView(views, s.view!))
+        applyTurn(s, target, sheet, moving, keep)
         await s.flush()
+        if (controller.signal.aborted) return
       }
       write('')
     } catch (e) {
       fail(message(e))
     } finally {
       hold(false)
-      running('')
+      running(undefined)
     }
   }
   // The game draws every cut at its own anchor. Follow it during playback,
@@ -207,6 +218,7 @@ export function Turn({
         >
           <Picture source={s.image(v.image)!} />
           {!play &&
+            !busy &&
             !flipped &&
             !split &&
             v.spots?.map(([a, b], i) => (
@@ -218,11 +230,11 @@ export function Turn({
                 style={{ left: (a / doc.width) * 100 + '%', top: (b / doc.height) * 100 + '%' }}
               />
             ))}
-          {!play && (
+          {!play && !busy && (
             <button
               className="toe"
               title="발 위치"
-              disabled={busy || flipped || split}
+              disabled={flipped || split}
               style={{ left: (x / doc.outputWidth) * 100 + '%', top: (y / doc.outputHeight) * 100 + '%' }}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId)
@@ -275,7 +287,7 @@ export function Turn({
         <button
           key={v.dir}
           aria-pressed={v === view}
-          disabled={!!paint.editor && (!find(v) || v.flip)}
+          disabled={preview ? !find(drawnView(views, v)) : !!paint.editor && (!find(v) || v.flip)}
           onClick={() => choose(v)}
         >
           {labels[v.dir]}
@@ -373,12 +385,24 @@ export function Turn({
         </aside>
         <aside hidden={panel !== 'ask'}>
           <h3>
-            {labels[view.dir]} {title} 부탁
+            {preview ? <>네 방향 {title}<i /><small>{done} / 4</small></> : labels[view.dir] + ' ' + title + ' 부탁'}
           </h3>
-          {busy ? (
+          {job ? (
             <>
-              <b>{job}</b>
-              {job !== '보내는 중' && <Running />}
+              {moving && views.map(v => {
+                const action = find(drawnView(views, v))
+                const cut = action?.frames[attack?.strike ?? 0]
+                return (
+                  <button key={v.dir} className={'turnProgress' + (v.flip ? ' mirror' : '')}
+                    disabled={!cut} aria-pressed={v === view && !!cut} onClick={() => choose(v)}>
+                    <span>{cut && <Picture source={s.image(cut.image)!} height={112} />}</span>
+                    {labels[v.dir]}
+                    {drawing(v) ? <b>그리는 중</b> : <small>{action ? action.frames.length + '컷' : '대기 중'}</small>}
+                  </button>
+                )
+              })}
+              <Running onStop={() => job.controller.abort()} />
+              {moving && <small>멈춰도 다 그린 방향은 남습니다.</small>}
             </>
           ) : (
             !mirror && (
@@ -407,10 +431,10 @@ export function Turn({
             )
           )}
         </aside>
-        <section className={'turnBoard' + (dark ? ' night' : '')} inert={busy}>
+        <section className={'turnBoard' + (dark ? ' night' : '')} inert={busy && !moving}>
           <div className="row">
             <h3>{title}</h3>
-            {moving && !frames && directions}
+            {moving && !busy && !frames && directions}
             <i />
             {mirrorButton(view)}
             {moving && done > 0 && (
@@ -434,7 +458,9 @@ export function Turn({
             <button onClick={() => shade(!dark)}>{dark ? '밝게' : '어둡게'}</button>
           </div>
           <div className="turnStage">
-            {split ? (
+            {preview && !frame ? (
+              <span className="turnWaiting">{labels[job.target.dir]} {title} 그리는 중</span>
+            ) : split ? (
               <>
                 {figure(view, false, '직접 그린 그림')}
                 {figure(other, true, labels[other.dir] + ' 뒤집기')}
@@ -444,9 +470,10 @@ export function Turn({
             )}
           </div>
           <div className="row">
-            {!frames && <small>{moving ? '그리기 전 서기 모습입니다.' : '발 표시를 끌어 옮길 수 있습니다.'}</small>}
+            {preview && <small>{frame && labels[view.dir] + ' · '}다 그리면 수정하고 게임에 보낼 수 있습니다.</small>}
+            {!busy && !frames && <small>{moving ? '그리기 전 서기 모습입니다.' : '발 표시를 끌어 옮길 수 있습니다.'}</small>}
             <i />
-            {motion && !walking && !mirror && (
+            {!busy && motion && !walking && !mirror && (
               <>
                 {difference && <small title="각 방향의 서기 그림에 비해 달라진 키를 비교합니다.">{difference}</small>}
                 <label className="turnScale">
@@ -456,7 +483,6 @@ export function Turn({
                     min={60}
                     max={140}
                     value={motion.scale}
-                    disabled={busy}
                     onPointerDown={() => s.remember()}
                     onKeyDown={(e) => {
                       if (!e.repeat) s.remember()
@@ -470,7 +496,7 @@ export function Turn({
                 </label>
               </>
             )}
-            {mirror ? '뒤집어 사용 중' : '발 위치　' + item.foot.join(' , ')}
+            {!busy && (mirror ? '뒤집어 사용 중' : '발 위치　' + item.foot.join(' , '))}
           </div>
         </section>
         <aside hidden={panel !== 'props'} inert={busy}>
@@ -642,6 +668,13 @@ export function Turn({
           </>}
           <small>{strikes ? '무기가 화살표 쪽을 향하는지 확인하세요.' : '서기와 같은 손에 들었는지 확인하세요.'} 컷을 누르면 크게 봅니다.</small>
           <i />
+          {job && (
+            <button className="hot" onClick={() => {
+              grid.current?.close()
+              job.controller.abort()
+              window.studio.stop()
+            }}>그리기 멈추기</button>
+          )}
           <button className="soft" onClick={() => grid.current?.close()}>
             닫기
           </button>
@@ -658,7 +691,7 @@ export function Turn({
                     s.select(attack.strike)
                   }}>
                   <b>{labels[v.dir]} <small>{attack.strike + 1}컷 · 타격 {warnings.get(v)}</small></b>
-                  {hit ? <Picture source={s.image(hit.image)!} height={512} /> : '아직 그리지 않았습니다.'}
+                  {hit ? <Picture source={s.image(hit.image)!} height={512} /> : <span>{waiting(v)}</span>}
                 </button>
               )
             })}
@@ -672,11 +705,13 @@ export function Turn({
               <div
                 className={v.flip ? 'turnLine mirror' : 'turnLine'}
                 key={v.dir}
-                style={{ gridTemplateColumns: 'repeat(' + ((action?.frames.length ?? 6) + 1) + ',1fr)' }}
+                style={{ gridTemplateColumns: 'repeat(' + ((action?.frames.length ?? frames?.length ?? 6) + 1) + ',1fr)' }}
               >
                 <div>
-                  <Picture source={s.image(origin.image)!} height={256} />
-                  {labels[v.dir]} 서기
+                  {preview && !action ? labels[v.dir] : <>
+                    <Picture source={s.image(origin.image)!} height={256} />
+                    {labels[v.dir]} 서기
+                  </>}
                 </div>
                 {action?.frames.map((f, i) => (
                   <button
@@ -690,13 +725,13 @@ export function Turn({
                     <Picture source={s.image(f.image)!} height={256} />
                     <span>{i + 1}컷 {i === attack?.strike && <strong className="impact">타격</strong>}</span>
                   </button>
-                )) ?? <small>아직 그리지 않았습니다.</small>}
+                )) ?? <small className="turnPending">{waiting(v)}</small>}
               </div>
             )
           })}
       </dialog>
       {frames ? (
-        <div className="strip" inert={busy || paint.busy}>
+        <div className="strip" inert={paint.busy}>
           <div className="row">
             <button title="이전 컷" onClick={() => pick(index - 1)}>
               <ToolIcon name="cut_prev" />
