@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'nod
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
+import { stageArt } from '../src/core/stage'
 import { filledStrip, joinStrip } from '../src/core/landscape'
 import { part, type Painting } from '../src/shared/model'
 
@@ -337,4 +338,68 @@ it('notices a join answer that fills the clear air behind a layer', () => {
   answer[4 * (3 * w + 50) + 3] = 5
   expect(filledStrip(trees, answer, w)).toBe(false)
   expect(filledStrip(trees.slice().fill(255), trees.slice().fill(255), w)).toBe(false)
+})
+
+it('keeps the id and last export of a platform omitted from a later batch', () => {
+  const { root, work, doc, bytes } = fixture()
+  doc.kind = 'stage'
+  doc.stage = { kind: 'platform', size: 8, lengths: [3, 5, 8] }
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  const variants = (): { size: number; id: string; version: number }[] =>
+    JSON.parse(readFileSync(join(work.dir, 'platforms.json'), 'utf8'))
+  const first = variants()
+  expect(first.map((v) => v.size)).toEqual([3, 5, 8])
+  expect(new Set(first.map((v) => v.id)).size).toBe(3)
+  const file = join(root, 'exports', first[1].id, 'export.json')
+  const before = readFileSync(file)
+  work.close()
+  const again = new Work(root, doc.id)
+  expect(again.open().doc.stage).toEqual(doc.stage)
+  doc.stage = { kind: 'platform', size: 5, lengths: [3, 8] }
+  doc.revision = again.save(doc, {}, bytes)
+  again.send(doc.revision)
+  expect(readFileSync(file)).toEqual(before)
+  expect(variants().map((v) => v.version)).toEqual([2, 1, 2])
+  doc.stage.lengths = [5]
+  doc.revision = again.save(doc, {}, bytes)
+  again.send(doc.revision)
+  expect(variants().map((v) => v.id)).toEqual(first.map((v) => v.id))
+  expect(variants().map((v) => v.version)).toEqual([2, 2, 2])
+  again.close()
+})
+
+it('finds one landing line, clears outside mist and keeps enclosed translucency', () => {
+  const source = new Uint8ClampedArray(96 * 64 * 4).fill(20)
+  for (let y = 8; y < 25; y++) for (let x = 6; x < 26; x++) source[(y * 96 + x) * 4 + 3] = 255
+  source[(16 * 96 + 16) * 4 + 3] = 80
+  const bake = () => stageArt({ kind: 'dust', size: 32 }, 60, source, 96, 64)
+  const { frames, ms, surface } = bake()
+  expect(surface).toBe(25)
+  expect(ms * frames.length).toBe(300)
+  expect(frames[0][(16 * 32 + 16) * 4 + 3]).toBe(80)
+  for (const f of frames)
+    for (let i = 0; i < 32; i++)
+      for (const p of [i, 31 * 32 + i, i * 32, i * 32 + 31]) expect(f[p * 4 + 3]).toBe(0)
+  expect(frames[1].filter((_, i) => i % 4 === 3).some(Boolean)).toBe(false)
+  source[3] = 200
+  expect(bake).toThrow('1번째 컷')
+})
+
+it('fits the chosen item length inside every floating frame', () => {
+  const { frames, ms } = stageArt(
+    { kind: 'item', size: 112 },
+    60,
+    new Uint8ClampedArray(6 * 9 * 4).fill(255),
+    6,
+    9
+  )
+  expect(frames.length).toBe(12)
+  expect(ms).toBe(80)
+  const tops = frames.map((f) => {
+    const rows = Array.from({ length: 112 }, (_, y) => y).filter((y) => f[(y * 112 + 56) * 4 + 3] > 0)
+    expect(rows).toHaveLength(87)
+    return rows[0]
+  })
+  expect(Math.max(...tops) - Math.min(...tops)).toBe(15)
 })

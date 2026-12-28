@@ -54,7 +54,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
   const { doc, picture } = s,
     layer = doc.layers[0],
     h = doc.game?.screenHeight ?? 1080
-  const [tool, pick] = useState<Tool>('brush'),
+  const [tool, pick] = useState<Tool>(doc.stage ? 'spark' : 'brush'),
     [size, resize] = useState(14),
     [opacity, fade] = useState(100)
   const [color, tint] = useState(colors[0]),
@@ -174,6 +174,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
           ))}
         </div>
         <hr />
+        {doc.stage ? <p>원본에서 고칠 곳을 칠하세요. 크기와 움직임은 ‘게임에서 보기’에서 확인할 수 있습니다.</p> : <>
         <h3>
           예시 배경
           <i />
@@ -193,7 +194,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
         </p>
         <button className="green" onClick={() => zoomTo(doc.outputHeight / doc.height / devicePixelRatio)}>
           출력 크기로 보기 1 : 1
-        </button>
+        </button></>}
         <p>
           배경
           <i />

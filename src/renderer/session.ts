@@ -24,6 +24,7 @@ export async function decode(bytes: Uint8Array) {
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
 type Action = MotionData['kind']
 type Snapshot = {
+  stage: Painting['stage']
   scene: Painting['scene']
   images: Record<string, HTMLCanvasElement>
   image: string
@@ -158,6 +159,7 @@ export class Session {
   }
   private snapshot(): Snapshot {
     return {
+      stage: structuredClone(this.doc.stage),
       scene: structuredClone(this.doc.scene),
       images: this.images,
       image: this.doc.layers[0].image,
@@ -185,6 +187,7 @@ export class Session {
     if (!snapshot) return
     // Keep the changed cut, not the one on screen, so going back again shows the change.
     ;(redo ? this.past : this.future).push({ ...this.snapshot(), cut: snapshot.cut })
+    this.doc.stage = snapshot.stage
     this.doc.scene = snapshot.scene
     this.images = snapshot.images
     this.doc.motions = snapshot.motions

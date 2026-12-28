@@ -183,7 +183,7 @@ export function book(root: string): Book {
       kind = doc.kind
       gameId = doc.game?.gameId
       if (doc.kind === 'character')
-        hero = { height: doc.outputHeight, foot: doc.ground?.[1] ?? doc.outputHeight }
+        hero = { height: doc.outputHeight, x: doc.ground?.[0], foot: doc.ground?.[1] ?? doc.outputHeight }
     } catch {
       // One damaged picture must not hide the others. Opening it shows the reason.
     }
@@ -243,10 +243,37 @@ export class Work {
       pictures[key] = readFileSync(file)
       this.known.add(key)
     }
-    return { doc, pictures, sent: this.lastSent() }
+    return { doc, pictures, sent: this.lastSent(doc) }
   }
-  private lastSent() {
+  private platforms() {
+    const path = join(this.dir, 'platforms.json')
+    const schema = z.array(
+      z.object({
+        size: z.number().int().min(3).max(8),
+        id,
+        version: z.number().int(),
+        revision: z.number().int()
+      })
+    )
+    return existsSync(path) ? schema.parse(read(path)) : []
+  }
+  private lastSent(doc: Painting) {
     try {
+      const spec = doc.stage
+      if (spec?.kind === 'platform') {
+        const variants = this.platforms()
+        const libraryId = libraryInfo(this.root).libraryId
+        const chosen = (spec.lengths ?? [spec.size]).map((size) => variants.find((v) => v.size === size))
+        if (variants.length) {
+          const version = chosen[0]?.version
+          if (!version) return null
+          const current = chosen.every(
+            (v) =>
+              v && v.revision === doc.revision && edition(this.root, libraryId, v.id)?.version === v.version
+          )
+          return { version, revision: current ? doc.revision : undefined }
+        }
+      }
       const sent = edition(this.root, libraryInfo(this.root).libraryId, this.key)
       const path = join(this.dir, 'sent.json')
       if (!sent || !existsSync(path)) return sent
@@ -275,6 +302,41 @@ export class Work {
       const file = join(this.dir, image + '.png')
       if (!lstatSync(file).isFile()) throw Error('그림 파일을 확인해 주세요.')
       return readFileSync(file)
+    }
+    const spec = doc.stage
+    if (spec?.kind === 'platform') {
+      const src = read(doc.layers[0].image)
+      const variants = this.platforms()
+      const libraryId = libraryInfo(this.root).libraryId
+      const sizes = new Set(spec.lengths ?? [spec.size])
+      if (!sizes.size) throw Error('보낼 길이를 고르세요.')
+      for (const size of sizes) {
+        if (!variants.some((v) => v.size === size))
+          variants.push({
+            size,
+            id: variants.length ? randomUUID() : doc.id,
+            version: variants.length ? 0 : this.sentVersion(),
+            revision: -1
+          })
+      }
+      // Reserve stable asset IDs before the first write so retrying cannot duplicate a platform.
+      const path = join(this.dir, 'platforms.json')
+      atomic(path, JSON.stringify(variants))
+      for (const v of variants) {
+        if (!sizes.has(v.size)) continue
+        if (v.revision === revision && edition(this.root, libraryId, v.id)?.version === v.version) continue
+        const name = doc.name.slice(0, 74) + ' ' + v.size + '칸'
+        const result = publish(
+          this.root,
+          libraryId,
+          { ...doc, id: v.id, name, stage: { ...spec, size: v.size } },
+          src,
+          v.version
+        )
+        Object.assign(v, result)
+        atomic(path, JSON.stringify(variants))
+      }
+      return { version: variants.find((v) => v.size === (spec.lengths?.[0] ?? spec.size))!.version, revision }
     }
     const result = publish(
       this.root,

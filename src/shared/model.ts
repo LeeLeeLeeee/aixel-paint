@@ -41,7 +41,7 @@ export type Scene=z.infer<typeof scene>
 export const stageKind=z.enum(['platform','item','spark','dust'])
 export type StageKind=z.infer<typeof stageKind>
 export const stageNames={platform:'발판',item:'아이템',spark:'줍기 반짝임',dust:'착지 먼지'}
-const stage=z.object({kind:stageKind,size:z.number().int().min(3).max(512),reference:z.string().max(80).optional()})
+const stage=z.object({kind:stageKind,lengths:z.array(z.number().int().min(3).max(8)).max(6).optional(),prompt:z.string().max(1200).optional(),size:z.number().int().min(3).max(512),reference:z.string().max(80).optional()})
   .refine(p=>p.kind==='platform'?p.size<=8:p.size>=16)
 export type StageData=z.infer<typeof stage>
 const documentShape = z.object({
@@ -73,7 +73,7 @@ export type Pictures = Record<string, Uint8Array>
 export interface Book {
   name: string
   games: Profile[]
-  works: {id: string; name: string; kind?:Painting['kind']; gameId?:string; hero?:{height:number;foot:number}; thumbnail?: Uint8Array}[]
+  works: {id: string; name: string; kind?:Painting['kind']; gameId?:string; hero?:{height:number;foot:number;x?:number}; thumbnail?: Uint8Array}[]
 }
 export type RequestArt={stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {

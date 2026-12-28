@@ -1,17 +1,18 @@
+import { NewStage, Stage } from './Stage'
 import { Background, landscape } from './Background'
 import { Motion } from './Motion'
 import { clearDraftHaze } from '../core/pixels'
 import { Start } from './Start'
 import { useState, useEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { appName, type Book } from '../shared/model'
+import { appName, stageNames, type StageKind, type Book } from '../shared/model'
 import { Session, decode, message, canvas, png } from './session'
 import { Check } from './Check'
 import { Draw, Icon, Picture } from './Draw'
 import './style.css'
 
 const api = window.studio
-function Home({ open }: { open: (s: Session, heroes: Book['works']) => void }) {
+function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   useEffect(() => api.onClose(() => api.close()), [])
   const [book, set] = useState<Book | null>(null),
     [error, fail] = useState(''),
@@ -35,14 +36,16 @@ function Home({ open }: { open: (s: Session, heroes: Book['works']) => void }) {
       if (b) {
         set(b)
         kind(false)
+        pick(undefined)
         choose(b.games[0]?.gameId ?? '')
       }
     })
   }
   useEffect(() => library('current'), [])
+  const [stage, pick] = useState<StageKind>()
   const [character, kind] = useState(false)
   const target = book?.games.find((p) => p.gameId === game)
-  const start = (s: Session) => open(s, book?.works.filter((w) => w.hero) ?? [])
+  const start = (s: Session) => open(s, book?.works ?? [])
   function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
     const s = Session.create(name, c, target, bytes)
     if (character) {
@@ -81,14 +84,24 @@ function Home({ open }: { open: (s: Session, heroes: Book['works']) => void }) {
         <div className="row">
           {book ? (
             <>
-              <button disabled={drawing} className={!character ? 'active' : ''} onClick={() => kind(false)}>
+              <button
+                disabled={drawing}
+                className={!stage && !character ? 'active' : ''}
+                onClick={() => {
+                  pick(undefined)
+                  kind(false)
+                }}
+              >
                 소품
               </button>
               <button
                 disabled={drawing || target?.view === 'top'}
                 title="옆모습 게임에서 쓸 수 있습니다"
                 className={character ? 'active' : ''}
-                onClick={() => kind(true)}
+                onClick={() => {
+                  pick(undefined)
+                  kind(true)
+                }}
               >
                 캐릭터
               </button>
@@ -98,6 +111,19 @@ function Home({ open }: { open: (s: Session, heroes: Book['works']) => void }) {
               >
                 배경
               </button>
+              {(['platform', 'item', 'spark'] as const).map((k) => (
+                <button
+                  key={k}
+                  disabled={drawing || (k === 'platform' && target?.view === 'top')}
+                  className={stage === k || (k === 'spark' && stage === 'dust') ? 'active' : ''}
+                  onClick={() => {
+                    kind(false)
+                    pick(k)
+                  }}
+                >
+                  {k === 'spark' ? '이펙트' : stageNames[k]}
+                </button>
+              ))}
             </>
           ) : (
             <h1>그림을 둘 보관함을 골라 주세요</h1>
@@ -106,38 +132,45 @@ function Home({ open }: { open: (s: Session, heroes: Book['works']) => void }) {
           {!book && <small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>}
           {book && (
             <>
-              <label className="file" inert={drawing}>
-                PNG 열기
-                <input
-                  type="file"
-                  accept="image/png"
-                  hidden
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (file)
-                      void run(async () => {
-                        const bytes = new Uint8Array(await file.arrayBuffer())
-                        if (new DataView(bytes.buffer).getUint32(0) !== 0x89504e47)
-                          throw Error('PNG 파일을 골라 주세요.')
-                        create(
-                          file.name.replace(/\.png$/i, '').trim() || '새 그림',
-                          await decode(bytes),
-                          bytes
-                        )
-                      })
-                  }}
-                />
-              </label>
-              <button disabled={drawing} onClick={() => create('새 그림', canvas(1152, 1152))}>
-                빈 그림
-              </button>
+              {!stage && (
+                <>
+                  <label className="file" inert={drawing}>
+                    PNG 열기
+                    <input
+                      type="file"
+                      accept="image/png"
+                      hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        e.target.value = ''
+                        if (file)
+                          void run(async () => {
+                            const bytes = new Uint8Array(await file.arrayBuffer())
+                            if (new DataView(bytes.buffer).getUint32(0) !== 0x89504e47)
+                              throw Error('PNG 파일을 골라 주세요.')
+                            create(
+                              file.name.replace(/\.png$/i, '').trim() || '새 그림',
+                              await decode(bytes),
+                              bytes
+                            )
+                          })
+                      }}
+                    />
+                  </label>
+                  <button disabled={drawing} onClick={() => create('새 그림', canvas(1152, 1152))}>
+                    빈 그림
+                  </button>
+                </>
+              )}
               <select
                 disabled={drawing}
                 value={game}
                 onChange={(e) => {
                   choose(e.target.value)
-                  if (book.games.find((g) => g.gameId === e.target.value)?.view === 'top') kind(false)
+                  if (book.games.find((g) => g.gameId === e.target.value)?.view === 'top') {
+                    kind(false)
+                    if (stage === 'platform') pick(undefined)
+                  }
                 }}
               >
                 <option value="">기본 1920 × 1080</option>
@@ -152,14 +185,27 @@ function Home({ open }: { open: (s: Session, heroes: Book['works']) => void }) {
         </div>
         {book && (
           <>
-            <Start
-              key={book.name + character}
-              character={character}
-              create={create}
-              game={target}
-              busy={drawing}
-              wait={mark}
-            />
+            {stage ? (
+              <NewStage
+                key={book.name + stage + game}
+                kind={stage}
+                pick={pick}
+                game={target}
+                works={book.works.filter((w) => w.kind && w.gameId === target?.gameId)}
+                start={start}
+                busy={drawing}
+                wait={mark}
+              />
+            ) : (
+              <Start
+                key={book.name + character}
+                character={character}
+                create={create}
+                game={target}
+                busy={drawing}
+                wait={mark}
+              />
+            )}
             {!!book.works.length && <h2>내 그림</h2>}
             <div className="cards" inert={drawing}>
               {book.works.map((w) => (
@@ -184,10 +230,10 @@ function Thumb({ bytes }: { bytes: Uint8Array }) {
   }, [bytes])
   return c ? <Picture source={c} /> : null
 }
-function Editor({ s, back, heroes }: { heroes: Book['works']; s: Session; back: () => void }) {
+function Editor({ s, back, works }: { works: Book['works']; s: Session; back: () => void }) {
   useSyncExternalStore(s.subscribe, s.get)
   const [busy, set] = useState(false)
-  const [page, tab] = useState('draw'),
+  const [page, tab] = useState(s.doc.stage ? 'stage' : 'draw'),
     [pending, hold] = useState(false)
   const doc = s.doc
   const check = page === 'check'
@@ -240,7 +286,7 @@ function Editor({ s, back, heroes }: { heroes: Book['works']; s: Session; back: 
   }, [s, pending])
   return (
     <main inert={busy}>
-      <header>
+      <header inert={!!doc.stage && pending}>
         <button disabled={pending} title="내 그림" onClick={() => leave()}>
           <Icon name="back" />
         </button>
@@ -261,7 +307,16 @@ function Editor({ s, back, heroes }: { heroes: Book['works']; s: Session; back: 
           }}
         />
         <i />
-        {doc.scene ? (
+        {doc.stage ? (
+          <>
+            <strong>{stageNames[doc.stage.kind]}</strong>
+            {page === 'draw' && (
+              <button className="primary" onClick={() => tab('stage')}>
+                게임에서 보기
+              </button>
+            )}
+          </>
+        ) : doc.scene ? (
           <strong>배경 그리기</strong>
         ) : (
           <>
@@ -304,7 +359,7 @@ function Editor({ s, back, heroes }: { heroes: Book['works']; s: Session; back: 
           <Icon name="redo" />
         </button>
         <span>{s.status}</span>
-        {!doc.scene && !check && (
+        {!doc.stage && !doc.scene && !check && (
           <button className="primary" disabled={pending} onClick={() => preview()}>
             {doc.kind === 'character' && !doc.motions.length
               ? '동작 만들기'
@@ -329,8 +384,15 @@ function Editor({ s, back, heroes }: { heroes: Book['works']; s: Session; back: 
           </button>
         </div>
       )}
-      {doc.scene ? (
-        <Background s={s} hold={hold} heroes={heroes} />
+      {doc.stage && page !== 'draw' ? (
+        <Stage
+          works={works.filter((w) => w.kind && w.gameId === doc.game?.gameId && w.id !== doc.id)}
+          s={s}
+          edit={() => tab('draw')}
+          hold={hold}
+        />
+      ) : doc.scene ? (
+        <Background s={s} hold={hold} heroes={works.filter((w) => w.hero)} />
       ) : page === 'draw' ? (
         <Draw key={s.cut} s={s} onBusy={hold} />
       ) : doc.kind === 'character' ? (
@@ -351,9 +413,9 @@ function Editor({ s, back, heroes }: { heroes: Book['works']; s: Session; back: 
 }
 function App() {
   const [s, set] = useState<Session>()
-  const [heroes, show] = useState<Book['works']>([])
+  const [works, show] = useState<Book['works']>([])
   return s ? (
-    <Editor heroes={heroes} s={s} back={() => set(undefined)} />
+    <Editor key={s.doc.id} works={works} s={s} back={() => set(undefined)} />
   ) : (
     <Home
       open={(s, works) => {
