@@ -37,6 +37,7 @@ export async function decode(bytes: Uint8Array) {
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
 type Action = MotionData['kind']
 type Snapshot = {
+  guideOpacity?: number
   guide: Painting['guide']
   stacks: Painting['stacks']
   picked: Record<string, string>
@@ -269,8 +270,10 @@ export class Session {
       cut: this.cut
     }
   }
-  remember() {
-    this.past.push(this.snapshot())
+  remember(only?: 'guideOpacity') {
+    const step = this.snapshot()
+    if (only === 'guideOpacity') step.guideOpacity = this.guideOpacity
+    this.past.push(step)
     this.images = { ...this.images }
     this.future = []
     const max = Math.min(30, Math.max(2, Math.floor(24000000 / this.doc.width / this.doc.height)))
@@ -306,8 +309,16 @@ export class Session {
   undo(redo = false) {
     const snapshot = (redo ? this.future : this.past).pop()
     if (!snapshot) return
+    const destination = redo ? this.past : this.future
+    // Opacity is a view setting. Undo it without switching cuts or saving the painting.
+    if (snapshot.guideOpacity !== undefined) {
+      destination.push({ ...snapshot, guideOpacity: this.guideOpacity })
+      this.guideOpacity = snapshot.guideOpacity
+      this.notify()
+      return
+    }
     // Keep the changed cut, not the one on screen, so going back again shows the change.
-    ;(redo ? this.past : this.future).push({ ...this.snapshot(), cut: snapshot.cut })
+    destination.push({ ...this.snapshot(), cut: snapshot.cut })
     // Typing is not an undo step, so a request written since then stays.
     const now = this.doc.ui
     this.doc.ui = snapshot.ui && now ? { ...snapshot.ui, text: now.text, reference: now.reference } : snapshot.ui

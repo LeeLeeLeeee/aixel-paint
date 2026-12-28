@@ -68,7 +68,7 @@ function point(e: PointerEvent<SVGSVGElement>) {
 }
 export function useGuide(s: Session, available: boolean, busy: boolean, placement: CSSProperties) {
   const [shown, show] = useState(s.showGuide),
-    [opacity, fade] = useState(s.guideOpacity)
+    opacity = s.guideOpacity
   const [edit, editing] = useState(false),
     [assist, link] = useState(false)
   const [draft, preview] = useState<Guide>(),
@@ -76,6 +76,13 @@ export function useGuide(s: Session, available: boolean, busy: boolean, placemen
   const [fit, fitting] = useState(false)
   const [step, tick] = useState<number>()
   const [joint, pick] = useState<Joint>('front')
+  const sliderStep = useRef<Session['past'][number]>(undefined)
+  const finish = () => { sliderStep.current = undefined }
+  function adjust(only?: 'guideOpacity') {
+    if (sliderStep.current && sliderStep.current === s.past.at(-1)) return
+    s.remember(only)
+    sliderStep.current = s.past.at(-1)
+  }
   const sliding = useRef(false)
   const drag = useRef<{ key: Handle; start: Point; original: Guide }>(undefined)
   const index = Math.max(0, s.selected),
@@ -98,8 +105,9 @@ export function useGuide(s: Session, available: boolean, busy: boolean, placemen
   // Picking a drawing tool means the next press is for the picture, even on a joint.
   const release = () => editing(false)
   if (!available) return { release }
-  function change(next: Guide) {
-    s.remember()
+  function change(next: Guide, keyboard = false) {
+    if (keyboard) adjust()
+    else s.remember()
     s.doc.guide = next
     s.changed()
   }
@@ -207,7 +215,15 @@ export function useGuide(s: Session, available: boolean, busy: boolean, placemen
               min="5"
               max="100"
               value={opacity}
-              onChange={(e) => fade((s.guideOpacity = +e.target.value))}
+              disabled={busy}
+              onBlur={finish}
+              onPointerDown={finish}
+              onLostPointerCapture={finish}
+              onChange={(e) => {
+                adjust('guideOpacity')
+                s.guideOpacity = +e.target.value
+                s.notify()
+              }}
             />
             {opacity}%
           </label>
@@ -238,9 +254,11 @@ export function useGuide(s: Session, available: boolean, busy: boolean, placemen
                   onChange={(e) => {
                     const next = { ...g, stride: +e.target.value }
                     if (sliding.current) preview(next)
-                    else change(next)
+                    else change(next, true)
                   }}
+                  onBlur={finish}
                   onPointerDown={(e) => {
+                    finish()
                     sliding.current = true
                     e.currentTarget.setPointerCapture(e.pointerId)
                   }}
