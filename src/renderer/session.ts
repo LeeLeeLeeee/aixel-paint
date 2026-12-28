@@ -152,7 +152,8 @@ export class Session {
   undo(redo = false) {
     const snapshot = (redo ? this.future : this.past).pop()
     if (!snapshot) return
-    ;(redo ? this.past : this.future).push(this.snapshot())
+    // Keep the changed cut, not the one on screen, so going back again shows the change.
+    ;(redo ? this.past : this.future).push({ ...this.snapshot(), cut: snapshot.cut })
     this.doc.jump = snapshot.jump
     this.doc.layers[0].image = snapshot.image
     this.frames = snapshot.frames

@@ -49,7 +49,7 @@ export function selectedChanges(
 }
 
 // Visit four-connected pixels only. The callback marks accepted pixels before enqueueing them.
-function flood(queue: Int32Array, width: number, end: number, accept: (p: number) => boolean) {
+export function flood(queue: Int32Array, width: number, end: number, accept: (p: number) => boolean) {
   function visit(p: number) {
     if (accept(p)) queue[end++] = p
   }

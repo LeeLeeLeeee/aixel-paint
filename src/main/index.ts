@@ -25,7 +25,12 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
     const dest=work?.dir??root
     try{
       const images=await generate(request,run.signal)
-      archive(dest,request,images)
+      try{archive(dest,request,images)}
+      catch(e){
+        // The answer took a minute to draw. Show it even if the disk refuses the copy.
+        console.error(e)
+        void dialog.showMessageBox(win,{type:'warning',message:'받은 그림을 보관함에 남기지 못했습니다. 지금 화면에서만 쓸 수 있습니다.'})
+      }
       return images
     }finally{run=undefined}
   })

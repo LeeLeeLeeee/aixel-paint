@@ -4,7 +4,7 @@ import { History } from './History'
 import { Running } from './Running'
 import { message, png, type Session } from './session'
 import { useSheet } from './jump'
-import { currentCut, lengths, misalignment, landmarks } from '../core/jump'
+import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
 import './motion.css'
 
 const Image = memo(Picture)
@@ -118,8 +118,8 @@ function Timeline({
   const [elapsed, seek] = useState(0),
     [error, fail] = useState(''),
     [sending, wait] = useState(false)
-  const drag = useRef<{ start: number; ms: number; ratio: number }>(null)
-  const mark = useRef<{ x: number; y: number; pos: number[]; ratio: number }>(null)
+  const drag = useRef<{ start: number; ms: number; ratio: number; moved?: boolean }>(null)
+  const mark = useRef<{ x: number; y: number; pos: [number, number]; ratio: number }>(null)
   const [work, working] = useState(false)
   const game = check || !work
   const durations = lengths(j, game)
@@ -197,6 +197,13 @@ function Timeline({
     [s.frames, w, h]
   )
   const { ground, air } = misalignment(j, marks, w, h)
+  const cropped = useMemo(
+    () =>
+      s.frames.flatMap((c, i) =>
+        clipped(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height) ? [i] : []
+      ),
+    [s.frames]
+  )
   const target = d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정 · 공용 보관함'
   const clock = (
     <>
@@ -280,7 +287,6 @@ function Timeline({
               className="footMark"
               aria-label="발 위치 옮기기"
               onPointerDown={(e) => {
-                s.remember()
                 const box = e.currentTarget.parentElement!.querySelector('.now')!.getBoundingClientRect()
                 mark.current = { x: e.clientX, y: e.clientY, pos: f.foot, ratio: w / box.width }
                 e.currentTarget.setPointerCapture(e.pointerId)
@@ -288,10 +294,13 @@ function Timeline({
               onPointerMove={(e) => {
                 const a = mark.current
                 if (!a) return
-                f.foot = [
+                const foot: [number, number] = [
                   limit(a.pos[0] + (e.clientX - a.x) * a.ratio, w - 1),
                   limit(a.pos[1] + (e.clientY - a.y) * a.ratio, h - 1)
                 ]
+                if (foot[0] === f.foot[0] && foot[1] === f.foot[1]) return
+                if (f.foot === a.pos) s.remember()
+                f.foot = foot
                 s.changed()
               }}
               onLostPointerCapture={() => (mark.current = null)}
@@ -395,6 +404,12 @@ function Timeline({
               </div>
             </>
           )}
+          {!!cropped.length && (
+            <p className="warn">
+              {cropped.map((i) => names[i]).join(', ')} 그림이 칸 끝에서 잘렸습니다. 컷을 고치거나 점프를 다시 그려
+              주세요.
+            </p>
+          )}
           {ground && <p className="warn">준비와 착지의 발이 어긋납니다. 발 위치를 맞춰 주세요.</p>}
           {!!air.length && (
             <p className="warn">
@@ -465,7 +480,6 @@ function Timeline({
                   title={i + 1 + '컷 길이 조절'}
                   onPointerDown={(e) => {
                     pick(i)
-                    s.remember()
                     drag.current = {
                       start: e.clientX,
                       ms: frame.ms,
@@ -476,7 +490,11 @@ function Timeline({
                   onPointerMove={(e) => {
                     const a = drag.current
                     if (!a) return
-                    frame.ms = limit(a.ms + (e.clientX - a.start) * a.ratio, 2000, 20)
+                    const ms = limit(a.ms + (e.clientX - a.start) * a.ratio, 2000, 20)
+                    if (ms === frame.ms) return
+                    if (!a.moved) s.remember()
+                    a.moved = true
+                    frame.ms = ms
                     s.changed()
                   }}
                   onLostPointerCapture={() => (drag.current = null)}

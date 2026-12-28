@@ -110,8 +110,13 @@ export function list(root: string, kind: ArtKind, cut?: string) {
       if (!d.isDirectory() || !id.safeParse(d.name).success) return []
       const file = join(dir, d.name, 'answer.json')
       if (!existsSync(file)) return []
-      const meta = entry.parse(read(file))
-      return meta.kind === kind && meta.cut === cut ? [meta] : []
+      try {
+        const meta = entry.parse(read(file))
+        return meta.kind === kind && meta.cut === cut ? [meta] : []
+      } catch {
+        // One damaged answer must not hide the others.
+        return []
+      }
     })
     .sort((a, b) => b.at - a.at)
 }

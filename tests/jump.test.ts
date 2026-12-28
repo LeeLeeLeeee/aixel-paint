@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest'
-import { currentCut, landmarks, lengths, misalignment, timings } from '../src/core/jump'
+import { clearNeighbours, clipped, currentCut, landmarks, lengths, misalignment, timings } from '../src/core/jump'
 import type { Jump } from '../src/shared/model'
 
 function fixture(): Jump {
@@ -43,4 +43,36 @@ it('ignores lifted feet and flags a shifted torso or mismatched ground contacts'
   j.frames[4].foot[1] -= 5
   j.frames[2].foot[0] += 20
   expect(misalignment(j, marks, 100, 100)).toEqual({ ground: true, air: [2] })
+})
+function sheet(boxes: [number, number, number, number][]) {
+  const data = new Uint8ClampedArray(300 * 200 * 4)
+  for (const [l, t, r, b] of boxes)
+    for (let y = t; y < b; y++) for (let x = l; x < r; x++) data[4 * (y * 300 + x) + 3] = 255
+  return data
+}
+function cell(data: Uint8ClampedArray, i: number) {
+  const out = new Uint8ClampedArray(100 * 100 * 4)
+  for (let y = 0; y < 100; y++) {
+    const start = 4 * ((y + 100 * Math.floor(i / 3)) * 300 + (i % 3) * 100)
+    out.set(data.subarray(start, start + 400), y * 400)
+  }
+  return out
+}
+const inked = (data: Uint8ClampedArray) => data.filter((v, i) => i % 4 === 3 && v).length
+it('keeps a tail tip out of the next pose and reports the pose it was cut from', () => {
+  const data = sheet([[20, 20, 80, 90], [90, 40, 180, 60]])
+  clearNeighbours(data, 300, 3)
+  expect(inked(cell(data, 0))).toBe(60 * 70)
+  expect([0, 1].map((i) => clipped(cell(data, i), 100, 100))).toEqual([false, true])
+})
+it('reports both poses when they touch, and keeps loose pieces inside their own cell', () => {
+  const touching = sheet([[20, 20, 180, 90], [210, 20, 260, 60], [270, 5, 280, 15]])
+  clearNeighbours(touching, 300, 3)
+  expect([0, 1, 2].map((i) => clipped(cell(touching, i), 100, 100))).toEqual([true, true, false])
+  expect(inked(cell(touching, 2))).toBe(50 * 40 + 100)
+})
+it('does not take a stray pixel under the figure for a foot', () => {
+  const data = sheet([[40, 20, 60, 90]])
+  data[4 * (97 * 300 + 5) + 3] = 255
+  expect(landmarks(cell(data, 0), 100, 100, 100, 100)!.foot).toEqual([50, 89])
 })

@@ -1,5 +1,5 @@
 import { canvas, decode, type Session } from './session'
-import { landmarks, timings } from '../core/jump'
+import { clearNeighbours, landmarks, timings } from '../core/jump'
 import { clearDraftHaze } from '../core/pixels'
 
 export async function useSheet(s: Session, bytes: Uint8Array) {
@@ -9,24 +9,19 @@ export async function useSheet(s: Session, bytes: Uint8Array) {
   if (Math.abs(sw / sh - 1) > 0.04) throw Error('가로 세 칸, 세로 두 칸인 점프 그림이 필요합니다.')
   const ctx = source.getContext('2d')!
   const all = ctx.getImageData(0, 0, source.width, source.height)
-  if (clearDraftHaze(all.data, source.width)) ctx.putImageData(all, 0, 0)
+  clearDraftHaze(all.data, source.width)
+  clearNeighbours(all.data, source.width, 3)
+  ctx.putImageData(all, 0, 0)
   const { width: w, height: h, outputWidth, outputHeight } = s.doc
   const span = Math.min(w, h)
   const frames = timings.map((_, i) => {
     const c = canvas(w, h)
     const pen = c.getContext('2d')!
     pen.imageSmoothingQuality = 'high'
-    pen.drawImage(
-      source,
-      Math.round((i % 3) * sw),
-      Math.round(Math.floor(i / 3) * sh),
-      Math.floor(sw),
-      Math.floor(sh),
-      (w - span) / 2,
-      (h - span) / 2,
-      span,
-      span
-    )
+    // Cut first, then scale. Smoothing would mix in the edge of the next cell.
+    const tile = canvas(Math.floor(sw), Math.floor(sh))
+    tile.getContext('2d')!.drawImage(source, -Math.round((i % 3) * sw), -Math.round(Math.floor(i / 3) * sh))
+    pen.drawImage(tile, (w - span) / 2, (h - span) / 2, span, span)
     return c
   })
   const anchor = (c: HTMLCanvasElement) => {
@@ -42,7 +37,8 @@ export async function useSheet(s: Session, bytes: Uint8Array) {
       airMs: jump?.airMs ?? 780,
       scale: jump?.scale ?? 100,
       frames: frames.map((c, i) => ({
-        id: crypto.randomUUID(),
+        // The same five poses. Sounds the game put on a cut follow its id.
+        id: jump?.frames[i].id ?? crypto.randomUUID(),
         image: crypto.randomUUID(),
         foot: anchor(c),
         ms: jump?.frames[i].ms ?? timings[i]
