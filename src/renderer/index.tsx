@@ -177,7 +177,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                 {!stage && !(character && (target?.camera === 'top-down' || target?.camera === 'quarter')) && (
                   <>
                     <label className="file" inert={drawing}>
-                      <Icon name="fold_open" />
+                      <Icon name="image" />
                       PNG 열기
                       <input
                         type="file"
@@ -463,7 +463,6 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
                   disabled={pending}
                   className={page === 'motion' ? 'active' : ''}
                   onClick={() => {
-                    if (!s.motion && doc.motions.length) s.choose(doc.motions[0].kind)
                     if (s.selected < 0 && s.motion) s.select(s.active === 'jump' ? 2 : 0)
                     tab('motion')
                   }}
@@ -500,7 +499,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         )}
         {!doc.turn && !doc.ui && !doc.stage && !doc.scene && !check && (
           <button className="primary" disabled={pending} onClick={() => preview()}>
-            {doc.kind === 'character' && !doc.motions.length ? '동작 만들기' : '게임에 보내기'}
+            {doc.kind === 'character' && !doc.motions.length ? '동작 만들기' : '보내기 설정'}
           </button>
         )}
       </header>

@@ -80,7 +80,7 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
   useLayoutEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || drag.current || preview) return
-      if (e.target instanceof HTMLElement && e.target.closest('textarea,input,select,[contenteditable]')) return
+      if (e.target instanceof HTMLElement && e.target.closest('textarea,input:not([type=range],[type=color]),select,[contenteditable]')) return
       if (e.code === 'KeyB') pick('brush')
       if (e.code === 'KeyE') pick('erase')
       if (e.code === 'KeyI') pick('drop')
@@ -388,7 +388,7 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
             게임에서 보기
           </summary>
           {doc.ui || doc.stage ? (
-            <p>원본에서 고칠 곳을 칠하세요. 크기와 움직임은 ‘게임에서 보기’에서 확인할 수 있습니다.</p>
+            <p>원본에서 고칠 곳을 칠하세요. 크기와 움직임은 ‘게임 보기’에서 확인할 수 있습니다.</p>
           ) : (
             <>
               <h3>
