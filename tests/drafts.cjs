@@ -164,7 +164,12 @@ async function main() {
     await p.getByText(/2판 보냄/).waitFor()
     await shot('04-resent')
     await p.getByTitle('내 그림').click()
+    await p.getByRole('button', { name: '새 소품 만들기' }).click()
     assert.equal(await p.getByLabel('그릴 소품').inputValue(), '')
+    await p.getByLabel('그릴 소품').fill('남겨 둔 소품 글')
+    await p.locator('.cards button').first().click()
+    await p.getByTitle('내 그림').click()
+    assert.equal(await p.getByLabel('그릴 소품').inputValue(), '남겨 둔 소품 글')
     // An answer to the first request must stay with its picture, even on a blank one.
     await click('빈 그림')
     await p.getByTitle('부분 수정').click()

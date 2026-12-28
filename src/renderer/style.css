@@ -88,6 +88,8 @@ fieldset{border:none;width:min(1100px,96vw);margin:20px auto;overflow:auto}
 .prompt svg{color:var(--accent)}
 .prompt input{background:transparent;border:0;flex:1;font-size:14px;padding:7px}
 .drafts{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:26px 0 18px}
+.draftStatus{margin:14px 0 8px;color:var(--subtle)}
+.draftStatus + .drafts{margin-top:0}
 .drafts button{display:block;position:relative;height:clamp(300px,47vh,490px);background:var(--panel);border-radius:6px;border:3px solid transparent}
 .drafts button[aria-pressed=true]{border-color:var(--accent)}
 .drafts strong{position:absolute;top:15px;left:15px;padding:6px 10px;color:var(--subtle);background:var(--panel)}
@@ -121,6 +123,8 @@ fieldset{border:none;width:min(1100px,96vw);margin:20px auto;overflow:auto}
 .welcome h1 { font-size:20px; margin-bottom:24px }
 .welcome .row { justify-content:center; margin-bottom:16px }
 .welcome button, .open-settings, .new-art .row button { background:var(--panel); border:1px solid var(--border) }
+.open-settings { height:36px; padding-inline:14px }
+.open-settings::after { content:""; width:6px; height:6px; margin-left:3px; border:solid currentColor; border-width:1.5px 1.5px 0 0; transform:rotate(45deg) }
 .welcome button { width:150px; height:42px; font-size:14px }
 .welcome button:last-child { color:var(--accent); border-color:var(--accent) }
 .welcome button:hover, .open-settings:hover, .new-art .row button:hover { background:var(--selected) }
@@ -145,6 +149,7 @@ fieldset{border:none;width:min(1100px,96vw);margin:20px auto;overflow:auto}
 .new-art aside>* { margin:0 0 12px; display:flex }
 .new-art aside select { min-width:0; max-width:65% }
 .new-art aside>select, .new-art aside .prompt button { width:100%; max-width:100% }
+.new-art aside .prompt .row button.hot { width:77px; margin-left:auto }
 .new-art .prompt { display:grid; padding:0; border:none; background:transparent; gap:12px }
 .new-art textarea { width:100%; padding:12px; resize:vertical; height:90px; border:1px solid var(--border); border-radius:6px; line-height:1.6 }
 .new-art input { width:78px; padding:9px; border:0; border-radius:6px }

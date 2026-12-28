@@ -44,7 +44,7 @@ function Rhythm({ times, strike, compare = false }: { times: number[]; strike: n
   )
 }
 
-export function Attacks({ s, request, check = false }: { s: Session; request?: ReactNode; check?: boolean }) {
+export function Attacks({ s, children, request, check = false }: { s: Session; children?: ReactNode; request?: ReactNode; check?: boolean }) {
   const [deleting, askDelete] = useState(false)
   const [removeFromGame, setRemoveFromGame] = useState(false)
   const [remove, setRemove] = useState<number[]>([])
@@ -189,6 +189,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
           </button>
         ))}
       </div>
+      {children}
       {!check && (
         <>
           <div className="row attackFields">

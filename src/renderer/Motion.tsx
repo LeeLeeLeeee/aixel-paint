@@ -601,15 +601,15 @@ function Timeline({
     j.kind !== 'jump' && j.kind !== 'walk' ? (
       <>
         {check && j.kind === 'attack' && <b className="strike">타격 컷 · {j.strike + 1}번째</b>}
-        <p>
+        <div className="row">
           그림 전체 <b>{total} ms</b>
-        </p>
+          {j.kind === 'attack' && <><i />다시 공격까지 약 <b>{Math.max(600, total + 180)} ms</b></>}
+        </div>
         {j.kind === 'attack' && (
           <>
-            <b>다시 공격까지 {Math.max(600, total + 180)} ms (어림)</b>
-            <p>게임의 기본 스킬 기준입니다. 타격 정지와 스킬 설정에 따라 달라집니다.</p>
+            <small>기본 스킬 기준으로 타격 정지와 설정에 따라 달라집니다.</small>
             {check && s.sent && (
-              <p>이미 만든 스킬의 맞는 컷은 그대로입니다. 타격 컷을 옮겼다면 게임에서도 바꿔 주세요.</p>
+              <p>타격 컷을 옮겼다면 게임의 기존 스킬도 고쳐 주세요.</p>
             )}
           </>
         )}
@@ -642,6 +642,18 @@ function Timeline({
         <p>제자리에 착지하면 마지막 컷을 {frames[4].ms} ms 보여 줍니다.</p>
       </>
     )
+  const attackPanel = s.attack && side !== 'ask'
+  function cutInspector(cut: React.ReactNode) {
+    if (!attackPanel) return cut
+    if (drawing) return <><div inert={playing}>{request}<hr /></div>{cut}</>
+    return (
+      <div inert={playing}>
+        <Attacks key={j.id} s={s} request={<>{clock}{request}</>}>
+          {cut}
+        </Attacks>
+      </div>
+    )
+  }
   function surface() {
     if (paint.editor) return paint.editor
     return (
@@ -853,7 +865,7 @@ function Timeline({
                 </p>
                 {s.attack && <Attacks s={s} check/>}
                 {!!missing.length && <p className="warn">이번에 빠짐 · {missing.map(motionName).join(', ')} (빈 컷 있음)</p>}
-                {s.sent && <p>전에 보낸 공격은 ‘게임에서도 빼기’를 고른 경우에만 묶음에서 빠집니다.</p>}
+                {s.sent && <p>전에 보낸 공격은 ‘게임에서도 빼기’를 골라야 빠집니다.</p>}
                 <hr />
                 {fixes}
                 {clock}
@@ -873,8 +885,7 @@ function Timeline({
                 )}
               </>
             ) : (
-              <>
-                {s.attack && side !== 'ask' && <div inert={playing}>{drawing ? request : <Attacks key={j.id} s={s} request={request}/>}<hr/></div>}
+              cutInspector(<>
                 <h3>
                   {index + 1}번째 그림 · {namesForMotion[index]}
                   <i />
@@ -949,13 +960,13 @@ function Timeline({
                   </div>
                   {fixes}
                   <hr />
-                  {game ? (
+                  {attackPanel && !drawing ? null : game ? (
                     clock
                   ) : (
                     <p>작업용은 준비부터 다섯 컷을 차례로 보여 줍니다. 게임에는 착지 길이만 반영됩니다.</p>
                   )}
                 </div>
-              </>
+              </>)
             ))}
           {!batch.active && !!cropped.length && (
             <div className="warn">

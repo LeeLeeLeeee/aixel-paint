@@ -59,7 +59,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
       const b = await api.library(a)
       if (b) {
         set(b)
-        expand(b.works.length < 24)
+        expand(!b.works.length)
         resize(undefined)
         kind(false)
         pick(undefined)
@@ -76,6 +76,9 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   const height = customHeight ?? characterHeight(character ? target?.referenceHeight : undefined, top, maxHeight)
   const label = stage ? (stage === 'spark' || stage === 'dust' ? '이펙트' : stageNames[stage]) : character ? '캐릭터' : '소품'
   const draftKey = JSON.stringify([book?.libraryId, game, stage ?? label])
+  useEffect(() => {
+    if (sessionStorage.getItem(draftKey)?.trim()) expand(true)
+  }, [book, draftKey])
   useEffect(() => {
     if (!book || busy || drawing) return
     let active = true
@@ -148,8 +151,8 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   }
   const libraries = (
     <>
-      <button disabled={drawing} onClick={() => library('create')}>새 보관함</button>
       <button disabled={drawing} onClick={() => library('open')}>보관함 열기</button>
+      <button disabled={drawing} onClick={() => library('create')}>새 보관함</button>
     </>
   )
   return (
@@ -218,8 +221,8 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
         </div>
         <div className="gallery" ref={gallery}>
           <div className="row">
-            {book && <button className="fold" disabled={drawing} aria-label={'새 ' + label + (expanded ? ' 접기' : ' 만들기')} aria-expanded={expanded} onClick={() => expand(!expanded)}>
-              {expanded ? '▾' : '▸'} 새 {label} {expanded ? '접기' : '만들기'}
+            {book && <button className={expanded ? 'fold' : 'fold primary'} disabled={drawing} aria-label={'새 ' + label + (expanded ? ' 접기' : ' 만들기')} aria-expanded={expanded} onClick={() => expand(!expanded)}>
+              {expanded ? '▾' : <Icon name="plus" size={16} />} 새 {label} {expanded ? '접기' : '만들기'}
             </button>}
             <i />
             {book && (
@@ -587,7 +590,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         )}
         {!doc.turn && !doc.ui && !doc.stage && !doc.scene && !check && (
           <button className="open-settings" disabled={pending} onClick={() => preview()}>
-            {doc.kind === 'character' && !doc.motions.some(m => m.frames.length) ? '동작 만들기' : '보내기 설정'}
+            {doc.kind === 'character' && !doc.motions.some(m => m.frames.length) ? '동작 만들기' : <><Icon name="gear" />보내기 설정</>}
           </button>
         )}
       </header>

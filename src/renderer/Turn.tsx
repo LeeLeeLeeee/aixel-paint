@@ -327,7 +327,7 @@ export function Turn({
         previewMirror({ target, ...pair })
       }}>
         <ToolIcon name="mirror" size={16} />
-        {short ? '뒤집어 쓰기' : labels[pair.opposite.dir].slice(2) + ' 뒤집어 쓰기'}
+        {labels[target.dir].slice(2)}에 {short ? '' : labels[pair.opposite.dir].slice(2) + ' '}뒤집어 쓰기
       </button>
     )
   }
@@ -601,7 +601,7 @@ export function Turn({
                 disabled={!!other.flip || mirror}
                 onClick={() => (split ? flip(true) : show(true))}
               >
-                {split ? labels[other.dir] + ' 뒤집어 쓰기' : '뒤집은 그림과 비교'}
+                {split ? labels[view.dir].slice(2) + '에 ' + labels[other.dir].slice(2) + ' 뒤집어 쓰기' : '뒤집은 그림과 비교'}
               </button>
               <hr />
             </>

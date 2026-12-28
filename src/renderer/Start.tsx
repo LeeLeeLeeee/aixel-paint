@@ -130,6 +130,7 @@ export function Start({
         </div>
       </NewArt>
       {error && <p role="alert">{error}</p>}
+      {busy && !top && <div className="draftStatus" role="status">시안 {drawings.length} / 3장 도착{current && ' · 멈춰도 받은 그림은 고를 수 있습니다.'}</div>}
       {(busy || current) && (
         <div ref={results} className="drafts">
           {(top ? [0] : [0, 1, 2]).map((i) => {
@@ -155,7 +156,6 @@ export function Start({
           })}
         </div>
       )}
-      {busy && !top && <div className="row" role="status">시안 {drawings.length} / 3장 도착{current && ' · 멈춰도 받은 그림은 고를 수 있습니다.'}</div>}
       {current && !busy && (
         <div className="row decision">
           <b>{top ? '네 방향 서기' : String.fromCharCode(65 + active)+' 선택'}</b>
