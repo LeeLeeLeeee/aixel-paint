@@ -19,7 +19,7 @@ const placement=z.object({
   anchorSet:z.boolean(),boxSet:z.boolean()
 })
 export type Placement=z.infer<typeof placement>
-export type Edition={version:number;revision?:number}
+export type Edition={version:number;revision?:number;changed?:number[]}
 const foot = z.tuple([coord,coord])
 const cut=z.object({id,image:id,foot,ms:z.number().int().min(20).max(2000)})
 const jump=z.object({

@@ -213,7 +213,9 @@ it('adds a loop with scaled strides, then a jump without replacing the walk', ()
   doc.revision = work.save(doc, Object.fromEntries(doc.motions[1].frames.map((f) => [f.image, bytes])), bytes)
   work.send(doc.revision)
   const png = (name: string) => readFileSync(join(dir, name + '.png'))
-  const base = png('기준그림'), jump = png('점프'), walk = png('걷기')
+  const base = png('기준그림'),
+    jump = png('점프'),
+    walk = png('걷기')
   doc.motions[0].scale = 140
   doc.revision = work.save(doc, {}, bytes)
   work.send(doc.revision)
@@ -358,14 +360,27 @@ it('keeps the id and last export of a platform omitted from a later batch', () =
   expect(again.open().doc.stage).toEqual(doc.stage)
   doc.stage = { kind: 'platform', size: 5, lengths: [3, 8] }
   doc.revision = again.save(doc, {}, bytes)
-  again.send(doc.revision)
-  expect(readFileSync(file)).toEqual(before)
-  expect(variants().map((v) => v.version)).toEqual([2, 1, 2])
-  doc.stage.lengths = [5]
+  expect(again.send(doc.revision)).toMatchObject({ changed: [] })
+  expect(variants().map((v) => v.version)).toEqual([1, 1, 1])
+  doc.stage.lengths = [3, 4, 5, 8]
   doc.revision = again.save(doc, {}, bytes)
-  again.send(doc.revision)
-  expect(variants().map((v) => v.id)).toEqual(first.map((v) => v.id))
-  expect(variants().map((v) => v.version)).toEqual([2, 2, 2])
+  expect(again.send(doc.revision)).toMatchObject({ changed: [4] })
+  expect(readFileSync(file)).toEqual(before)
+  expect(
+    variants()
+      .slice(0, 3)
+      .map((v) => v.id)
+  ).toEqual(first.map((v) => v.id))
+  expect(variants().map((v) => v.version)).toEqual([1, 1, 1, 1])
+  doc.name = '풀섬'
+  doc.stage.lengths = [3, 8]
+  doc.revision = again.save(doc, {}, bytes)
+  expect(again.send(doc.revision)).toMatchObject({ changed: [3, 8] })
+  expect(variants().map((v) => v.version)).toEqual([2, 1, 2, 1])
+  expect(readFileSync(file)).toEqual(before)
+  rmSync(join(root, 'exports', first[0].id, 'prop.png'))
+  expect(again.send(doc.revision)).toMatchObject({ changed: [3] })
+  expect(variants().map((v) => v.version)).toEqual([3, 1, 2, 1])
   again.close()
 })
 

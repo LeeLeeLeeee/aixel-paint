@@ -11,6 +11,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
 import { id, names, painting, type Painting } from '../shared/model'
@@ -244,7 +245,8 @@ export function publish(
       : doc.kind === 'character'
         ? characterFiles(doc, src, pictures)
         : propFiles(doc, src)
-  const version = Math.max(edition(root, libraryId, key)?.version ?? 0, sent) + 1
+  const prior = edition(root, libraryId, key)
+  const version = Math.max(prior?.version ?? 0, sent) + 1
   const manifest = {
     version: 2,
     libraryId,
@@ -263,6 +265,22 @@ export function publish(
   }
   const exports = join(root, 'exports'),
     dir = join(exports, key)
+  if (doc.stage?.kind === 'platform' && prior && prior.version >= sent) {
+    const oldManifest = JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8'))
+    const same = isDeepStrictEqual(oldManifest, {
+      ...manifest,
+      exportVersion: prior.version,
+      exportedAt: oldManifest.exportedAt
+    })
+    if (
+      same &&
+      Object.entries(files).every(([name, bytes]) => {
+        const path = join(dir, name)
+        return existsSync(path) && lstatSync(path).isFile() && bytes.equals(readFileSync(path))
+      })
+    )
+      return { version: prior.version, revision: doc.revision, unchanged: true }
+  }
   const suffix = randomUUID().slice(0, 8),
     tmp = join(exports, '.tmp-' + suffix),
     old = join(exports, '.old-' + suffix)

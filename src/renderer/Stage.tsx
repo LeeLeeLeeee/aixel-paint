@@ -373,6 +373,15 @@ export function Stage({
   }
   const lengths = [3, 4, 5, 6, 7, 8]
   const included = [...(spec.lengths ?? [spec.size])].sort((a, b) => a - b)
+  function platformStatus() {
+    if (!included.length) return '보낼 길이를 고르세요'
+    const sizes = included.join('·') + '칸'
+    if (!sent) return sizes + ' 보내기'
+    const changed = s.sent?.changed
+    if (!changed || changed.length === included.length) return sizes + ' 보냄'
+    if (!changed.length) return '바뀐 발판이 없습니다'
+    return changed.slice().sort((a, b) => a - b).join('·') + '칸만 보냄'
+  }
   function include(n: number) {
     s.remember()
     d.stage = {
@@ -546,11 +555,7 @@ export function Stage({
           {busy
             ? '저장 중'
             : platform
-              ? !included.length
-                ? '보낼 길이를 고르세요'
-                : sent
-                  ? included.join('·') + '칸 보냄'
-                  : included.join('·') + '칸 보내기'
+              ? platformStatus()
               : sent
                 ? s.sent?.version + '판 보냄'
                 : s.sent

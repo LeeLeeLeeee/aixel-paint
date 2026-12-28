@@ -322,9 +322,9 @@ export class Work {
       // Reserve stable asset IDs before the first write so retrying cannot duplicate a platform.
       const path = join(this.dir, 'platforms.json')
       atomic(path, JSON.stringify(variants))
+      const changed: number[] = []
       for (const v of variants) {
         if (!sizes.has(v.size)) continue
-        if (v.revision === revision && edition(this.root, libraryId, v.id)?.version === v.version) continue
         const name = doc.name.slice(0, 74) + ' ' + v.size + '칸'
         const result = publish(
           this.root,
@@ -333,10 +333,16 @@ export class Work {
           src,
           v.version
         )
-        Object.assign(v, result)
+        if (!result.unchanged) changed.push(v.size)
+        v.version = result.version
+        v.revision = result.revision
         atomic(path, JSON.stringify(variants))
       }
-      return { version: variants.find((v) => v.size === (spec.lengths?.[0] ?? spec.size))!.version, revision }
+      return {
+        version: variants.find((v) => v.size === (spec.lengths?.[0] ?? spec.size))!.version,
+        revision,
+        changed
+      }
     }
     const result = publish(
       this.root,
