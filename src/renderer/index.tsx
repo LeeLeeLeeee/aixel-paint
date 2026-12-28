@@ -61,11 +61,13 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
       const b = await api.library(a)
       if (b) {
         set(b)
-        expand(!b.works.length)
+        const draft = [...b.games.map(g => g.gameId), ''].find(id =>
+          sessionStorage.getItem(JSON.stringify([b.libraryId, id, '캐릭터']))?.trim())
+        expand(!b.works.length || draft !== undefined)
         resize(undefined)
-        kind(false)
+        kind(draft !== undefined)
         pick(undefined)
-        choose(b.games[0]?.gameId ?? '')
+        choose(draft ?? b.games[0]?.gameId ?? '')
       }
     })
   }
