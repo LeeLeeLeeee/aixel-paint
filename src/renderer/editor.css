@@ -11,7 +11,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .rail button{color:var(--subtle);font-size:11px;flex-direction:column;width:68px;min-height:50px;gap:4px;padding:4px}
 .rail button[aria-pressed=true]{background:var(--selected);color:var(--text)}
 .rail button[aria-pressed=true] svg{color:var(--accent)}
-.drawCenter{display:grid;grid-template-rows:var(--top) minmax(0,1fr)}
+.drawCenter{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--top) minmax(0,1fr)}
 .options{border-bottom:1px solid var(--line);padding:0 14px;font-size:12px;white-space:nowrap}
 .options label{display:flex;align-items:center;gap:8px;margin-left:12px;font-variant-numeric:tabular-nums}
 .options input[type=range]{margin:0;width:clamp(74px,8vw,126px)}
@@ -75,4 +75,15 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 @container(max-height:610px){
   .drawEditor .rail button{min-height:0;height:calc((100cqh - 40px)/11);padding:0;gap:1px}
   .drawEditor .rail svg{height:clamp(15px,4cqh,21px)}
+}
+.options.brushOptions{gap:8px}
+.options.brushOptions label{margin:0;gap:4px}
+.options.brushOptions label:has(input[type=range]){min-width:0;flex:auto}
+.options.brushOptions input[type=range]{width:100px;min-width:28px}
+.options.brushOptions input[type=checkbox]{width:14px}
+@media(max-width:1250px){
+  .options.brushOptions{gap:5px;padding-inline:6px}
+  .options.brushOptions label{gap:2px}
+  .options.brushOptions>svg,.options.brushOptions>strong{display:none}
+  .options.brushOptions button,.options.brushOptions select{padding-inline:6px}
 }

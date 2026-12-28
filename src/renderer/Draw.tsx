@@ -2,6 +2,7 @@ import { useSelection } from './Selection'
 import { BatchCuts, type Fill, type Paste } from './BatchFill'
 import { backgroundFills } from './BackgroundNotice'
 import { Palette, recentColors, rememberColor } from './Palette'
+import { brushStroke, penRadius, steady, type Tip } from '../core/brush'
 import { hex, rgb } from '../core/color'
 import { turnHeight } from '../core/turn'
 import { motionNames } from '../shared/model'
@@ -57,6 +58,9 @@ export type Settings = {
   tool: Tool
   size: number
   opacity: number
+  softness: number
+  smoothing: number
+  pressure: boolean
   tolerance: number
   paper: string
   manual?: number
@@ -90,6 +94,9 @@ export function Draw({
       last?.tool ?? start ?? (eraseAt ? 'erase' : doc.ui || doc.stage || doc.turn ? 'spark' : 'brush')
     ),
     [size, resize] = useState(last?.size ?? (eraseAt ? 4 : 14)),
+    [softness, soften] = useState(last?.softness ?? 0),
+    [smoothing, smooth] = useState(last?.smoothing ?? 0),
+    [pressure, press] = useState(last?.pressure ?? false),
     [opacity, fade] = useState(last?.opacity ?? 100)
   const [color, tint] = useState(() => recentColors()[0]),
     [paper, bg] = useState(last?.paper ?? (eraseAt ? papers[2] : papers[3]))
@@ -113,7 +120,7 @@ export function Draw({
     eraseAt ? [(picture.width / 2 - eraseAt[0]) * zoom, (picture.height / 2 - eraseAt[1]) * zoom] : (last?.pan ?? [0, 0])
   )
   useLayoutEffect(() => {
-    if (kept) kept.current = { tool, size, opacity, tolerance, paper, manual, pan }
+    if (kept) kept.current = { tool, size, opacity, softness, smoothing, pressure, tolerance, paper, manual, pan }
   })
   const ref = useRef<HTMLCanvasElement>(null)
   const redraw = useRedraw(s, () => pick('brush'))
@@ -156,6 +163,7 @@ export function Draw({
     window.addEventListener('keydown', guard, true)
     return () => window.removeEventListener('keydown', guard, true)
   }, [])
+  const tail = useRef<(() => void) | null>(null)
   const drag = useRef<((e: PointerEvent) => void) | null>(null)
   useLayoutEffect(() => {
     const c = ref.current!
@@ -212,24 +220,44 @@ export function Draw({
     ctx.strokeStyle = ink
     ctx.globalAlpha = selecting ? 1 : opacity / 100
     ctx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over'
-    let last = [x, y]
-    drag.current = (m) => {
-      const nx = ((m.clientX - r.left) * c.width) / r.width,
-        ny = ((m.clientY - r.top) * c.height) / r.height
-      ctx.beginPath()
-      ctx.moveTo(last[0], last[1])
-      ctx.lineTo(nx, ny)
-      ctx.stroke()
-      last = [nx, ny]
+    const pen = !selecting && pressure && e.pointerType === 'pen'
+    let last = { x, y, radius: penRadius(diameter, e.pressure, pen) }
+    const shade = !selecting && (softness || pen)
+      ? brushStroke(ctx, last, softness, rgb(ink), tool === 'erase', opacity / 100)
+      : undefined
+    function line(p: Tip) {
+      if (shade) shade(p)
+      else {
+        ctx.beginPath()
+        ctx.moveTo(last.x, last.y)
+        ctx.lineTo(p.x, p.y)
+        ctx.stroke()
+      }
+      last = p
     }
-    ctx.fillStyle = ink
-    ctx.beginPath()
-    ctx.arc(x, y, diameter / 2, 0, Math.PI * 2)
-    ctx.fill()
+    if (shade) shade(last)
+    else {
+      ctx.fillStyle = ink
+      ctx.beginPath()
+      ctx.arc(x, y, diameter / 2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    drag.current = (m) => {
+      const next = {
+        x: ((m.clientX - r.left) * c.width) / r.width,
+        y: ((m.clientY - r.top) * c.height) / r.height,
+        radius: penRadius(diameter, m.pressure, pen)
+      }
+      if (!smoothing || selecting) return line(next)
+      line(steady(last, next, smoothing))
+      tail.current = () => line(next)
+    }
   }
   function finish() {
     if (!drag.current) return
     drag.current = null
+    tail.current?.()
+    tail.current = null
     draw(false)
     if (tool === 'hand') return
     if (selecting) {
@@ -277,6 +305,7 @@ export function Draw({
     )
   }
   const cut = s.selected < 0 ? '기준 그림' : motionNames[s.active] + ' ' + (s.selected + 1) + '컷'
+  const brushing = tool === 'brush' || tool === 'erase'
   const editor = (
     <div className="drawEditor">
       <div className="rail" inert={!!preview || selection.active || drawing}>
@@ -295,7 +324,7 @@ export function Draw({
         ))}
       </div>
       <div className="drawCenter">
-        <div className="options row">
+        <div className={'options row' + (brushing ? ' brushOptions' : '')}>
           <ToolIcon name={icons[tool]} />
           <strong>{tools[tool]}</strong>
           {selectingPixels && selection.options}
@@ -312,19 +341,36 @@ export function Draw({
               {tolerance}
             </label>
           )}
-          {(tool === 'brush' || tool === 'erase') && (
+          {brushing && (
             <label>
               크기
               <input type="range" min="1" max="100" value={size} onChange={(e) => resize(+e.target.value)} />
               {size} px
             </label>
           )}
-          {(tool === 'brush' || tool === 'erase' || tool === 'fill') && (
+          {(brushing || tool === 'fill') && (
             <label>
               불투명도
               <input type="range" min="1" max="100" value={opacity} onChange={(e) => fade(+e.target.value)} />
               {opacity}%
             </label>
+          )}
+          {brushing && (
+            <>
+              <label title="붓 가장자리를 부드럽게 합니다.">
+                부드럽기
+                <input type="range" min="0" max="100" value={softness} onChange={(e) => soften(+e.target.value)} />
+                {softness}%
+              </label>
+              <label>
+                손떨림 보정
+                <input type="range" min="0" max="100" value={smoothing} onChange={(e) => smooth(+e.target.value)} />
+                {smoothing}%
+              </label>
+              <label title="펜을 누르는 힘에 따라 굵기를 바꿉니다. 마우스는 굵기가 일정합니다.">
+                <input type="checkbox" checked={pressure} onChange={(e) => press(e.target.checked)} />펜 압력
+              </label>
+            </>
           )}
           <i />
           {tool === 'fill' && fill?.after === picture && !busy && !layer.locked && layer.visible && (
@@ -424,6 +470,7 @@ export function Draw({
                 d="M32 57 Q66 20 110 48 T188 36"
                 strokeLinecap="round"
                 fill="none"
+                style={{ filter: softness ? 'blur(' + (size * softness) / 500 + 'px)' : undefined }}
                 strokeWidth={size}
                 stroke={color}
                 opacity={opacity / 100}
