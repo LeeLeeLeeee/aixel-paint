@@ -1,8 +1,9 @@
+import { ToolIcon } from './common/ToolIcon'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { stageNames, type StageKind, type Book, type Profile, type StageData } from '../shared/model'
 import { stageArt } from '../core/stage'
 import { Session, canvas, decode, message } from './session'
-import { Icon, Picture } from './Draw'
+import { Picture } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
 import './stage.css'
@@ -95,7 +96,7 @@ export function NewStage({
           ))}
       </div>
       <div className="prompt">
-        <Icon name="spark" />
+        <ToolIcon name="wand" />
         <input
           aria-label="그림 설명"
           maxLength={1200}
@@ -197,7 +198,7 @@ function ScaleFigure({
           height={height}
           width={height / 2}
           viewBox="0 0 50 100"
-          fill="#4d4157"
+          fill="var(--muted)"
           aria-label="키 비교용 사람"
         >
           <circle cx="25" cy="11" r="11" />
@@ -454,7 +455,7 @@ export function Stage({
               : '6컷 · 0.3초 동안 한 번 퍼집니다.'}
         </p>
       </aside>
-      <article className={dark ? 'night' : ''}>
+      <article className={dark ? 'night' : mode === '밝게' ? 'light' : ''}>
         <div className="row">
           <b>게임에서 보기 · 1:1</b>
           <i />
@@ -542,7 +543,7 @@ export function Stage({
           </select>
         )}
         <hr />
-        <h3>게임으로 보내기</h3>
+        <h3>게임에 보내기</h3>
         <p>
           {platform
             ? '방에 소품을 놓고 통행을 ‘발판’으로 고르세요.'
@@ -561,7 +562,7 @@ export function Stage({
                 ? s.sent?.version + '판 보냄'
                 : s.sent
                   ? '고쳐 보내기'
-                  : '게임으로 보내기'}
+                  : '게임에 보내기'}
         </button>
         {error && <p role="alert">{error}</p>}
       </aside>

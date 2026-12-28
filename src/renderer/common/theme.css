@@ -1,0 +1,18 @@
+:root {
+  --bg: #000;
+  --canvas: #0a0a0a;
+  --panel: #171717;
+  --line: #262626;
+  --selected: #2e2e2e;
+  --border: #404040;
+  --muted: #a3a3a3;
+  --subtle: #d4d4d4;
+  --text: #fff;
+  --accent: #fb794d;
+  --accent-text: #14121a;
+  --font: Inter, 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+  --top: 48px;
+  --rail: 76px;
+  --inspector: 320px;
+  --status: 32px;
+}

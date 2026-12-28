@@ -14,10 +14,22 @@ import { createRoot } from 'react-dom/client'
 import { appName, motionNames, stageNames, type StageKind, type Book } from '../shared/model'
 import { Session, decode, message, canvas, png } from './session'
 import { Check } from './Check'
-import { Draw, Icon, Picture } from './Draw'
+import { ToolIcon as Icon } from './common/ToolIcon'
+import { Draw, Picture } from './Draw'
+import './common/theme.css'
 import './style.css'
+import './editor.css'
 
 const api = window.studio
+const logo = new URL('./icon.png', import.meta.url).href
+function Brand() {
+  return (
+    <strong className="brand">
+      <img src={logo} alt="" width={22} height={22} />
+      {appName}
+    </strong>
+  )
+}
 function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   useEffect(() => api.onClose(() => api.close()), [])
   const [book, set] = useState<Book | null>(null),
@@ -58,7 +70,9 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
         const turn = newTurn(name, c, target)
         start(turn)
         turn.changed()
-      } catch (e) { fail(message(e)) }
+      } catch (e) {
+        fail(message(e))
+      }
       return
     }
     const s = Session.create(name, c, target, bytes)
@@ -82,7 +96,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   return (
     <main>
       <header>
-        <strong>{appName}</strong>
+        <Brand />
         <span>{book?.name}</span>
         <i />
         <button disabled={drawing} onClick={() => library('create')}>
@@ -93,9 +107,9 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
         </button>
         <button onClick={() => api.newWindow()}>새 창</button>
       </header>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy} className={book ? 'library' : undefined}>
         {error && <p role="alert">{error}</p>}
-        <div className="row">
+        <div className={book ? 'rail' : undefined}>
           {book ? (
             <>
               <button
@@ -106,10 +120,13 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                   kind(false)
                 }}
               >
+                <Icon name="blocks" />
                 소품
               </button>
               <button
-                disabled={drawing || (target?.view === 'top' && target.camera !== 'top-down' && target.camera !== 'quarter')}
+                disabled={
+                  drawing || (target?.view === 'top' && target.camera !== 'top-down' && target.camera !== 'quarter')
+                }
                 title="옆모습, 탑다운, 쿼터뷰 게임에서 쓸 수 있습니다"
                 className={character ? 'active' : ''}
                 onClick={() => {
@@ -117,12 +134,14 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                   kind(true)
                 }}
               >
+                <Icon name="person" />
                 캐릭터
               </button>
               <button
                 disabled={drawing || target?.view === 'top'}
                 onClick={() => run(async () => start(landscape(target)))}
               >
+                <Icon name="image" />
                 배경
               </button>
               {(['platform', 'item', 'spark'] as const).map((k) => (
@@ -135,117 +154,126 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                     pick(k)
                   }}
                 >
+                  <Icon name={k === 'spark' ? 'wand' : k === 'platform' ? 'base' : 'shape'} />
                   {k === 'spark' ? '이펙트' : stageNames[k]}
                 </button>
               ))}
               <button disabled={drawing} onClick={() => run(async () => start(newUi(target)))}>
+                <Icon name="grid" />
                 게임 UI 한 벌
               </button>
             </>
           ) : (
             <h1>그림을 둘 보관함을 골라 주세요</h1>
           )}
-          <i />
-          {!book && <small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>}
+        </div>
+        <div className="gallery">
+          <div className="row">
+            {book && <h3>새 그림</h3>}
+            <i />
+            {!book && <small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>}
+            {book && (
+              <>
+                {!stage && !(character && (target?.camera === 'top-down' || target?.camera === 'quarter')) && (
+                  <>
+                    <label className="file" inert={drawing}>
+                      <Icon name="fold_open" />
+                      PNG 열기
+                      <input
+                        type="file"
+                        accept="image/png"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          e.target.value = ''
+                          if (file)
+                            void run(async () => {
+                              const bytes = new Uint8Array(await file.arrayBuffer())
+                              if (new DataView(bytes.buffer).getUint32(0) !== 0x89504e47)
+                                throw Error('PNG 파일을 골라 주세요.')
+                              create(file.name.replace(/\.png$/i, '').trim() || '새 그림', await decode(bytes), bytes)
+                            })
+                        }}
+                      />
+                    </label>
+                    <button disabled={drawing} onClick={() => create('새 그림', canvas(1152, 1152))}>
+                      <Icon name="plus" />빈 그림
+                    </button>
+                  </>
+                )}
+                <select
+                  disabled={drawing}
+                  value={game}
+                  onChange={(e) => {
+                    choose(e.target.value)
+                    if (book.games.find((g) => g.gameId === e.target.value)?.view === 'top') {
+                      kind(false)
+                      if (stage === 'platform') pick(undefined)
+                    }
+                  }}
+                >
+                  <option value="">기본 1920 × 1080</option>
+                  {book.games.map((g) => (
+                    <option value={g.gameId} key={g.gameId}>
+                      {g.name || g.folderName || g.gameId}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+          </div>
           {book && (
             <>
-              {!stage && !(character && (target?.camera === "top-down" || target?.camera === "quarter")) && (
-                <>
-                  <label className="file" inert={drawing}>
-                    PNG 열기
-                    <input
-                      type="file"
-                      accept="image/png"
-                      hidden
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        e.target.value = ''
-                        if (file)
-                          void run(async () => {
-                            const bytes = new Uint8Array(await file.arrayBuffer())
-                            if (new DataView(bytes.buffer).getUint32(0) !== 0x89504e47)
-                              throw Error('PNG 파일을 골라 주세요.')
-                            create(
-                              file.name.replace(/\.png$/i, '').trim() || '새 그림',
-                              await decode(bytes),
-                              bytes
-                            )
-                          })
-                      }}
-                    />
-                  </label>
-                  <button disabled={drawing} onClick={() => create('새 그림', canvas(1152, 1152))}>
-                    빈 그림
-                  </button>
-                </>
+              {stage ? (
+                <NewStage
+                  key={book.name + stage + game}
+                  kind={stage}
+                  pick={pick}
+                  game={target}
+                  works={book.works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === target?.gameId)}
+                  start={start}
+                  busy={drawing}
+                  wait={mark}
+                />
+              ) : (
+                <Start
+                  key={book.name + character + game}
+                  character={character}
+                  create={create}
+                  game={target}
+                  busy={drawing}
+                  wait={mark}
+                />
               )}
-              <select
-                disabled={drawing}
-                value={game}
-                onChange={(e) => {
-                  choose(e.target.value)
-                  if (book.games.find((g) => g.gameId === e.target.value)?.view === 'top') {
-                    kind(false)
-                    if (stage === 'platform') pick(undefined)
-                  }
-                }}
-              >
-                <option value="">기본 1920 × 1080</option>
-                {book.games.map((g) => (
-                  <option value={g.gameId} key={g.gameId}>
-                    {g.name || g.folderName || g.gameId}
-                  </option>
+              {!!book.works.length && <h2>내 그림</h2>}
+              <div className="cards" inert={drawing}>
+                {book.works.map((w) => (
+                  <button title={w.name} key={w.id} onClick={() => run(async () => start(await Session.open(w.id)))}>
+                    <Thumb work={w} />
+                    <span>{w.name}</span>
+                  </button>
                 ))}
-              </select>
+              </div>
             </>
           )}
         </div>
-        {book && (
-          <>
-            {stage ? (
-              <NewStage
-                key={book.name + stage + game}
-                kind={stage}
-                pick={pick}
-                game={target}
-                works={book.works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === target?.gameId)}
-                start={start}
-                busy={drawing}
-                wait={mark}
-              />
-            ) : (
-              <Start
-                key={book.name + character + game}
-                character={character}
-                create={create}
-                game={target}
-                busy={drawing}
-                wait={mark}
-              />
-            )}
-            {!!book.works.length && <h2>내 그림</h2>}
-            <div className="cards" inert={drawing}>
-              {book.works.map((w) => (
-                <button key={w.id} onClick={() => run(async () => start(await Session.open(w.id)))}>
-                  {w.thumbnail && <Thumb bytes={w.thumbnail} />}
-                  {w.name}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
       </fieldset>
     </main>
   )
 }
-function Thumb({ bytes }: { bytes: Uint8Array }) {
-  const [c, set] = useState<HTMLCanvasElement>()
+const workIcons = { prop: 'blocks', character: 'person', background: 'image', stage: 'base', ui: 'grid' } as const
+function Thumb({ work }: { work: Book['works'][number] }) {
+  const [image, set] = useState<HTMLCanvasElement>()
   useEffect(() => {
-    void decode(bytes)
-      .then(set)
+    if (!work.thumbnail) return
+    void decode(work.thumbnail)
+      .then((c) => {
+        const pixels = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+        if (pixels.some((v, i) => i % 4 === 3 && v)) set(c)
+      })
       .catch(() => set(undefined))
-  }, [bytes])
-  return c ? <Picture source={c} /> : null
+  }, [work.thumbnail])
+  return image ? <Picture source={image} /> : <Icon name={workIcons[work.kind ?? 'prop']} size={40} />
 }
 function Editor({ s, back, works }: { works: Book['works']; s: Session; back: () => void }) {
   useSyncExternalStore(s.subscribe, s.get)
@@ -262,14 +290,16 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
     const body = pixels(s.image(bubble.image)!)
     const tip = pixels(s.image(tail.image)!)
     const overlap = tailOverlap(body)
-    const warning = tailGap(body, tip, overlap) > 0
-      ? '말풍선 꼬리가 몸통에서 떨어져 있습니다.'
-      : tailShowsThrough(body, tip, overlap)
-        ? '말풍선과 꼬리가 만나는 곳에 선이나 빈틈이 보일 수 있습니다.'
-        : ''
-    const help = warning && tailShowsThrough(body, matchTail(body, tip, overlap), overlap)
-      ? ' 꼬리나 말풍선을 다시 부탁해 주세요.'
-      : ' 「꼬리 색과 이음 맞추기」로 고칠 수 있습니다.'
+    const warning =
+      tailGap(body, tip, overlap) > 0
+        ? '말풍선 꼬리가 몸통에서 떨어져 있습니다.'
+        : tailShowsThrough(body, tip, overlap)
+          ? '말풍선과 꼬리가 만나는 곳에 선이나 빈틈이 보일 수 있습니다.'
+          : ''
+    const help =
+      warning && tailShowsThrough(body, matchTail(body, tip, overlap), overlap)
+        ? ' 꼬리나 말풍선을 다시 부탁해 주세요.'
+        : ' 「꼬리 색과 이음 맞추기」로 고칠 수 있습니다.'
     if (warning && !confirm(warning + help + ' 그대로 보낼까요?')) return
     hold(true)
     try {
@@ -311,11 +341,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   useEffect(() => api.onClose(() => void leave(true)))
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (
-        !(e.metaKey || e.ctrlKey) ||
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      )
+      if (!(e.metaKey || e.ctrlKey) || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
         return
       if (!pending && e.key.toLowerCase() === 'z') {
         e.preventDefault()
@@ -331,9 +357,11 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   }, [s, pending])
   return (
     <main inert={busy}>
-      <header inert={(!!doc.stage || !!doc.ui || !!doc.turn) && pending}>
+      <header className="editorHead" inert={(!!doc.stage || !!doc.ui || !!doc.turn) && pending}>
+        <Brand />
         <button disabled={pending} title="내 그림" onClick={() => leave()}>
           <Icon name="back" />
+          보관함
         </button>
         <Picture source={s.picture} />
         <input
@@ -351,91 +379,128 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
             s.changed()
           }}
         />
-        <i />
-        {doc.ui ? (
-          <>
-            <button disabled={!s.selectedPiece} className={page === 'draw' ? 'active' : ''} onClick={() => tab('draw')}>그리기</button>
-            <button className={page === 'ui' ? 'active' : ''} onClick={() => tab('ui')}>한 벌 맞추기</button>
-            <button className={page === 'preview' ? 'active' : ''} onClick={() => tab('preview')}>게임에서 보기</button>
-          </>
-        ) : doc.turn ? (
-          <>
-            <button disabled={s.view?.flip} className={page === 'draw' ? 'active' : ''} onClick={()=>{focus(undefined);tab('draw')}}>그리기</button>
-            <button className={page === 'turn' ? 'active' : ''} onClick={()=>{s.select(-1);tab('turn')}}>서기</button>
-            {(['walk','attack','hit','defeat'] as const).filter(kind=>doc.game?.camera!=='quarter'||kind==='walk').map(kind=>
-              <button key={kind} className={page==='move' && s.active===kind?'active':''} onClick={()=>{
-                if(s.active!==kind || s.selected<0) {
-                  s.choose(kind)
-                  if(s.motion?.kind==='attack') s.select(s.motion.strike)
-                }
-                tab('move')
-              }}>{motionNames[kind]}</button>
-            )}
-          </>
-        ) : doc.stage ? (
-          <>
-            <strong>{stageNames[doc.stage.kind]}</strong>
-            {page === 'draw' && (
-              <button className="primary" onClick={() => tab('stage')}>
-                게임에서 보기
-              </button>
-            )}
-          </>
-        ) : doc.scene ? (
-          <strong>배경 그리기</strong>
-        ) : (
-          <>
-            <button
-              disabled={pending}
-              className={page === 'draw' ? 'active' : ''}
-              onClick={() => {
-                s.select(-1)
-                tab('draw')
-              }}
-            >
-              그리기
-            </button>
-            {doc.kind === 'character' && (
+        <div className="tabs">
+          {doc.ui ? (
+            <>
               <button
-                disabled={pending}
-                className={page === 'motion' ? 'active' : ''}
+                disabled={!s.selectedPiece}
+                className={page === 'draw' ? 'active' : ''}
+                onClick={() => tab('draw')}
+              >
+                그리기
+              </button>
+              <button className={page === 'ui' ? 'active' : ''} onClick={() => tab('ui')}>
+                한 벌 맞추기
+              </button>
+              <button className={page === 'preview' ? 'active' : ''} onClick={() => tab('preview')}>
+                게임 보기
+              </button>
+            </>
+          ) : doc.turn ? (
+            <>
+              <button
+                disabled={s.view?.flip}
+                className={page === 'draw' ? 'active' : ''}
                 onClick={() => {
-                  if (s.selected < 0 && s.motion) s.select(s.active === 'jump' ? 2 : 0)
-                  tab('motion')
+                  focus(undefined)
+                  tab('draw')
                 }}
               >
-                동작
+                그리기
               </button>
-            )}
-            <button
-              className={check ? 'active' : ''}
-              disabled={pending || (doc.kind === 'character' && !doc.motions.length)}
-              onClick={() => preview()}
-            >
-              게임에서 보기
-            </button>
-          </>
-        )}
+              <button
+                className={page === 'turn' ? 'active' : ''}
+                onClick={() => {
+                  s.select(-1)
+                  tab('turn')
+                }}
+              >
+                서기
+              </button>
+              {(['walk', 'attack', 'hit', 'defeat'] as const)
+                .filter((kind) => doc.game?.camera !== 'quarter' || kind === 'walk')
+                .map((kind) => (
+                  <button
+                    key={kind}
+                    className={page === 'move' && s.active === kind ? 'active' : ''}
+                    onClick={() => {
+                      if (s.active !== kind || s.selected < 0) {
+                        s.choose(kind)
+                        if (s.motion?.kind === 'attack') s.select(s.motion.strike)
+                      }
+                      tab('move')
+                    }}
+                  >
+                    {motionNames[kind]}
+                  </button>
+                ))}
+            </>
+          ) : doc.stage ? (
+            <>
+              <strong>{stageNames[doc.stage.kind]}</strong>
+              {page === 'draw' && (
+                <button className="primary" onClick={() => tab('stage')}>
+                  게임 보기
+                </button>
+              )}
+            </>
+          ) : doc.scene ? (
+            <strong>배경 그리기</strong>
+          ) : (
+            <>
+              <button
+                disabled={pending}
+                className={page === 'draw' ? 'active' : ''}
+                onClick={() => {
+                  s.select(-1)
+                  tab('draw')
+                }}
+              >
+                그리기
+              </button>
+              {doc.kind === 'character' && (
+                <button
+                  disabled={pending}
+                  className={page === 'motion' ? 'active' : ''}
+                  onClick={() => {
+                    if (!s.motion && doc.motions.length) s.choose(doc.motions[0].kind)
+                    if (s.selected < 0 && s.motion) s.select(s.active === 'jump' ? 2 : 0)
+                    tab('motion')
+                  }}
+                >
+                  동작
+                </button>
+              )}
+              <button
+                className={check ? 'active' : ''}
+                disabled={pending || (doc.kind === 'character' && !doc.motions.length)}
+                onClick={() => preview()}
+              >
+                게임 보기
+              </button>
+            </>
+          )}
+        </div>
         <i />
+        <span>{s.status}</span>
         <button title="되돌리기" disabled={pending || !s.past.length} onClick={() => s.undo()}>
           <Icon name="undo" />
         </button>
         <button title="다시 실행" disabled={pending || !s.future.length} onClick={() => s.undo(true)}>
           <Icon name="redo" />
         </button>
-        <span>{s.status}</span>
         {doc.ui && (
-          <button className="primary" disabled={pending || sent || piece.options.some(k => !doc.ui?.parts[k])} onClick={sendUi}>
-            {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '한 벌 보내기'}
+          <button
+            className="primary"
+            disabled={pending || sent || piece.options.some((k) => !doc.ui?.parts[k])}
+            onClick={sendUi}
+          >
+            {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '게임에 보내기'}
           </button>
         )}
         {!doc.turn && !doc.ui && !doc.stage && !doc.scene && !check && (
           <button className="primary" disabled={pending} onClick={() => preview()}>
-            {doc.kind === 'character' && !doc.motions.length
-              ? '동작 만들기'
-              : doc.kind === 'character'
-                ? '게임 크기로 미리 보기'
-                : '기준점과 충돌 설정'}
+            {doc.kind === 'character' && !doc.motions.length ? '동작 만들기' : '게임에 보내기'}
           </button>
         )}
       </header>
@@ -456,13 +521,13 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
       )}
       {doc.ui ? (
         <>
-          <div style={{display:page === 'draw' && s.selectedPiece ? 'none' : 'contents'}}>
-            <UiKit s={s} works={works} preview={page === 'preview'} edit={() => tab('draw')} hold={hold}/>
+          <div style={{ display: page === 'draw' && s.selectedPiece ? 'none' : 'contents' }}>
+            <UiKit s={s} works={works} preview={page === 'preview'} edit={() => tab('draw')} hold={hold} />
           </div>
           {page === 'draw' && s.selectedPiece && <Draw key={s.cut} s={s} onBusy={hold} />}
         </>
       ) : doc.turn && page !== 'draw' ? (
-        <Turn key={page+s.active} s={s} moving={page==='move'} hold={hold} tab={tab} focus={focus}/>
+        <Turn key={page + s.active} s={s} moving={page === 'move'} hold={hold} tab={tab} focus={focus} />
       ) : doc.stage && page !== 'draw' ? (
         <Stage
           works={works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === doc.game?.gameId && w.id !== doc.id)}

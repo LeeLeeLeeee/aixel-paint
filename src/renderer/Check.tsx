@@ -1,7 +1,8 @@
+import { ToolIcon } from './common/ToolIcon'
 import { useMemo, useRef, useState, type PointerEvent } from 'react'
 import { area } from '../core/resize'
 import type { Placement } from '../shared/model'
-import { Picture, Icon } from './Draw'
+import { Picture } from './Draw'
 import { canvas, message, type Session } from './session'
 
 function output(s: Session) {
@@ -131,7 +132,7 @@ export function Check({ s, onBusy }: { s: Session; onBusy: (value: boolean) => v
     <div className="check">
       <section className="scene">
         <h3>
-          <Icon name="screen" />
+          <ToolIcon name="image" />
           예시 배경
           <i />
           <small>
@@ -204,7 +205,7 @@ export function Check({ s, onBusy }: { s: Session; onBusy: (value: boolean) => v
               onPointerDown={(e) => down(e, 'point')}
               style={{ left: ax * factor, top: ay * factor }}
             >
-              <Icon name="point" />
+              <ToolIcon name="anchor" />
             </div>
           </div>
         </div>
@@ -243,7 +244,7 @@ export function Check({ s, onBusy }: { s: Session; onBusy: (value: boolean) => v
         </h2>
         <hr />
         <p>
-          <Icon name="point" />
+          <ToolIcon name="anchor" />
           기준점
           <i />
           {ax}, {ay}

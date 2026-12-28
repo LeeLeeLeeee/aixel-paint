@@ -1,8 +1,8 @@
 .landscape.preview-stage aside > canvas {
   width: 100%;
   height: 138px;
-  background: #f4ede3;
-  border-radius: 12px;
+  background: var(--canvas);
+  border-radius:6px;
 }
 .preview-stage article {
   position: relative;
@@ -11,15 +11,17 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .preview-stage .night {
-  background: #292437;
-  color: #fff5eb;
+  background: var(--canvas);
+  color: var(--subtle);
 }
+.preview-stage .light .stage-screen { background-color: #eee; }
 .stage-screen {
+  background-color: var(--canvas);
   position: relative;
   container-type: inline-size;
   overflow: hidden;
   background-repeat: no-repeat;
-  border-radius: 14px;
+  border-radius:6px;
 }
 .stage-strip,
 .lengths {
@@ -31,11 +33,11 @@
   padding: 0;
   min-width: 0;
   border: 2px solid transparent;
-  background: #bda69926;
-  border-radius: 10px;
+  background: var(--panel);
+  border-radius:6px;
 }
 .stage-strip .playing {
-  border-color: #ff995c;
+  border-color: var(--accent);
 }
 .stage-strip canvas {
   width: 100%;
@@ -52,28 +54,28 @@
   margin-bottom: 12px;
 }
 .lengths button:not(.active) {
-  background: #f3ede6;
+  background: var(--panel);
 }
 .preview-stage .night b {
-  color: #ffe3c2;
+  color: var(--text);
 }
 .preview-stage .resume {
   position: absolute;
   top: 85px;
   right: 36px;
-  background: #544655;
+  background: var(--selected);
   color: white;
 }
 .preview-stage .row button[aria-pressed='true'],
 .lengths button.active {
-  background: #544655;
-  color: #ffe3c2;
+  background: var(--selected);
+  color: var(--text);
   font-size: 14px;
   padding: 9px 11px;
 }
 .preview-stage .night button[aria-pressed='true'] {
-  background: #ffcea2;
-  color: #302939;
+  background: var(--accent);
+  color: var(--accent-text);
 }
 .preview-stage p {
   word-break: keep-all;
@@ -91,7 +93,7 @@
   right: max(-36px, calc(50% - 50cqw + 4px));
   transform: translateY(-50%);
   padding: 4px;
-  background: #544655;
+  background: var(--selected);
   color: white;
   cursor: ew-resize;
   touch-action: none;
@@ -109,7 +111,7 @@
   right: 3px;
   top: 3px;
   margin: 0;
-  accent-color: #e47833;
+  accent-color: var(--accent);
   width: 15px;
   height: 15px;
   cursor: pointer;

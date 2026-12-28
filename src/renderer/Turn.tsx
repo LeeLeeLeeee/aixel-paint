@@ -7,6 +7,7 @@ import { History } from './History'
 import { Running } from './Running'
 import { Session, decode, message } from './session'
 import { applyTurn, facingLabels, requestView } from './turnSheet'
+import { ToolIcon } from './common/ToolIcon'
 import './turn.css'
 
 const beats = ['디딤', '낮춤', '모음', '들기', '반대 디딤', '낮춤', '모음', '들기']
@@ -25,12 +26,13 @@ export function Turn({
   focus: (point?: [number, number]) => void
 }) {
   const grid = useRef<HTMLDialogElement>(null)
+  const [tool, setTool] = useState<'props' | 'ref' | 'ask'>('props')
   const [overview, seeAll] = useState(false)
   const [error, fail] = useState(''),
     [job, running] = useState('')
   const [play, animate] = useState(false),
     [compare, show] = useState(false)
-  const [dark, shade] = useState(false),
+  const [dark, shade] = useState(true),
     [text, write] = useState('')
   const { doc } = s,
     views = doc.turn!,
@@ -46,8 +48,10 @@ export function Turn({
   const title = moving ? motionNames[kind] : '서기'
   const find = (v: View) => v.motions.find((m) => m.kind === kind)
   const motion = moving ? find(source) : undefined
-  const stabilize = useMemo(() => !mirror && motion ? walkRepair(s, motion) : undefined,
-    [s, s.pictureRevision, motion, mirror])
+  const stabilize = useMemo(
+    () => (!mirror && motion ? walkRepair(s, motion) : undefined),
+    [s, s.pictureRevision, motion, mirror]
+  )
   const frames = motion?.frames
   const index = Math.max(0, s.selected)
   const frame = frames?.[index]
@@ -90,6 +94,7 @@ export function Turn({
   )
   const different = heads.length > 1 && Math.max(...heads) > Math.min(...heads) * 1.22
   const busy = !!job
+  const panel = busy || (tool === 'ask' && !mirror) ? 'ask' : tool === 'ref' ? 'ref' : 'props'
   useEffect(() => {
     if (!play || !frames || !frame || busy) return
     const timer = window.setTimeout(() => s.select((index + 1) % frames.length), frame.ms)
@@ -158,9 +163,10 @@ export function Turn({
           className="turnCell"
           style={{
             translate: play ? shift(false) : undefined,
-            transformOrigin: flipped || (play && walking)
-              ? 'center'
-              : (x / doc.outputWidth) * 100 + '% ' + (y / doc.outputHeight) * 100 + '%',
+            transformOrigin:
+              flipped || (play && walking)
+                ? 'center'
+                : (x / doc.outputWidth) * 100 + '% ' + (y / doc.outputHeight) * 100 + '%',
             transform: flipped ? 'scaleX(-1)' : undefined,
             scale
           }}
@@ -193,10 +199,7 @@ export function Turn({
                 const box = e.currentTarget.parentElement!.getBoundingClientRect()
                 const clamp = (p: number) =>
                   Math.max(0, Math.min(doc.outputHeight - 1, Math.round(p * doc.outputHeight)))
-                v.foot = [
-                  clamp((e.clientX - box.left) / box.width),
-                  clamp((e.clientY - box.top) / box.height)
-                ]
+                v.foot = [clamp((e.clientX - box.left) / box.width), clamp((e.clientY - box.top) / box.height)]
                 if (v === views[0]) doc.ground = v.foot
                 s.changed()
               }}
@@ -217,7 +220,25 @@ export function Turn({
   return (
     <>
       <div className="layout turn">
-        <aside>
+        <div className="rail" inert={busy}>
+          <button aria-pressed={panel === 'props'} onClick={() => setTool('props')}>
+            <ToolIcon name="gear" />
+            {moving ? '컷 속성' : '방향 속성'}
+          </button>
+          <button disabled={mirror || (moving && !frames)} onClick={() => edit()}>
+            <ToolIcon name="brush" />
+            {moving ? '컷 고치기' : '그림 수정'}
+          </button>
+          <button aria-pressed={panel === 'ref'} title="기준 그림과 게임 화면" onClick={() => setTool('ref')}>
+            <ToolIcon name="image" />
+            기준 그림
+          </button>
+          <button disabled={mirror} aria-pressed={panel === 'ask'} onClick={() => setTool('ask')}>
+            <ToolIcon name="wand" />
+            {moving ? '동작 부탁' : '그림 부탁'}
+          </button>
+        </div>
+        <aside hidden={panel !== 'ref'}>
           <h3>
             기준 그림
             <i />
@@ -248,7 +269,11 @@ export function Turn({
             <i />
             <small>화면의 {Math.round((height / screen) * 100)}%</small>
           </p>
-          <hr />
+        </aside>
+        <aside hidden={panel !== 'ask'}>
+          <h3>
+            {labels[view.dir]} {title} 부탁
+          </h3>
           {busy ? (
             <>
               <b>{job}</b>
@@ -278,8 +303,6 @@ export function Turn({
               </>
             )
           )}
-          {error && <p role="alert">{error}</p>}
-          {!busy && Object.entries(s.notes).map(([key, note]) => note && <p role="status" key={key}>{note}</p>)}
         </aside>
         <section className={'turnBoard' + (dark ? ' night' : '')} inert={busy}>
           <div className="row">
@@ -292,11 +315,16 @@ export function Turn({
               ))}
             <i />
             {moving && done > 0 && (
-              <button className="soft" onClick={() => {
-                animate(false)
-                seeAll(true)
-                grid.current?.showModal()
-              }}>네 방향 비교</button>
+              <button
+                className="soft"
+                onClick={() => {
+                  animate(false)
+                  seeAll(true)
+                  grid.current?.showModal()
+                }}
+              >
+                네 방향 비교
+              </button>
             )}
             {!moving && side && (
               <button className={split ? 'green' : ''} onClick={() => show(!compare)}>
@@ -318,7 +346,8 @@ export function Turn({
           <div className="row">
             {frames ? (
               <button className="soft" onClick={() => animate(!play)}>
-                {play ? 'Ⅱ 멈추기' : walking ? '▶ 걸어 보기' : '▶ 재생'}
+                <ToolIcon name={play ? 'stop' : 'play'} />
+                {play ? '멈추기' : '재생'}
               </button>
             ) : (
               <small>{moving ? '그리기 전 서기 모습입니다.' : '발 표시를 끌어 옮길 수 있습니다.'}</small>
@@ -355,7 +384,7 @@ export function Turn({
             {mirror ? '뒤집어 사용 중' : '발 위치　' + item.foot.join(' , ')}
           </div>
         </section>
-        <aside inert={busy}>
+        <aside hidden={panel !== 'props'} inert={busy}>
           <h3>
             {labels[view.dir]} {title}
             <i />
@@ -378,8 +407,16 @@ export function Turn({
                 ))}
               </div>
               {stabilize && (
-                <button className="hot" disabled={busy} onClick={() => { animate(false); stabilize() }}>
-                  위치나 박자가 튑니다 · 흔들림 잡기
+                <button
+                  className="hot"
+                  disabled={busy}
+                  onClick={() => {
+                    animate(false)
+                    stabilize()
+                  }}
+                >
+                  <ToolIcon name="alert" size={16} />
+                  흔들림 잡기
                 </button>
               )}
               <small>앞에 나온 발이 서로 다른지 보세요.</small>
@@ -396,11 +433,7 @@ export function Turn({
                   </h3>
                   <div className="strikeChoices">
                     {motion.frames.map((f, i) => (
-                      <button
-                        key={f.id}
-                        className={motion.strike === i ? 'green' : 'soft'}
-                        onClick={() => timing(i)}
-                      >
+                      <button key={f.id} className={motion.strike === i ? 'green' : 'soft'} onClick={() => timing(i)}>
                         {i + 1}
                       </button>
                     ))}
@@ -461,9 +494,6 @@ export function Turn({
                   원 안은 바탕인지 모호해 남겼습니다.<strong>지우개로 확대 →</strong>
                 </button>
               )}
-              <button className="soft" onClick={() => edit()}>
-                {frames ? index + 1 + '컷' : '이 방향'} 일부만 고치기
-              </button>
             </>
           )}
           <i />
@@ -483,45 +513,70 @@ export function Turn({
               {missing.length === 4 ? '네 방향' : '남은 ' + missing.length + '방향'} {title} 그리기
             </button>
           ) : null}
-          {moving && ready && [...omitted].map(([action, count]) => (
-            <small key={action}>{motionNames[action]}{action === 'attack' ? '은' : '는'} {['', '한', '두', '세'][count]} 방향만 그려 이번에 빠집니다.</small>
-          ))}
+          {moving &&
+            ready &&
+            [...omitted].map(([action, count]) => (
+              <small key={action}>
+                {motionNames[action]}
+                {action === 'attack' ? '은' : '는'} {['', '한', '두', '세'][count]} 방향만 그려 이번에 빠집니다.
+              </small>
+            ))}
           {moving && ready && (
             <button className="primary" disabled={sent} onClick={send}>
-              {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '게임으로 보내기'}
+              {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '게임에 보내기'}
             </button>
           )}
         </aside>
       </div>
+      {error && <p role="alert">{error}</p>}
+      {!busy &&
+        Object.entries(s.notes).map(
+          ([key, note]) =>
+            note && (
+              <p role="status" key={key}>
+                {note}
+              </p>
+            )
+        )}
       <dialog ref={grid} className="turnGrid" onClose={() => seeAll(false)}>
         <div className="row">
           <h3>{title} · 네 방향 비교</h3>
           <small>서기와 같은 손에 들었는지 확인하세요. 컷을 누르면 크게 봅니다.</small>
           <i />
-          <button className="soft" onClick={() => grid.current?.close()}>닫기</button>
+          <button className="soft" onClick={() => grid.current?.close()}>
+            닫기
+          </button>
         </div>
-        {overview && views.map((v) => {
-          const origin = v.flip ? views[v.dir === 'e' ? 3 : 1] : v
-          const action = find(origin)
-          return (
-            <div className={v.flip ? 'turnLine mirror' : 'turnLine'} key={v.dir} style={{ gridTemplateColumns: 'repeat(' + (walking ? 9 : 7) + ',1fr)' }}>
-              <div>
-                <Picture source={s.image(origin.image)!} height={256} />
-                {labels[v.dir]} 서기
+        {overview &&
+          views.map((v) => {
+            const origin = v.flip ? views[v.dir === 'e' ? 3 : 1] : v
+            const action = find(origin)
+            return (
+              <div
+                className={v.flip ? 'turnLine mirror' : 'turnLine'}
+                key={v.dir}
+                style={{ gridTemplateColumns: 'repeat(' + (walking ? 9 : 7) + ',1fr)' }}
+              >
+                <div>
+                  <Picture source={s.image(origin.image)!} height={256} />
+                  {labels[v.dir]} 서기
+                </div>
+                {action?.frames.map((f, i) => (
+                  <button
+                    key={f.id}
+                    onClick={() => {
+                      grid.current?.close()
+                      choose(v)
+                      s.select(i)
+                    }}
+                  >
+                    <Picture source={s.image(f.image)!} height={256} />
+                    {i + 1}컷
+                  </button>
+                )) ?? <small>아직 그리지 않았습니다.</small>}
               </div>
-              {action?.frames.map((f, i) => (
-                <button key={f.id} onClick={() => {
-                  grid.current?.close()
-                  choose(v)
-                  s.select(i)
-                }}>
-                  <Picture source={s.image(f.image)!} height={256} />
-                  {i + 1}컷
-                </button>
-              )) ?? <small>아직 그리지 않았습니다.</small>}
-            </div>
-          )
-        })}
+            )
+          })}
       </dialog>
       <div className={moving && mirror ? 'turnStrip mirror' : 'turnStrip'} inert={busy}>
         {moving
@@ -529,18 +584,22 @@ export function Turn({
               <button
                 key={f.id}
                 className={index === i ? 'green' : ''}
+                style={{ flex: f.ms }}
+                title={`${i + 1}컷 · ${f.ms} ms`}
                 onClick={() => {
                   animate(false)
                   s.select(i)
                 }}
               >
                 <Picture source={s.image(f.image)!} height={180} />
-                {i + 1}　
-                {walking
-                  ? beats[i]
-                  : motion?.kind === 'attack' && i === motion.strike
-                    ? '타격 · ' + f.ms + ' ms'
-                    : f.ms + ' ms'}
+                <span>
+                  {i + 1}　
+                  {walking
+                    ? beats[i]
+                    : motion?.kind === 'attack' && i === motion.strike
+                      ? '타격 · ' + f.ms + ' ms'
+                      : f.ms + ' ms'}
+                </span>
               </button>
             )) ?? (
               <small>
@@ -554,12 +613,11 @@ export function Turn({
                 className={(v.flip ? 'mirror ' : '') + (v === view ? 'green' : '')}
                 onClick={() => choose(v)}
               >
-                <Picture
-                  source={s.image(v.flip ? views[v.dir === 'e' ? 3 : 1].image : v.image)!}
-                  height={200}
-                />
-                {labels[v.dir]}
-                {v.flip ? ' · 뒤집기' : ''}
+                <Picture source={s.image(v.flip ? views[v.dir === 'e' ? 3 : 1].image : v.image)!} height={200} />
+                <span>
+                  {labels[v.dir]}
+                  {v.flip ? ' · 뒤집기' : ''}
+                </span>
               </button>
             ))}
       </div>

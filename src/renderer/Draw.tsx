@@ -5,24 +5,8 @@ import { clearBackground } from '../core/pixels'
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { canvas, type Session } from './session'
 import { area } from '../core/resize'
-import { paths } from './icons'
+import { ToolIcon } from './common/ToolIcon'
 
-export function Icon({ name }: { name: keyof typeof paths }) {
-  return (
-    <svg
-      width="21"
-      height="21"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d={paths[name]} />
-    </svg>
-  )
-}
 export function Picture({ source, height }: { source: HTMLCanvasElement; height?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
@@ -45,11 +29,19 @@ const tools = {
   brush: '붓',
   erase: '지우개',
   drop: '색 집기',
-  hand: '옮기기',
+  hand: '손',
   clear: '배경 지우기',
   spark: '부분 수정'
 }
 type Tool = keyof typeof tools
+const icons = {
+  brush: 'brush',
+  erase: 'eraser',
+  drop: 'picker',
+  hand: 'hand',
+  clear: 'bg_erase',
+  spark: 'wand'
+} as const
 const colors = ['#482936', '#b95b39', '#ffedcd', '#e8574e', '#ffca60', '#51c5b4']
 const papers = ['#f1eadd', '#ffffff', '#302939', 'transparent']
 export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Session; onBusy: (v: boolean) => void }) {
@@ -61,17 +53,41 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
     [size, resize] = useState(eraseAt ? 4 : 14),
     [opacity, fade] = useState(100)
   const [color, tint] = useState(colors[0]),
-    [paper, bg] = useState(eraseAt ? papers[2] : papers[0])
-  const [zoom, scale] = useState(eraseAt ? 6 : Math.min(doc.ui ? 4 : 1, 576 / picture.height, 740 / picture.width))
+    [paper, bg] = useState(eraseAt ? papers[2] : papers[3])
+  const stage = useRef<HTMLElement>(null)
+  const [fit, setFit] = useState(1)
+  const [manual, scale] = useState<number | undefined>(eraseAt ? 6 : undefined)
+  const zoom = manual ?? fit
+  useLayoutEffect(() => {
+    const el = stage.current!
+    const update = () =>
+      setFit(Math.min(8, (el.clientHeight - 16) / picture.height, (el.clientWidth - 16) / picture.width))
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    update()
+    return () => observer.disconnect()
+  }, [picture.width, picture.height])
   const [tolerance, threshold] = useState(26)
-  const [pan, move] = useState(eraseAt
-    ? [(picture.width / 2 - eraseAt[0]) * zoom, (picture.height / 2 - eraseAt[1]) * zoom]
-    : [0, 0])
+  const [pan, move] = useState(
+    eraseAt ? [(picture.width / 2 - eraseAt[0]) * zoom, (picture.height / 2 - eraseAt[1]) * zoom] : [0, 0]
+  )
   const ref = useRef<HTMLCanvasElement>(null)
   const redraw = useRedraw(s, () => pick('brush'))
   const selecting = tool === 'spark'
   const preview = redraw.result
   useLayoutEffect(() => onBusy(redraw.busy || !!preview), [redraw.busy, preview, onBusy])
+  const coords = useRef<HTMLOutputElement>(null)
+  useLayoutEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || drag.current || preview) return
+      if (e.target instanceof HTMLElement && e.target.closest('textarea,input,select,[contenteditable]')) return
+      if (e.code === 'KeyB') pick('brush')
+      if (e.code === 'KeyE') pick('erase')
+      if (e.code === 'KeyI') pick('drop')
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [preview])
   const placement = {
     width: picture.width * zoom,
     height: picture.height * zoom,
@@ -149,150 +165,159 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
     c.getContext('2d')!.restore()
     s.edit(canvas(c.width, c.height, c))
   }
-  function zoomTo(v: number) {
-    scale(Math.max(0.025, Math.min(8, v)))
+  function zoomTo(v?: number) {
+    scale(v === undefined ? undefined : Math.max(0.025, Math.min(8, v)))
     move([0, 0])
   }
+  const cut = s.selected < 0 ? '기준 그림' : motionNames[s.active] + ' ' + (s.selected + 1) + '컷'
   return (
-    <div className="layout">
-      <aside>
-        <h3>
-          <Icon name="pin" />
-          {s.selected<0?"기준 그림":motionNames[s.active]+" "+(s.selected+1)+"컷 수정"}
-          <i />
-          <small>원본</small>
-        </h3>
-        <div className="reference">
-          <Picture source={s.original} height={Math.min(188, (184 * doc.height) / doc.width)} />
-        </div>
-        <div className="row palette">
-          {colors.map((c) => (
-            <button
-              key={c}
-              style={{ background: c }}
-              title={c}
-              onClick={() => {
-                tint(c)
-                pick('brush')
-              }}
-            />
-          ))}
-        </div>
-        <hr />
-        {doc.ui || doc.stage ? <p>원본에서 고칠 곳을 칠하세요. 크기와 움직임은 ‘게임에서 보기’에서 확인할 수 있습니다.</p> : <>
-        <h3>
-          예시 배경
-          <i />
-          <small>{+(10800 / h).toFixed(1)}%로 보기</small>
-        </h3>
-        <div className={doc.turn ? 'forest topFloor ' + (doc.game?.camera === 'quarter' ? 'diamond' : '') : 'forest'}>
-          <div style={{ height: (doc.outputHeight / h) * (picture.height / doc.height) * 100 + '%' }}>
-            {layer.visible && (
-              <Picture source={preview?.next ?? picture} height={(108 * doc.outputHeight) / h} />
-            )}
-          </div>
-        </div>
-        <p>
-          {doc.turn ? '키 약' : '높이'} {shownHeight} px
-          <i />
-          <b>화면의 {Math.round((shownHeight / h) * (doc.turn ? 1 : picture.height / doc.height) * 100)}%</b>
-        </p>
-        <button className="green" onClick={() => zoomTo(doc.outputHeight / doc.height / devicePixelRatio)}>
-          출력 크기로 보기 1 : 1
-        </button></>}
-        <p>
-          배경
-          <i />
-          {papers.map((v, j) => (
-            <button
-              key={v}
-              className={'swatch ' + (paper === v ? 'current' : '')}
-              title={['크림', '흰색', '어두운색', '투명'][j]}
-              style={{ backgroundColor: v }}
-              onClick={() => bg(v)}
-            />
-          ))}
-        </p>
-        <hr />
-        <p>
-          원본
-          <i />
-          {picture.width} × {picture.height} px
-        </p>
-        <p>
-          게임 <small title="너비는 16:9로 추정합니다">너비 추정</small>
-          <i />
-          {Math.round((h * 16) / 9)} × {h} px
-        </p>
-      </aside>
-      <section
-        className="stage"
-        style={{ backgroundColor: paper }}
-        onWheel={(e) => zoomTo(zoom * Math.exp(-e.deltaY * 0.001))}
-      >
-        <canvas
-          ref={ref}
-          style={{
-            ...placement,
-            clipPath: preview ? 'inset(0 ' + (100 - redraw.split) + '% 0 0)' : undefined,
-            opacity: +layer.visible,
-            cursor: tool === 'hand' ? 'grab' : 'crosshair'
-          }}
-          onPointerDown={down}
-          onPointerMove={(e) => drag.current?.(e)}
-          onLostPointerCapture={finish}
-        />
-        <canvas
-          className="mask"
-          width={picture.width}
-          height={picture.height}
-          ref={redraw.layer}
-          style={{ ...placement, opacity: selecting && layer.visible ? 0.48 : 0 }}
-        />
-        {preview ? (
-          <div className="compare" style={{ ...placement }}>
-            <div style={{ clipPath: 'inset(0 0 0 ' + redraw.split + '%)' }}>
-              <Picture source={preview.next} />
-            </div>
-            <span style={{ left: redraw.split + '%' }} />
-            {redraw.marks?.map(({ x, y }) => (
-              <i
-                key={x + ',' + y}
-                className="cut-mark"
-                style={{
-                  left: ((x + 0.5) * 100) / picture.width + '%',
-                  top: ((y + 0.5) * 100) / picture.height + '%'
-                }}
-              />
-            ))}
-          </div>
-        ) : (
-          <nav>
-            {(Object.keys(tools) as Tool[]).map((t) => (
-              <button
-                key={t}
-                disabled={t === 'spark' && (redraw.busy || !layer.visible || layer.locked)}
-                title={tools[t]}
-                className={tool === t ? 'hot' : ''}
-                onClick={() => pick(t)}
-              >
-                {t === 'clear' ? tools.clear : <Icon name={t} />}
-              </button>
-            ))}
-          </nav>
-        )}
-        <nav className="zoom">
-          <button onClick={() => zoomTo(zoom / 1.2)}>−</button>
+    <div className="drawEditor">
+      <div className="rail" inert={!!preview}>
+        {(Object.keys(tools) as Tool[]).map((t) => (
           <button
-            title="화면에 맞추기"
-            onClick={() => zoomTo(Math.min(doc.ui ? 4 : 1, 576 / picture.height, 740 / picture.width))}
+            key={t}
+            disabled={t === 'spark' && (redraw.busy || !layer.visible || layer.locked)}
+            title={tools[t]}
+            aria-pressed={tool === t}
+            onClick={() => pick(t)}
           >
-            {Math.round(zoom * 100)}%
+            <ToolIcon name={icons[t]} size={21} />
+            {tools[t]}
           </button>
-          <button onClick={() => zoomTo(zoom * 1.2)}>＋</button>
-        </nav>
-      </section>
+        ))}
+      </div>
+      <div className="drawCenter">
+        <div className="options row">
+          <ToolIcon name={icons[tool]} />
+          <strong>{tools[tool]}</strong>
+          {tool === 'clear' && (
+            <label title="이어진 비슷한 색만 지웁니다. 구멍 안쪽은 한 번 더 눌러 주세요.">
+              색 차이 허용
+              <input type="range" min="0" max="120" value={tolerance} onChange={(e) => threshold(+e.target.value)} />
+              {tolerance}
+            </label>
+          )}
+          {(tool === 'brush' || tool === 'erase') && (
+            <>
+              <label>
+                크기
+                <input type="range" min="1" max="100" value={size} onChange={(e) => resize(+e.target.value)} />
+                {size} px
+              </label>
+              <label>
+                불투명도
+                <input type="range" min="1" max="100" value={opacity} onChange={(e) => fade(+e.target.value)} />
+                {opacity}%
+              </label>
+            </>
+          )}
+          <i />
+          <select aria-label="배경" value={paper} onChange={(e) => bg(e.target.value)}>
+            {papers.map((v, i) => (
+              <option key={v} value={v}>
+                {['크림 배경', '흰 배경', '어두운 배경', '투명 배경'][i]}
+              </option>
+            ))}
+          </select>
+          <button onClick={() => zoomTo()}>
+            <ToolIcon name="fit" />
+            맞춤
+          </button>
+        </div>
+        <section
+          ref={stage}
+          className="stage"
+          style={{ backgroundColor: paper }}
+          onWheel={(e) => zoomTo(zoom * Math.exp(-e.deltaY * 0.001))}
+        >
+          <canvas
+            ref={ref}
+            style={{
+              ...placement,
+              clipPath: preview ? 'inset(0 ' + (100 - redraw.split) + '% 0 0)' : undefined,
+              opacity: +layer.visible,
+              cursor: tool === 'hand' ? 'grab' : 'crosshair'
+            }}
+            onPointerDown={down}
+            onPointerMove={(e) => {
+              drag.current?.(e)
+              if (!coords.current) return
+              const rect = e.currentTarget.getBoundingClientRect()
+              const x = Math.floor(((e.clientX - rect.left) * picture.width) / rect.width)
+              const y = Math.floor(((e.clientY - rect.top) * picture.height) / rect.height)
+              coords.current.value = 'X ' + x + '　Y ' + y
+            }}
+            onPointerLeave={() => {
+              if (coords.current) coords.current.value = 'X —　Y —'
+            }}
+            onLostPointerCapture={finish}
+          />
+          <canvas
+            className="mask"
+            width={picture.width}
+            height={picture.height}
+            ref={redraw.layer}
+            style={{ ...placement, opacity: selecting && layer.visible ? 0.48 : 0 }}
+          />
+          {preview ? (
+            <div className="compare" style={{ ...placement }}>
+              <div style={{ clipPath: 'inset(0 0 0 ' + redraw.split + '%)' }}>
+                <Picture source={preview.next} />
+              </div>
+              <span style={{ left: redraw.split + '%' }} />
+              {redraw.marks?.map(({ x, y }) => (
+                <i
+                  key={x + ',' + y}
+                  className="cut-mark"
+                  style={{
+                    left: ((x + 0.5) * 100) / picture.width + '%',
+                    top: ((y + 0.5) * 100) / picture.height + '%'
+                  }}
+                />
+              ))}
+            </div>
+          ) : null}
+          <small className="canvasInfo">
+            {cut}　{picture.width} × {picture.height} px
+          </small>
+        </section>
+      </div>
       <aside>
+        {!selecting && !preview && (
+          <>
+            <h3>색</h3>
+            <div className="row palette">
+              {colors.map((c) => (
+                <button
+                  key={c}
+                  style={{ background: c }}
+                  title={c}
+                  aria-pressed={c === color}
+                  onClick={() => {
+                    tint(c)
+                    pick('brush')
+                  }}
+                />
+              ))}
+            </div>
+            <svg viewBox="0 0 220 96" className="sample">
+              <path
+                d="M32 57 Q66 20 110 48 T188 36"
+                strokeLinecap="round"
+                fill="none"
+                strokeWidth={size}
+                stroke={color}
+                opacity={opacity / 100}
+              />
+            </svg>
+            <p>
+              붓 색<i />
+              <small>{color}</small>
+              <input type="color" aria-label="붓 색" value={color} onChange={(e) => tint(e.target.value)} />
+            </p>
+            <hr />
+          </>
+        )}
         {redraw.error && (
           <p role="alert">
             {redraw.error}
@@ -317,7 +342,7 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
                   s.changed()
                 }}
               >
-                <Icon name="eye" />
+                <ToolIcon name={layer.visible ? 'eye' : 'eye_off'} />
               </button>
               <Picture source={picture} />
               {layer.visible ? '그림' : '숨긴 그림'}
@@ -331,79 +356,79 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
                   s.changed()
                 }}
               >
-                <Icon name="lock" />
+                <ToolIcon name={layer.locked ? 'lock' : 'unlock'} />
               </button>
             </div>
             {layer.locked && <p>잠금을 풀면 그릴 수 있습니다.</p>}
             <hr />
-            {tool === 'clear' ? (
-              <>
-                <h3>배경 지우기</h3>
-                <p>이어진 비슷한 색만 지웁니다. 구멍 안쪽은 한 번 더 눌러 주세요.</p>
-                <p>
-                  색 차이 허용
-                  <i />
-                  {tolerance}
-                </p>
-                <input
-                  type="range"
-                  min="0"
-                  max="120"
-                  value={tolerance}
-                  onChange={(e) => threshold(+e.target.value)}
-                />
-              </>
-            ) : (
-              <>
-                <h3>
-                  {tools[tool]}
-                  <i />
-                  <small>{size} px</small>
-                </h3>
-                <svg viewBox="0 0 220 96" className="sample">
-                  <path
-                    d="M32 57 Q66 20 110 48 T188 36"
-                    strokeLinecap="round"
-                    fill="none"
-                    strokeWidth={size}
-                    stroke={color}
-                    opacity={opacity / 100}
-                  />
-                </svg>
-                <p>
-                  색<i />
-                  <small>{color}</small>
-                  <input type="color" value={color} onChange={(e) => tint(e.target.value)} />
-                </p>
-                <p>
-                  크기
-                  <i />
-                  <small>{size} px</small>
-                </p>
-                <input
-                  type="range"
-                  min="1"
-                  max="100"
-                  value={size}
-                  onChange={(e) => resize(+e.target.value)}
-                />
-                <p>
-                  불투명도
-                  <i />
-                  <small>{opacity}%</small>
-                </p>
-                <input
-                  type="range"
-                  min="1"
-                  max="100"
-                  value={opacity}
-                  onChange={(e) => fade(+e.target.value)}
-                />
-              </>
-            )}
           </>
         )}
+        <details>
+          <summary>
+            <ToolIcon name="fold_shut" size={16} />
+            원본
+          </summary>
+          <div className="reference">
+            <Picture source={s.original} height={Math.min(188, (184 * doc.height) / doc.width)} />
+          </div>
+          <p>
+            원본
+            <i />
+            {picture.width} × {picture.height} px
+          </p>
+          <p>
+            게임 <small title="너비는 16:9로 추정합니다">너비 추정</small>
+            <i />
+            {Math.round((h * 16) / 9)} × {h} px
+          </p>
+        </details>
+        <details>
+          <summary>
+            <ToolIcon name="fold_shut" size={16} />
+            게임에서 보기
+          </summary>
+          {doc.ui || doc.stage ? (
+            <p>원본에서 고칠 곳을 칠하세요. 크기와 움직임은 ‘게임에서 보기’에서 확인할 수 있습니다.</p>
+          ) : (
+            <>
+              <h3>
+                예시 배경
+                <i />
+                <small>{+(10800 / h).toFixed(1)}%로 보기</small>
+              </h3>
+              <div
+                className={doc.turn ? 'forest topFloor ' + (doc.game?.camera === 'quarter' ? 'diamond' : '') : 'forest'}
+              >
+                <div style={{ height: (doc.outputHeight / h) * (picture.height / doc.height) * 100 + '%' }}>
+                  {layer.visible && <Picture source={preview?.next ?? picture} height={(108 * doc.outputHeight) / h} />}
+                </div>
+              </div>
+              <p>
+                {doc.turn ? '키 약' : '높이'} {shownHeight} px
+                <i />
+                <b>화면의 {Math.round((shownHeight / h) * (doc.turn ? 1 : picture.height / doc.height) * 100)}%</b>
+              </p>
+              <button className="green" onClick={() => zoomTo(doc.outputHeight / doc.height / devicePixelRatio)}>
+                출력 크기로 보기 1 : 1
+              </button>
+            </>
+          )}
+        </details>
       </aside>
+      <footer className="status">
+        {!preview && <span>B　붓　　 E　지우개　　 I　색 집기</span>}
+        <i />
+        <output ref={coords}>X —　Y —</output>
+        <button title="축소" onClick={() => zoomTo(zoom / 1.2)}>
+          <ToolIcon name="zoom_out" />
+        </button>
+        <button title="화면에 맞추기" onClick={() => zoomTo()}>
+          {Math.round(zoom * 100)}%
+        </button>
+        <button title="확대" onClick={() => zoomTo(zoom * 1.2)}>
+          <ToolIcon name="zoom_in" />
+        </button>
+      </footer>
     </div>
   )
 }

@@ -403,7 +403,7 @@ export function Background({
               ? s.sent?.version + '판 보냄'
               : s.sent
                 ? '고쳐 보내기'
-                : '게임으로 보내기'}
+                : '게임에 보내기'}
         </button>
       </aside>
     </section>

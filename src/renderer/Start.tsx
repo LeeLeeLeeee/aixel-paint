@@ -1,7 +1,8 @@
+import { ToolIcon } from './common/ToolIcon'
 import { History } from './History'
 import { useState } from 'react'
 import { decode, message } from './session'
-import { Picture, Icon } from './Draw'
+import { Picture } from './Draw'
 import type { Profile } from '../shared/model'
 import { Running } from './Running'
 type Draft = { bytes: Uint8Array; picture: HTMLCanvasElement }
@@ -52,7 +53,7 @@ export function Start({
   return (
     <>
       <div className="row" style={{ margin: '12px 0 16px', height: 36 }}>
-        <h1 style={{ fontSize: 24 }}>어떤 {character ? '캐릭터를' : '소품을'} 그릴까요?</h1>
+        <h3>{character ? '캐릭터' : '소품'} 부탁</h3>
         <i />
         <History
           quarter={quarter && top}
@@ -68,7 +69,7 @@ export function Start({
         />
       </div>
       <div className="prompt">
-        <Icon name="spark" />
+        <ToolIcon name="wand" />
         <input
           placeholder={
             character
