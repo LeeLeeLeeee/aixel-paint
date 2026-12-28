@@ -1,14 +1,15 @@
+import { attackTimes } from '../core/pace'
 import { cadence, defaultStride, gait, outline, screenFront, track } from '../core/walk'
 import { clearDraftHaze, clearSheetHaze } from '../core/pixels'
 import { fitWalk, centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, actionHeight, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
-import { facing, type Profile, type MotionData, type View } from '../shared/model'
+import { facing, motionKey, type Profile, type MotionData, type View } from '../shared/model'
 import { Session, canvas, png } from './session'
 
 const order = ['s', 'n', 'w', 'e'] as const
 const id = () => crypto.randomUUID()
 type Point = [number, number]
 
-function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = false, quarterStandPose = false) {
+function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = false, quarterStandPose = false, count?: number) {
   const { width, height } = sheet
   const spots: number[] = []
   const ctx = sheet.getContext('2d')!
@@ -17,7 +18,7 @@ function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = fal
   const clean = canvas(width, height)
   clean.getContext('2d')!.putImageData(pixels, 0, 0)
   const rows = cols === 1 ? 1 : 2
-  const cells = Array.from({ length: cols * rows }, (_, i) => {
+  const cells = Array.from({ length: count ?? cols * rows }, (_, i) => {
     const y = Math.round((Math.floor(i / cols) * height) / rows)
     const h = Math.round(((Math.floor(i / cols) + 1) * height) / rows) - y
     const edge = (n: number) =>
@@ -116,7 +117,6 @@ export function newTurn(name: string, sheet: HTMLCanvasElement, game: Profile) {
 }
 
 const times = {
-  attack: [70, 110, 50, 140, 70, 80],
   hit: [80, 60, 60, 70, 60, 70],
   defeat: [100, 100, 100, 80, 110, 240]
 }
@@ -124,11 +124,14 @@ const times = {
 export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, moving: boolean) {
   const kind = s.active
   if (kind === 'jump') throw Error('이 방향에 쓸 수 없는 동작입니다.')
+  const attack = moving ? s.attack : undefined
+  const count = attack ? attack.planned ?? attack.frames.length : undefined
+  const quarter = s.doc.game?.camera === 'quarter'
   const {cells: cuts, mist} = pieces(
     sheet,
-    !moving ? 1 : kind === 'walk' ? 4 : 3,
-    moving && kind === 'attack' && view.dir === 's',
-    !moving && s.doc.game?.camera === 'quarter'
+    !moving ? 1 : kind === 'walk' || (count && count > 6) ? 4 : 3,
+    !!attack && !quarter && view.dir === 's',
+    !moving && quarter, count
   )
   const pixels = (c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
   let height =
@@ -137,7 +140,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
       : actionHeight(
           pixels(s.bottom(view)),
           cuts.map((p) => pixels(p.c)),
-          preparationHeight(cuts[0].mark.height, kind === 'defeat' ? undefined : cuts[5].mark.height)
+          preparationHeight(cuts[0].mark.height, kind === 'defeat' ? undefined : cuts.at(-1)!.mark.height)
         )
   if (moving && kind === 'walk' && s.doc.game?.camera === 'quarter') {
     const old = view.motions.find(m => m.kind === 'walk')
@@ -178,19 +181,25 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
   const note = noteOf(images, mist)
   s.notes = { ...s.notes, [view.dir]: note && facingLabels(s.doc.game?.camera === 'quarter')[view.dir].slice(2) + ': ' + note }
   if (moving) {
-    const previous = view.motions.find((m) => m.kind === kind)
-    const shared = s.doc.turn?.flatMap((v) => v.motions).find((m) => m.kind === kind)
+    const previous = view.motions.find(m => motionKey(m) === (attack ? motionKey(attack) : kind))
+    const shared = attack ?? s.doc.turn?.flatMap((v) => v.motions).find((m) => m.kind === kind)
+    const defaults = kind === 'attack' ? attackTimes(cuts.length, attack?.strike ?? 3, attack?.pace)
+      : kind === 'walk' ? [] : times[kind]
+    const first = attack && s.startFor(view)
     const frames = images.map(({ picture, spots }, i) => {
       const old = previous?.frames[i]
+      const ms = kind === 'walk' ? 125 : shared?.frames[i]?.ms ?? defaults[i]
+      if (!i && first) return { ...structuredClone(first), id: old?.id ?? id(), ms }
       return {
         id: old?.id ?? id(),
         image: s.add(picture),
         spots,
-        ms: kind === 'walk' ? 125 : (shared?.frames[i].ms ?? times[kind][i]),
+        ms,
         foot: (kind === 'walk' ? undefined : old?.foot) ?? ([...view.foot] as Point)
       }
     })
-    const core = { id: previous?.id ?? id(), scale: previous?.scale ?? 100 }
+    const linked = first && view.motions.find(m => m.frames.some(f => f.id === first.id))
+    const core = { id: previous?.id ?? id(), scale: linked?.scale ?? previous?.scale ?? 100 }
     const motion: MotionData =
       kind === 'walk'
         ? {
@@ -205,7 +214,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
             }))
           }
         : kind === 'attack'
-          ? { ...core, kind, frames, strike: shared?.kind === 'attack' ? shared.strike : 3 }
+          ? { ...attack, ...core, kind, frames, planned: undefined, strike: attack?.strike ?? 3 }
           : { ...core, kind, frames }
     if (motion.kind === 'walk') {
       const steps = cadence(motion.frames, motion.scale, fixed)
@@ -242,10 +251,14 @@ export async function requestView(s: Session, view: View, moving: boolean, text:
   )
   const walk = moving && s.active === 'walk'
   const action = moving && s.active !== 'walk' && s.active !== 'jump' ? s.active : undefined
-  const front = views[0].motions.find((m) => m.kind === s.active)
-  const beat = moving && view.dir !== 's' && front ? await reference(front.frames, walk ? 4 : 3) : undefined
+  const front = s.motionFor(views[0])
+  const attack = moving ? s.attack : undefined
+  const count = attack ? attack.planned ?? attack.frames.length : undefined
+  const first = attack && s.startFor(view)
+  const beat = first ? await png(s.image(first.image)!)
+    : moving && view.dir !== 's' && front ? await reference(front.frames, front.frames.length > 6 ? 4 : 3) : undefined
   return window.studio.generate({
     text: text.trim() || s.doc.name,
-    turn: { quarter: s.doc.game?.camera === 'quarter', dir: view.dir, walk, action, ref, beat }
+    turn: { quarter: s.doc.game?.camera === 'quarter', dir: view.dir, walk, action, ref, beat, count, strike: attack?.strike, joined: !!first }
   })
 }

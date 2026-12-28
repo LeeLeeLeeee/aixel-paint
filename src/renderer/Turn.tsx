@@ -1,8 +1,9 @@
+import { addAttack, Attacks } from './Attacks'
 import { useCutPaint } from './CutPaint'
 import { walkRepair } from './jump'
 import { headSpan, turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { drawnView, motionNames, readyMotions, type View } from '../shared/model'
+import { drawnView, motionName, motionNames, readyMotions, type View } from '../shared/model'
 import { Picture } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
@@ -15,12 +16,14 @@ const beats = ['디딤', '낮춤', '모음', '들기', '반대 디딤', '낮춤'
 
 export function Turn({
   s,
+  send,
   moving,
   hold,
   tab,
   focus
 }: {
   s: Session
+  send: (only: string) => void
   moving: boolean
   hold: (value: boolean) => void
   tab: (page: string) => void
@@ -46,8 +49,9 @@ export function Turn({
     source = mirror ? other : view
   const kind = moving ? s.active : 'walk'
   const walking = kind === 'walk'
-  const title = moving ? motionNames[kind] : '서기'
-  const find = (v: View) => v.motions.find((m) => m.kind === kind)
+  const attack = moving ? s.attack : undefined
+  const title = attack ? motionName(attack) : moving ? motionNames[kind] : '서기'
+  const find = (v: View) => moving ? s.motionFor(v) : v.motions.find(m => m.kind === 'walk')
   const motion = moving ? find(source) : undefined
   const stabilize = useMemo(
     () => (!mirror && motion ? walkRepair(s, motion) : undefined),
@@ -60,16 +64,13 @@ export function Turn({
   const image = s.image(item.image)!
   const missing = views.filter((v) => !v.flip && !find(v))
   const done = views.filter((v) => find(drawnView(views, v))).length
-  const { ready, omitted } = readyMotions(views)
-  function timing(i: number, ms?: number) {
+  const { names, ready, omitted } = readyMotions(views)
+  function timing(i: number, ms: number) {
     animate(false)
-    if (ms === undefined && motion?.kind === 'attack' && motion.strike === i) return s.select(i)
     s.remember()
     for (const v of views) {
       const m = find(v)
-      if (!m) continue
-      if (ms !== undefined) m.frames[i].ms = ms
-      else if (m.kind === 'attack') m.strike = i
+      if (m) m.frames[i].ms = ms
     }
     s.select(i)
     s.changed()
@@ -90,7 +91,7 @@ export function Turn({
             const span = headSpan(pixels.data, c.width)
             return span ? [Math.round((((span * action.scale) / 100) * doc.outputWidth) / c.width)] : []
           }),
-    [s.pictureRevision, moving, kind]
+    [s.pictureRevision, moving, kind, attack?.id]
   )
   const different = heads.length > 1 && Math.max(...heads) > Math.min(...heads) * 1.22
   const busy = !!job
@@ -135,7 +136,7 @@ export function Turn({
     try {
       for (const target of list) {
         running(labels[target.dir])
-        const data = answer ?? (await requestView(s, target, moving, text))[0]
+        const data = answer ?? (await requestView(s, target, moving, attack?.text ?? text))[0]
         applyTurn(s, target, await decode(data), moving)
         await s.flush()
       }
@@ -251,6 +252,22 @@ export function Turn({
       ))}
     </div>
   )
+  const request = attack ? (
+    <textarea
+      rows={2}
+      aria-label="공격 방법"
+      placeholder="예) 앞발을 휘둘러 올려치기"
+      maxLength={180}
+      value={attack.text ?? ''}
+      onChange={e => {
+        for (const m of s.attackSet(attack)) {
+          m.text = e.target.value
+          m.name ??= motionName(m)
+        }
+        s.changed()
+      }}
+    />
+  ) : null
   function surface() {
     if (paint.editor) return paint.editor
     return (
@@ -272,7 +289,7 @@ export function Turn({
             <ToolIcon name="image" />
             기준 그림
           </button>
-          <button disabled={mirror} aria-pressed={panel === 'ask'} onClick={() => setTool('ask')}>
+          <button disabled={mirror || (kind === 'attack' && !attack)} aria-pressed={panel === 'ask'} onClick={() => setTool('ask')}>
             <ToolIcon name="wand" />
             {moving ? '동작 부탁' : '그림 부탁'}
           </button>
@@ -321,12 +338,12 @@ export function Turn({
           ) : (
             !mirror && (
               <>
-                <input
+                {request ?? <input
                   value={text}
                   placeholder="바꿀 점을 적어 주세요"
                   maxLength={1000}
                   onChange={(e) => write(e.target.value)}
-                />
+                />}
                 <button className="hot" onClick={() => run([view])}>
                   {labels[view.dir]} {title} {moving && !frames ? '' : '다시 '}그리기
                 </button>
@@ -417,6 +434,11 @@ export function Turn({
             <i />
             <small>{moving ? done : 4} / 4</small>
           </h3>
+          {kind === 'attack' && (attack ? (
+            <div inert={play}>
+              <Attacks key={s.attackKey(attack)} s={s} request={request} />
+            </div>
+          ) : <button className="primary" onClick={() => addAttack(s)}>＋ 공격 추가</button>)}
           {walking && frames && (
             <>
               <div className={mirror ? 'beats mirror' : 'beats'}>
@@ -452,26 +474,11 @@ export function Turn({
           )}
           {!walking && motion && frame && (
             <>
-              {motion.kind === 'attack' && (
-                <>
-                  <h3>
-                    타격 컷<i />
-                    <small>네 방향 공통</small>
-                  </h3>
-                  <div className="strikeChoices">
-                    {motion.frames.map((f, i) => (
-                      <button key={f.id} className={motion.strike === i ? 'green' : 'soft'} onClick={() => timing(i)}>
-                        {i + 1}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
               <p>
                 {index + 1}컷 길이
                 <i />
                 <input
-                  key={frame.id}
+                  key={frame.id + ':' + frame.ms}
                   type="number"
                   min={20}
                   max={2000}
@@ -535,17 +542,19 @@ export function Turn({
             >
               걷기 {missing.length ? '그리기' : '보기'} →
             </button>
-          ) : missing.length ? (
+          ) : missing.length && (kind !== 'attack' || attack) ? (
             <button className="primary" onClick={() => run(missing)}>
               {missing.length === 4 ? '네 방향' : '남은 ' + missing.length + '방향'} {title} 그리기
             </button>
           ) : null}
+          {attack && s.sent && done === 4 && (
+            <button onClick={() => send(s.attackKey(attack))}>{title}만 보내기</button>
+          )}
           {moving &&
             ready &&
             [...omitted].map(([action, count]) => (
               <small key={action}>
-                {motionNames[action]}
-                {action === 'attack' ? '은' : '는'} {['', '한', '두', '세'][count]} 방향만 그려 이번에 빠집니다.
+                이번에 빠지는 동작 · {names.get(action)} {count}/4
               </small>
             ))}
         </aside>
@@ -582,7 +591,7 @@ export function Turn({
               <div
                 className={v.flip ? 'turnLine mirror' : 'turnLine'}
                 key={v.dir}
-                style={{ gridTemplateColumns: 'repeat(' + (walking ? 9 : 7) + ',1fr)' }}
+                style={{ gridTemplateColumns: 'repeat(' + ((action?.frames.length ?? 6) + 1) + ',1fr)' }}
               >
                 <div>
                   <Picture source={s.image(origin.image)!} height={256} />
@@ -648,7 +657,7 @@ export function Turn({
         <div className="turnStrip" inert={busy}>
           {moving ? (
             <small>
-              방향마다 {walking ? '여덟' : '여섯'} 컷을 그립니다. {labels.s} 방향을 먼저 그리면 나머지 방향의 박자
+              방향마다 {attack ? attack.planned ?? attack.frames.length : walking ? '여덟' : '여섯'} 컷을 그립니다. {labels.s} 방향을 먼저 그리면 나머지 방향의 박자
               기준이 됩니다.
             </small>
           ) : (

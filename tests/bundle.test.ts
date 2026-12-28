@@ -133,7 +133,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 15, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 16, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -812,7 +812,8 @@ it('keeps the other three views intact when replacing a walk and mirrors only by
   doc.revision = work.save(doc, {}, bytes)
   work.send(doc.revision)
   const exported = () => JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8')).motions
-  expect(Object.keys(exported()).filter(k => k.startsWith('공격'))).toEqual([])
+  // Sending just the walk must not erase a previously sent skill.
+  expect(exported()['공격-w']).toEqual(sent['공격-w'])
   expect(others.map(png)).toEqual(before)
   doc.turn[3].flip = true
   doc.revision = work.save(doc, {}, bytes)
@@ -967,4 +968,57 @@ it('checks only completed, drawn directions and allows exactly ten percent', () 
   expect(check()).toEqual(['n'])
   doc.turn[1].motions = []
   expect(check()).toEqual([])
+})
+
+it.each(['top-down','quarter'] as const)('keeps separate attacks and prior skills in %s', camera => {
+  const { doc, work, dir, bytes, pictures } = turningFixture()
+  doc.game = { schemaVersion: 1, version: 1, gameId: 'q', view: 'top', camera, tileSize: null }
+  const quick = randomUUID(), heavy = randomUUID(), draft = randomUUID()
+  for (const [i, v] of doc.turn.entries()) {
+    if (camera === 'top-down' && i === 3) v.flip = true
+    for (const [group, name, count] of [[quick,'찌르기',3], [heavy,'올려치기',8], [draft,'내리기',5]] as const) {
+      const planned = (v.flip || (group === draft && i === 1)) ? count : undefined
+      const frames = Array.from({length: planned ? 0 : count}, (_, j) => {
+        const image = randomUUID()
+        pictures[image] = bytes
+        return {id:randomUUID(),image,foot:v.foot,ms:40 + 10*j}
+      })
+      v.motions.push({kind:'attack',id:randomUUID(),group,name,planned,frames,scale:100,strike:count-2})
+    }
+  }
+  doc.revision = work.save(doc, pictures, bytes)
+  expect(JSON.parse(readFileSync(join(work.dir, 'work.json'), 'utf8')).schemaVersion).toBe(15)
+  expect(work.open().doc.turn).toEqual(doc.turn)
+  work.send(doc.revision)
+  const specs = () => JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8')).motions
+  const ids = () => JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8')).motions
+  const first = ids()
+  const suffixes = camera === 'quarter' ? ['', '-ne', '-nw', '-sw'] : ['', '-e', '-n']
+  expect(Object.keys(specs())).toHaveLength(1 + 3*suffixes.length)
+  for (const suffix of suffixes) {
+    expect(specs()['내리기'+suffix]).toBeUndefined()
+    expect(specs()['찌르기'+suffix].frameIntents[1].intent).toBe('타격')
+    expect(specs()['올려치기'+suffix].durations).toHaveLength(8)
+  }
+  const hit = doc.turn[1].motions[2].frames[6]
+  hit.ms = 240
+  expect(() => work.save(doc, {}, bytes)).toThrow()
+  for (const v of doc.turn) {
+    const m = v.motions[2]
+    if (m.kind !== 'attack') throw Error()
+    m.name = '위로 치기'
+    if (!v.flip) m.frames[6].ms = 240
+  }
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision, heavy)
+  for (const suffix of suffixes) {
+    expect(ids()['찌르기'+suffix]).toEqual(first['찌르기'+suffix])
+    expect(ids()['위로 치기'+suffix]).toEqual(first['올려치기'+suffix])
+    expect(specs()['위로 치기'+suffix].durations[6]).toBe(240)
+    expect(specs()['올려치기'+suffix]).toBeUndefined()
+  }
+  for (const v of doc.turn) v.motions.splice(1,1)
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  expect(ids()['찌르기']).toEqual(first['찌르기'])
 })

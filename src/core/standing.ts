@@ -1,4 +1,4 @@
-import { readyMotions, type MotionData, type Painting } from '../shared/model'
+import { motionKey, readyMotions, type MotionData, type Painting } from '../shared/model'
 
 // Compare poses that should be upright. No jump frame is a reliable standing pose.
 export const upright: Record<MotionData['kind'], number[]> = {
@@ -129,7 +129,7 @@ export function heightWarnings(doc: Painting, measure: (image: string) => number
     if (!base) return []
     return view.motions.flatMap(m => {
       const { kind, frames, scale } = m
-      if (!frames.length || omitted?.has(kind)) return []
+      if (!frames.length || omitted?.has(motionKey(m))) return []
       const poses = kind === 'jump' ? frames : standingCuts(m).map(i => frames[i])
       const heights = poses.map(f => measure(f.image) * scale / 100)
       // Jump has no upright pose. Don't flag an isolated tuck or stretch.

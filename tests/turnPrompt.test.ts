@@ -30,3 +30,13 @@ it('does not require two feet for a neutral pose or a single facing', () => {
     expect(turnPrompt({ quarter, dir: 'w' })).not.toMatch(/boot|both feet|hip width/i)
   }
 })
+
+it('uses the chosen impact and matching diagonal start without changing the pace in the prompt', () => {
+  const request = turnPrompt({ dir:'e', quarter:true, action:'attack', count:7, strike:4, joined:true, beat:new Uint8Array(1) })
+  expect(request).toContain('UPPER RIGHT away')
+  expect(request).toContain('4 equal columns')
+  expect(request).toContain('cells 1 through 7')
+  expect(request).toContain('impact in cell 5')
+  expect(request).toContain('reference 2 into cell 1')
+  expect(request).not.toMatch(/ONLY the action timing|ms\b|pace/)
+})

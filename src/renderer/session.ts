@@ -1,5 +1,5 @@
 import { compose, layer, type Target } from './layers'
-import type { Padding } from '../shared/model'
+import { motionKey, viewMotion, drawnView, type View, type Attack, type Padding } from '../shared/model'
 import { piece, type Piece } from '../shared/ui'
 import { type Facing, imagesOf, dropPlainStacks, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
 
@@ -101,16 +101,41 @@ export class Session {
   }
   active: Action = 'jump'
   attackId?: string
+  attackKey(a: Attack) { return this.doc.turn ? motionKey(a) : a.id }
+  get allAttacks() {
+    return (this.doc.turn?.flatMap(v => v.motions) ?? this.doc.motions).filter(m => m.kind === 'attack')
+  }
   get attacks() {
-    return this.doc.motions.filter(m => m.kind === 'attack')
+    const groups = new Map<string, Attack>()
+    for (const m of this.allAttacks) {
+      const key = this.attackKey(m)
+      if (!groups.has(key) || groups.get(key)?.planned) groups.set(key, m)
+    }
+    return [...groups.values()]
+  }
+  attackSet(a: Attack) {
+    return this.allAttacks.filter(m => this.attackKey(m) === this.attackKey(a))
   }
   get attack() {
-    if (this.active !== 'attack' || this.view) return
-    return this.attacks.find(m => m.id === this.attackId) ?? this.attacks[0]
+    if (this.active !== 'attack') return
+    const list = this.attacks
+    return list.find(m => this.attackKey(m) === this.attackId) ?? list[0]
+  }
+  get startSource() {
+    const start = this.attack?.start
+    return this.allAttacks.find(m => m.id === start?.motion)
+  }
+  startFor(view?: View) {
+    const source = this.startSource
+    if (!source) return
+    const i = source.frames.findIndex(f => f.id === this.attack?.start?.cut)
+    return (view ? viewMotion(view, motionKey(source)) : source)?.frames[i]
   }
   get startingCut() {
-    const start = this.attack?.start
-    return this.attacks.find(m => m.id === start?.motion)?.frames.find(f => f.id === start?.cut)
+    return this.startFor(this.view && drawnView(this.doc.turn!, this.view))
+  }
+  motionFor(v: View) {
+    return viewMotion(v, this.attack ? motionKey(this.attack) : this.active)
   }
   showGuide = false
   guideOpacity = 80
@@ -123,8 +148,9 @@ export class Session {
   notes: Partial<Record<Facing | 'sheet', string>> = {}
   get view() { return this.doc.turn?.find(t => t.dir === this.dir) }
   get motion() {
+    if (this.view) return this.motionFor(this.view)
     if (this.attack) return this.attack.frames.length ? this.attack : undefined
-    return (this.view?.motions ?? this.doc.motions).find((m) => m.kind === this.active)
+    return this.doc.motions.find((m) => m.kind === this.active)
   }
   get frames() {
     return this.motion?.frames.map((f) => this.images[f.image]) ?? []

@@ -41,7 +41,7 @@ export function BackgroundNotice({ s, open, pending }: { s: Session; open: () =>
   const undo = last?.cut === cut.id && !last.images[cut.image] && backgroundFills.has(s.image(cut.image)!)
   function locate() {
     s.dir = cut.dir
-    if (cut.motion?.kind === 'attack') s.attackId = cut.motion.id
+    if (cut.motion?.kind === 'attack') s.attackId = s.attackKey(cut.motion)
     if (cut.kind) s.active = cut.kind
     s.selected = cut.index
     s.notify()

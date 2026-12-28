@@ -1,5 +1,6 @@
 import { confirmHeights } from './heightCheck'
 import { BackgroundNotice } from './BackgroundNotice'
+import { addAttack } from './Attacks'
 import { Turn } from './Turn'
 import { newTurn } from './turnSheet'
 import { UiKit, newUi } from './UiKit'
@@ -304,8 +305,18 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         : ' 「꼬리 색과 이음 맞추기」로 고칠 수 있습니다.'
     return !warning || confirm(warning + help + ' 그대로 보낼까요?')
   }
-  async function send() {
-    if (doc.turn && !confirmHeights(s)) return
+  async function send(only?: string) {
+    if (doc.turn) {
+      const { names, omitted, ready } = readyMotions(doc.turn, a => a.frames.every(f => {
+        const c = s.image(f.image)!
+        return c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 2)
+      }))
+      const missing = [...omitted].filter(([key]) => !only || only === key)
+        .map(([key, n]) => names.get(key) + ' ' + n + '/4').join(', ')
+      if (!ready || (only && omitted.has(only))) return alert('빈 컷이나 빠진 방향을 채워 주세요. ' + missing)
+      if (missing && !confirm('이번에 빠지는 동작 · ' + missing + '\n이미 보낸 공격은 이전 판으로 남습니다. 그대로 보낼까요?')) return
+      if (!confirmHeights(s)) return
+    }
     if (doc.ui && !confirmParts()) return
     set(true)
     try {
@@ -427,13 +438,14 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
                 서기
               </button>
               {(['walk', 'attack', 'hit', 'defeat'] as const)
-                .filter((kind) => doc.game?.camera !== 'quarter' || kind === 'walk')
+                .filter((kind) => doc.game?.camera !== 'quarter' || kind === 'walk' || kind === 'attack')
                 .map((kind) => (
                   <button
                     key={kind}
                     className={page === 'move' && s.active === kind ? 'active' : ''}
                     onClick={() => {
-                      if (s.active !== kind || s.selected < 0) {
+                      if (kind === 'attack' && !s.attacks.length) addAttack(s)
+                      else if (s.active !== kind || s.selected < 0) {
                         s.choose(kind)
                         if (s.motion?.kind === 'attack') s.select(s.motion.strike)
                       }
@@ -506,7 +518,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
               (doc.turn ? !readyMotions(doc.turn).ready : piece.options.some((k) => !doc.ui?.parts[k]))
             }
             title={doc.turn && !readyMotions(doc.turn).ready ? '네 방향을 모두 그린 동작이 필요합니다' : undefined}
-            onClick={send}
+            onClick={() => send()}
           >
             {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '게임에 보내기'}
           </button>
@@ -543,7 +555,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           {page === 'draw' && s.selectedPiece && <Draw key={s.cut} s={s} onBusy={hold} />}
         </>
       ) : doc.turn && page !== 'draw' ? (
-        <Turn key={page + s.active} s={s} moving={page === 'move'} hold={hold} tab={tab} focus={focus} />
+        <Turn send={send} key={page + s.active} s={s} moving={page === 'move'} hold={hold} tab={tab} focus={focus} />
       ) : doc.stage && page !== 'draw' ? (
         <Stage
           works={works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === doc.game?.gameId && w.id !== doc.id)}

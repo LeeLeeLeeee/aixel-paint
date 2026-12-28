@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
-import { id, names, motionNames, motionName, attackName, painting, padded, footLimit, type Padding, type Painting } from '../shared/model'
+import { id, names, motionKey, motionNames, motionName, attackName, painting, padded, footLimit, type Padding, type Painting } from '../shared/model'
 import { wash } from './landscape'
 import { clearDraftHaze } from './pixels'
 import { area, type SamplingGrid } from './resize'
@@ -103,10 +103,10 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   const quarter = doc.game?.camera === 'quarter'
   const diagonals = {s:'se', e:'ne', n:'nw', w:'sw'}
   const views = doc.turn?.filter(t => !t.flip).map(t => ({...t,dir:quarter ? diagonals[t.dir] : t.dir}))
-  const kinds = new Set(views?.flatMap(v=>v.motions.map(m=>m.kind)))
+  const kinds = new Map(views?.flatMap(v => v.motions.map(m => [motionKey(m), motionName(m)] as const)))
   for (const view of views ?? []) {
-    for (const kind of kinds) {
-      if (!view.motions.some(m=>m.kind===kind)) throw Error(motionNames[kind]+'의 남은 방향을 그려 주세요.')
+    for (const [key, name] of kinds) {
+      if (!view.motions.some(m => motionKey(m) === key && m.frames.length)) throw Error(name+'의 남은 방향을 그려 주세요.')
     }
   }
   const actions = views?.flatMap(v=>v.motions) ?? doc.motions
@@ -334,15 +334,23 @@ function keepPublished(
     }
     throw Error('이전 묶음의 ' + file + ' 파일이 바뀌었습니다.')
   }
-  const old = z.object({motions:z.record(z.string(),z.looseObject({frameIntents:z.array(z.unknown()).optional()}))})
+  const old = z.object({directions:z.unknown().optional(), motions:z.record(z.string(),z.looseObject({of:z.string().optional(),dir:z.string().optional(),frameIntents:z.array(z.unknown()).optional()}))})
     .parse(JSON.parse(verified('asset.json').toString()))
   const next = JSON.parse(files['asset.json'].toString())
-  if (only && !files['기준그림.png'].equals(verified('기준그림.png')))
+  const sameViews = JSON.stringify(old.directions) === JSON.stringify(next.directions)
+  if (only && (!sameViews || Object.keys(files).some(file =>
+    /^기준그림(-[nsew]+)?\.png$/.test(file) && !files[file].equals(verified(file)))))
     throw Error('기준 그림이 바뀌었습니다. 전체를 보내 주세요.')
   const included = new Set(Object.values(motions).map(m => m.motionId))
   for (const [name, m] of Object.entries(manifest.motions)) {
     if (included.has(m.motionId) || (!only && !old.motions[name]?.frameIntents)) continue
-    if (!Object.values(motionNames).includes(name) && !attackName.safeParse(name).success)
+    const spec = old.motions[name]
+    const base = spec?.of ?? name
+    // A new flip can remove an old direction from an otherwise complete attack.
+    if (spec?.of && included.has(manifest.motions[base]?.motionId)) continue
+    if (!sameViews) throw Error('방향 구성이 바뀌었습니다. 이전 공격을 모두 완성하거나 원래 방향으로 돌려 주세요.')
+    if (!spec || (!Object.values(motionNames).includes(base) && !attackName.safeParse(base).success) ||
+      (spec.of !== undefined && (!/^(s|n|e|w|se|ne|nw|sw)$/.test(spec.dir ?? '') || name !== base+'-'+spec.dir)))
       throw Error('이전 동작 이름을 확인해 주세요.')
     if (Object.keys(motions).some(n => n.toLowerCase() === name.toLowerCase()))
       throw Error('이미 게임에 보낸 동작 이름입니다. 다른 이름을 써 주세요. · ' + name)
@@ -372,9 +380,10 @@ export function publish(
         ? characterFiles(doc, src, pictures)
         : propFiles(doc, src)
   const prior = edition(root, libraryId, key)
-  if (only && (!prior || doc.turn || !doc.motions.some(m => m.kind === 'attack' && m.id === only)))
+  const actions = doc.turn?.[0].motions ?? doc.motions
+  if (only && (!prior || !actions.some(m => m.kind === 'attack' && (doc.turn ? motionKey(m) : m.id) === only)))
     throw Error('먼저 캐릭터 전체를 보내 주세요.')
-  if (prior && doc.kind === 'character' && !doc.turn)
+  if (prior && doc.kind === 'character')
     keepPublished(join(root, 'exports', key), files, details.motions, only)
   const version = Math.max(prior?.version ?? 0, sent) + 1
   const manifest = {

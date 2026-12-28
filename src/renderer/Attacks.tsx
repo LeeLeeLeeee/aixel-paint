@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { attackName, motionName, type Attack } from '../shared/model'
+import { attackName, drawnView, viewMotion, motionName, type Attack } from '../shared/model'
 import { attackTimes, paceOf, paces, type Pace } from '../core/pace'
 import { Picture } from './Draw'
 import type { Session } from './session'
@@ -9,7 +9,10 @@ export function addAttack(s: Session) {
   while (s.attacks.some((m) => motionName(m) === '공격 ' + n)) n++
   const id = crypto.randomUUID()
   s.remember()
-  s.doc.motions.push({ kind: 'attack', id, name: '공격 ' + n, scale: 100, planned: 6, strike: 3, frames: [] })
+  const draft: Attack = { kind: 'attack', id, name: '공격 ' + n, scale: 100, planned: 6, strike: 3, frames: [] }
+  if (s.doc.turn) {
+    for (const v of s.doc.turn) v.motions.push({ ...draft, group: id, id: crypto.randomUUID() })
+  } else s.doc.motions.push(draft)
   s.choose('attack', id)
   s.changed()
 }
@@ -19,7 +22,7 @@ function discard(s: Session, ids: string[]) {
     if (s.doc.stacks) delete s.doc.stacks[id]
     delete s.picked[id]
   }
-  for (const m of s.attacks) if (m.start && ids.includes(m.start.cut)) delete m.start
+  for (const m of s.allAttacks) if (m.start && ids.includes(m.start.cut)) delete m.start
 }
 
 const paceNames = { fast: '빠르게', normal: '보통', heavy: '묵직하게' }
@@ -71,12 +74,21 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
       })
     toggleTiming(false)
   }
-  const choices = list.filter((m) => m !== a && m.frames.length)
+  const views = s.doc.turn
+  const progress = (m: Attack) => views?.filter(v => viewMotion(drawnView(views, v), s.attackKey(m))).length
+  const choices = list.filter((m) => m !== a && m.frames.length && (!views || progress(m) === 4))
   const source = choices.find((m) => m.id === a.start?.motion)
+  const group = s.attackSet(a)
   function change(run: () => void) {
     s.remember()
     run()
     if (a.start || a.frames.length !== 6) a.name ??= motionName(a)
+    for (const m of group) {
+      if (m === a) continue
+      Object.assign(m, { name: a.name, strike: a.strike, pace: a.pace, start: a.start })
+      if (m.planned) m.planned = a.planned ?? a.frames.length
+      else m.frames.forEach((f, i) => { f.ms = a.frames[i].ms })
+    }
     s.changed()
     fail('')
   }
@@ -93,26 +105,29 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
       return
     }
     change(() => {
-      const last = a.frames[count - 1]
-      for (let i = count; i < n; i++) {
-        const id = crypto.randomUUID()
-        a.frames.push({ ...structuredClone(last), id })
-        const layers = s.doc.stacks?.[last.id]
-        if (layers && s.doc.stacks) s.doc.stacks[id] = layers.map((l) => ({ ...l, id: crypto.randomUUID() }))
+      for (const m of group) {
+        const last = m.frames[count - 1]
+        if (!last) continue
+        for (let i = count; i < n; i++) {
+          const id = crypto.randomUUID()
+          m.frames.push({ ...structuredClone(last), id })
+          const layers = s.doc.stacks?.[last.id]
+          if (layers && s.doc.stacks) s.doc.stacks[id] = layers.map((l) => ({ ...l, id: crypto.randomUUID() }))
+        }
       }
-      s.selected = n - 1
+      if (s.motion) s.selected = n - 1
     })
   }
   function shorten() {
     const target = remove.includes(a.strike) ? replacement : a.frames[a.strike].id
     change(() => {
-      discard(
-        s,
-        remove.map((i) => a.frames[i].id)
-      )
-      a.frames = a.frames.filter((_, i) => !remove.includes(i))
+      for (const m of group) {
+        if (m.planned) continue
+        discard(s, remove.map((i) => m.frames[i].id))
+        m.frames = m.frames.filter((_, i) => !remove.includes(i))
+      }
       a.strike = a.frames.findIndex((f) => f.id === target)
-      s.selected = a.strike
+      if (s.motion) s.selected = a.strike
       resize(0)
     })
   }
@@ -138,11 +153,11 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
             aria-pressed={a === m}
             disabled={check && !m.frames.length}
             onClick={() => {
-              s.choose('attack', m.id)
-              if (m.frames.length) s.select(m.strike)
+              s.choose('attack', s.attackKey(m))
+              if (s.motion) s.select(m.strike)
             }}
           >
-            <small>{String(i + 1).padStart(2, '0')}</small>
+            <small>{views ? progress(m) + '/4' : String(i + 1).padStart(2, '0')}</small>
             {thumb(m.frames[m.strike]?.image)}
             <b>{motionName(m)}</b>
             <small>{m.planned ? '그리기 전' : m.frames.length + '컷 · ' + (m.strike + 1) + '번째 타격'}</small>
@@ -185,12 +200,9 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
                 )
                   return
                 change(() => {
-                  discard(
-                    s,
-                    a.frames.map((f) => f.id)
-                  )
-                  s.doc.motions = s.doc.motions.filter((m) => m !== a)
-                  s.attackId = s.attacks[0]?.id
+                  discard(s, group.flatMap(m => m.frames.map(f => f.id)))
+                  for (const v of views ?? [s.doc]) v.motions = v.motions.filter(m => m.kind !== 'attack' || !group.includes(m))
+                  s.attackId = s.attacks.length ? s.attackKey(s.attacks[0]) : undefined
                   s.selected = s.motion ? 0 : -1
                 })
               }}
@@ -220,7 +232,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
               onChange={(e) =>
                 change(() => {
                   a.strike = +e.target.value
-                  if (a.frames.length) s.selected = a.strike
+                  if (s.motion) s.selected = a.strike
                 })
               }
             >
@@ -238,7 +250,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
               }}
               onCancel={() => resize(0)}
             >
-              <h3>뺄 컷 {count - size}개를 고르세요</h3>
+              <h3>{views && '모든 방향에서 '}뺄 컷 {count - size}개를 고르세요</h3>
               <div className="trimCuts">
                 {a.frames.map((f, i) => (
                   <button
@@ -333,7 +345,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
               {thumb(first.image)}
               <select
                 aria-label="이어 그릴 시작 컷"
-                value={first.id}
+                value={a.start?.cut}
                 onChange={(e) =>
                   link(
                     source,
@@ -351,7 +363,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
             </div>
           )}
           {request}
-          {!s.doc.motions.some((m) => m.kind === 'attack' && m.frames.length) && (
+          {!list.some((m) => m.frames.length) && (
             <small>이름을 붙인 공격은 옛 앱에서 열 수 없습니다.</small>
           )}
         </>

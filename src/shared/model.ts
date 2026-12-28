@@ -64,7 +64,7 @@ export const attackName = z.string().trim().min(1).max(24)
   .refine(n => !/^(기준그림|걷기|점프|맞기|쓰러지기|constructor)$|_(n|albedo)$|-(n|s|e|w|nw|ne|sw|se)$/i.test(n))
 const attack=six.extend({
   kind:z.literal('attack'), strike:z.number().int().min(0).max(7),
-  name:attackName.optional(), text:z.string().max(180).optional(),
+  group:id.optional(), name:attackName.optional(), text:z.string().max(180).optional(),
   start:z.object({motion:id,cut:id}).optional(),
   pace:z.enum(paces).optional(), planned:z.number().int().min(2).max(8).optional(), frames:z.array(cut).max(8)
 }).refine(a => {
@@ -102,15 +102,42 @@ const view9=view.omit({motions:true}).extend({walk:walk.optional()})
 export type View=z.infer<typeof view>
 // A mirrored direction uses its partner's motions, even if old drawings are still stored.
 export const drawnView = (turn: View[], v: View) => v.flip ? turn.find(t => t.dir === (v.dir === 'e' ? 'w' : 'e'))! : v
-export function readyMotions(turn: View[]) {
-  const drawn = turn.filter(v => !v.flip)
-  const kinds = new Set(drawn.flatMap(v => v.motions.map(m => m.kind)))
-  const omitted = new Map<MotionData['kind'], number>()
-  for (const kind of kinds) {
-    if (drawn.every(v => v.motions.some(m => m.kind === kind))) continue
-    omitted.set(kind, turn.filter(v => drawnView(turn, v).motions.some(m => m.kind === kind)).length)
+// Old direction sheets have one unnamed attack per view.
+export const motionKey = (m: MotionData) => m.kind === 'attack' ? m.group ?? 'attack' : m.kind
+export function viewMotion(v: View, key: string) {
+  return v.motions.find(m => motionKey(m) === key && (m.kind !== 'attack' || !m.planned))
+}
+export function readyMotions(turn: View[], visible?: (a: Attack) => boolean) {
+  const names = new Map(turn.filter(v => !v.flip).flatMap(v => v.motions.map(m => [motionKey(m), motionName(m)] as const)))
+  const omitted = new Map<string, number>()
+  for (const key of names.keys()) {
+    const count = turn.filter(v => {
+      const m = viewMotion(drawnView(turn, v), key)
+      return m && (m.kind !== 'attack' || !visible || visible(m))
+    }).length
+    if (count < turn.length) omitted.set(key, count)
   }
-  return { omitted, ready: kinds.size > omitted.size }
+  return { names, omitted, ready: names.size > omitted.size }
+}
+function matchingAttacks(turn: View[]) {
+  const groups = new Map<string, Attack>()
+  const names = new Map<string, string>()
+  for (const v of turn) {
+    const seen = new Set<string>()
+    for (const m of v.motions) {
+      if (m.kind !== 'attack') continue
+      const key = motionKey(m), name = motionName(m).toLowerCase()
+      if (seen.has(key) || (names.has(name) && names.get(name) !== key)) return false
+      seen.add(key)
+      names.set(name, key)
+      const first = groups.get(key)
+      if (first && (motionName(first) !== motionName(m) || first.strike !== m.strike ||
+        (first.planned ?? first.frames.length) !== (m.planned ?? m.frames.length) ||
+        (first.frames.length && m.frames.some((f,i) => f.ms !== first.frames[i].ms)))) return false
+      if (!first || first.planned) groups.set(key, m)
+    }
+  }
+  return true
 }
 const documentShape = z.object({
   guide: walkGuide.optional(),
@@ -152,8 +179,8 @@ export const painting=documentShape.refine(doc => {
   return true
 }).refine(({turn,kind,layers,motions,game})=>{
   if(!turn)return true
-  if(game?.camera==='quarter' && turn.some(t=>t.flip || t.motions.some(m=>m.kind!=='walk')))return false
-  return kind==='character' && !motions.length && turn[0].image===layers[0].image &&
+  if(game?.camera==='quarter' && turn.some(t=>t.flip || t.motions.some(m=>m.kind!=='walk' && m.kind!=='attack')))return false
+  return matchingAttacks(turn) && kind==='character' && !motions.length && turn[0].image===layers[0].image &&
     turn.every((t,i)=>t.dir===facing.options[i] && (!t.flip||t.dir==='e'||t.dir==='w')) && turn.filter(t=>t.flip).length<=1
 }).refine(d=>(d.kind==='ui')===!!d.ui && (d.kind==="background")===!!d.scene && (d.kind==="stage")===!!d.stage)
 const oldPainting=documentShape.omit({turn:true,ui:true,stage:true,scene:true,kind:true,ground:true,motions:true}).extend({
@@ -189,7 +216,7 @@ export interface Book {
 }
 export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:coord})).min(1).max(8)
 export type Crop=z.infer<typeof crops>[number]
-export type RequestArt={turn?:{quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array;start?:Uint8Array;count?:number;strike?:number};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={turn?:{count?:number;strike?:number;joined?:boolean;quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array;start?:Uint8Array;count?:number;strike?:number};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt, preview?:(bytes:Uint8Array)=>void):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>

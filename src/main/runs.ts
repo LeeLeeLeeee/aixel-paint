@@ -90,7 +90,7 @@ const request = z.object({
   stage: z.object({ kind: stageKind, ref: z.instanceof(Uint8Array).optional() }).optional(),
   background: z.object({ part, ref: z.instanceof(Uint8Array).optional() }).optional(),
   motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array), start: z.instanceof(Uint8Array).optional(), count:z.number().int().min(2).max(8).optional(), strike:z.number().int().min(0).max(7).optional() }).optional(),
-  turn: z.object({quarter:z.boolean().optional(),dir:facing.optional(), walk:z.boolean().optional(), action:z.enum(['attack','hit','defeat']).optional(), ref:z.instanceof(Uint8Array).optional(), beat:z.instanceof(Uint8Array).optional()}).optional(),
+  turn: z.object({count:z.number().int().min(2).max(8).optional(), strike:z.number().int().min(0).max(7).optional(), joined:z.boolean().optional(), quarter:z.boolean().optional(),dir:facing.optional(), walk:z.boolean().optional(), action:z.enum(['attack','hit','defeat']).optional(), ref:z.instanceof(Uint8Array).optional(), beat:z.instanceof(Uint8Array).optional()}).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
   edit: z.object({ cut: id, crops: crops.optional(), repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
@@ -232,7 +232,7 @@ export async function generate(input: RequestArt, signal: AbortSignal, preview?:
   }
 }
 
-export function turnPrompt({dir,walk,beat,action,quarter}:NonNullable<RequestArt['turn']>) {
+export function turnPrompt({dir,walk,beat,action,quarter,count=6,strike=3,joined}:NonNullable<RequestArt['turn']>) {
   const camera = quarter
     ? 'isometric 2:1 orthographic quarter-view game art. Show the TOP planes of the body and any accessories. Foreshorten the body. Face diagonally at 45 degrees. No ground or diamond.'
     : 'top-down game art, camera about 25 degrees above eye level.'
@@ -249,6 +249,14 @@ export function turnPrompt({dir,walk,beat,action,quarter}:NonNullable<RequestArt
   const ref = common + 'Match only the '+place+' character in reference 1. Keep the same '+angle+' view throughout. '+hand
   if (action) {
     const timing = beat ? 'Reference 2 shows ONLY the action timing. Do not copy the viewing direction or swap hands. ' : ''
+    if (action === 'attack' && (quarter || count !== 6 || strike !== 3 || joined)) {
+      const columns = count > 6 ? 4 : 3
+      const start = joined ? 'Copy the exact pose in reference 2 into cell 1 and continue from there. ' : timing
+      return ref + start + columns + ' equal columns by 2 rows, reading left to right. Keep scale consistent. ' +
+        'One attack across cells 1 through ' + count + ', extending toward ' + angle + '. ' +
+        'Show impact in cell ' + (strike + 1) + '. Prepare before impact and recover after it. ' +
+        'Fill spare cells with a resting pose. No effects or motion streaks.'
+    }
     const sheet = ref + timing + 'Exactly six equal cells, 3 columns by 2 rows in reading order. Keep character size consistent. Keep standing height at 87.5% of a row. Leave room for the longest extension in EVERY cell. No effects or motion streaks. '
     if (action === 'hit') return sheet+'One reaction to getting hurt: 1 flinch with shut eyes, 2 recoil, 3 curl up, 4 wince, 5 straighten, 6 back to stance. Keep feet planted.'
     if (action === 'defeat') return sheet+'One continuous collapse: 1 stagger, 2 buckle, 3 knees touch floor, 4 tip over, 5 land, 6 lie still. Stay facing the same way. Show the ground contact at the same height within each cell.'

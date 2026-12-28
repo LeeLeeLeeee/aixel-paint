@@ -127,7 +127,7 @@ export function BatchCuts({
         .filter((v) => !v.flip && (all || v === s.view))
         .map((v) => ({
           name: labels[v.dir],
-          frames: v.motions.find((m) => m.kind === s.active)?.frames ?? []
+          frames: s.motionFor(v)?.frames ?? []
         }))
     : [{ name: '', frames: s.motion!.frames }]
   const cuts = groups.flatMap((g) => g.frames)
