@@ -1,9 +1,11 @@
+import { cycleHeight, turnMark } from '../src/core/turn'
 import { it, expect } from 'vitest'
 import {
   clearBackground,
   selectedChanges,
   clearEditHaze,
   clearDraftHaze,
+  clearSheetHaze,
   clippedChanges
 } from '../src/core/pixels'
 it('keeps enclosed whites, diagonal gaps and row boundaries intact', () => {
@@ -78,4 +80,62 @@ it('uses diagonal ink to clear the outermost mixed white pixel', () => {
   const data = Uint8ClampedArray.from([255, 255, 255, 255, 158, 138, 148, 255, 61, 21, 41, 255, 0, 0, 0, 0])
   expect(clearBackground(data, 2, 0, 26)).toBe(1)
   expect(Array.from(data.slice(4, 12))).toEqual([61, 21, 41, 128, 61, 21, 41, 255])
+})
+
+it('removes an edge-connected veil on a turn sheet but keeps fur, light and enclosed pixels', () => {
+  const data = new Uint8ClampedArray(10 * 10 * 4)
+  for (let p = 0; p < 100; p++) data.set([224, 193, 175, 35], 4 * p)
+  for (const p of [34, 43, 45, 54]) data.set([204, 188, 149, 240], 4 * p)
+  data.set([164, 138, 114, 105], 4 * 23)
+  data.set([249, 190, 23, 49], 4 * 70)
+  data.set([80, 54, 22, 156], 4 * 71)
+  const before = data.slice()
+  expect(clearSheetHaze(data, 10)).toBe(92)
+  expect(data[4 * 23 + 3]).toBe(21)
+  for (const p of [34, 43, 44, 45, 54, 70, 71])
+    expect(data.slice(p * 4, p * 4 + 4)).toEqual(before.slice(p * 4, p * 4 + 4))
+})
+
+it('cleans isolated specks after fitting a sheet without cutting into ink or crossing a closed outline', () => {
+  const w = 16
+  const data = new Uint8ClampedArray(w * w * 4)
+  const at = (x: number, y: number) => (x + w * y) * 4 + 3
+  for (let y = 3; y <= 11; y++) {
+    for (let x = 3; x <= 11; x++)
+      if (x === 3 || x === 11 || y === 3 || y === 11) data[at(x,y)] = 240
+  }
+  for (const x of [1,7,14]) data[at(x,7)] = 5
+  expect(clearDraftHaze(data, w)).toBe(0)
+  expect(clearDraftHaze(data, w, true)).toBe(1)
+  expect([1,7,14].map(x=>data[at(x,7)])).toEqual([5,5,0])
+})
+
+it('matches enclosed mist to outside and marks nearly opaque gaps without erasing them', () => {
+  const w = 48
+  const data = new Uint8ClampedArray(w * w * 4)
+  const put = (x:number,y:number,a:number) => data.set([194,181,163,a],(y*w+x)*4)
+  for (let y=0;y<w;y++) for (let x=0;x<w;x++) put(x,y,218)
+  for (let y=6;y<32;y++) for(let x=6;x<41;x++) put(x,y,255)
+  for(let y=10;y<18;y++) for(let x=10;x<18;x++){
+    put(x,y,218)
+    put(x+16,y,235)
+  }
+  const spots:number[]=[]
+  clearSheetHaze(data,w,spots)
+  expect(data[(14*w+14)*4+3]).toBe(0)
+  expect(data[(14*w+30)*4+3]).toBe(235)
+  expect(spots).toHaveLength(1)
+  expect(spots[0]%w).toBeGreaterThanOrEqual(26)
+})
+
+it('aligns the upper body without following the tail, stray dots or a single raised pose', () => {
+  const data = new Uint8ClampedArray(4 * 100 * 100)
+  expect(() => turnMark(data, 100)).toThrow('빈 칸')
+  for (let y = 10; y < 90; y++) {
+    for (let x = y < 60 ? 40 : 5; x <= 60; x++) data[4 * (100 * y + x) + 3] = 255
+  }
+  data[4 * (100 * 97 + 40) + 3] = 255
+  const mark = turnMark(data, 100)
+  expect(mark).toEqual({ x: 50, y: 89, height: 80 })
+  expect(cycleHeight([mark, mark, mark, { ...mark, height: 92 }])).toBe(80)
 })

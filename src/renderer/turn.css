@@ -1,0 +1,37 @@
+.turn aside{display:flex;flex-direction:column;gap:9px}
+.turn h3,.turn p{margin:2px 0;line-height:1.5}
+.turn hr{width:100%;margin:5px 0}
+.turn .reference canvas{height:148px}
+.turn input{border:1px solid #e0d7ce;padding:10px;border-radius:8px}
+.turn .soft,.beats button{background:#f2ebe6}
+.turnBoard{display:flex;flex-direction:column;background:#f1eadd;min-height:0;padding:14px}
+.turnBoard.night{background:#312a39;color:#fff}
+.turnBoard.night small{color:#eee}
+.turnBoard .green,.turnStrip button{width:auto;padding:9px 14px}
+.turnStage,.turnArt{flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;position:relative}
+.turnArt{height:100%;container-type:size}
+.turnArt span{position:absolute;top:4%;background:#ffffffbf;color:#302939;padding:7px 13px;border-radius:10px}
+.turnCell{position:relative;width:min(100cqw,100cqh);aspect-ratio:1}
+.turnCell canvas{width:100%}
+.toe{position:absolute;transform:translate(-50%,-50%);border-radius:50%;color:white;background:#c83f2b;cursor:move;touch-action:none;height:24px;width:24px;font-size:20px;padding:0}
+.toe:hover{background:#f95c2f}
+.turnStrip,.beats{display:flex;justify-content:center;gap:10px}
+.turnStrip{height:clamp(125px,20vh,174px);padding:11px 20px;align-items:center;border-top:1px solid #eae0d3}
+.turnStrip button,.beats button{height:100%;flex-direction:column;gap:1px;flex:1;max-width:214px;border:1px solid #eae0d3}
+.turnStrip button.green{border-color:#008977}
+.turnStrip canvas,.beats canvas{height:calc(100% - 19px);width:100%;object-fit:contain}
+.beats{height:126px}
+.turnBoard.night .soft{color:#312a39}
+.turn .turnHint{white-space:normal;word-break:keep-all;flex-direction:column;align-items:flex-start;text-align:left;line-height:1.45;gap:6px;background:#dcf7f6;color:#154d54;padding:10px 12px}
+.turn .turnHint:hover{background:#c7f1ee}
+.turnCell .cut-mark{background:transparent;pointer-events:auto;width:31px;height:31px;padding:0;border:3px solid #00f7f9;box-shadow:0 0 0 2px #00323a,inset 0 0 0 1px #00323a;cursor:zoom-in}
+.turnCell .cut-mark:hover{border-color:white}
+.turnStrip .mirror canvas,.turnStrip.mirror canvas,.beats.mirror canvas{transform:scaleX(-1)}
+.forest.topFloor{
+ background:
+  radial-gradient(ellipse at 20% 20%,#f8f0aa99 1px,transparent 2px) 0 0/49px 37px,
+  radial-gradient(ellipse at 60% 60%,#564c2c30 1px,transparent 3px) 0 0/31px 19px,
+  linear-gradient(105deg,transparent 29%,#b5be73 30%,#d8b980 34%,#e9d29e 50%,#d8b980 66%,#b5be73 70%,transparent 71%),
+  radial-gradient(ellipse at 50% 20%,#abc266 31%,transparent 35%) 5px 8px/19px 12px,#92af5c;
+}
+.forest.topFloor div{bottom:50%;translate:0 50%}

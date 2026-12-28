@@ -92,11 +92,16 @@ function propFiles(doc: Painting, src: Buffer) {
 }
 
 function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
-  const { motions: actions, outputWidth: w, outputHeight: h } = doc
+  const { outputWidth: w, outputHeight: h } = doc
+  const views = doc.turn?.filter(t => !t.flip)
+  const actions = views?.map(t => {
+    if (!t.walk) throw Error('보낼 방향의 걷기를 모두 그려 주세요.')
+    return t.walk
+  }) ?? doc.motions
   if (
     !doc.ground ||
     !actions.length ||
-    pictures.length !== actions.reduce((n, m) => n + m.frames.length, 0) ||
+    pictures.length !== actions.reduce((n, m) => n + m.frames.length, views ? views.length-1 : 0) ||
     !doc.layers[0].visible
   )
     throw Error('기준 그림과 동작을 확인해 주세요.')
@@ -122,11 +127,11 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   }
   const files: Record<string, Buffer> = {}
   let offset = 0
-  function strip(name: string, cells: ReturnType<typeof cell>[]) {
+  function strip(name: string, cells: ReturnType<typeof cell>[], bounds = cells) {
     // Each sheet has its own foot line. Padding must not depend on other motions.
-    const center = Math.max(...cells.map((c) => Math.max(c.x, c.width - c.x)))
-    const ground = Math.max(...cells.map((c) => c.y))
-    const height = ground + Math.max(...cells.map((c) => c.height - c.y))
+    const center = Math.max(...bounds.map((c) => Math.max(c.x, c.width - c.x)))
+    const ground = Math.max(...bounds.map((c) => c.y))
+    const height = ground + Math.max(...bounds.map((c) => c.height - c.y))
     const width = center * 2
     if (width * cells.length > 8192 || height > 4096)
       throw Error('동작 그림이 너무 큽니다. 배율이나 발 위치를 확인해 주세요.')
@@ -142,13 +147,23 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   const motions: Record<string, { motionId: string; cutIds: string[] }> = {
     기준그림: { motionId: doc.original, cutIds: [doc.id] }
   }
-  const specs: Record<string, object> = { 기준그림: strip('기준그림', [cell(doc.ground, 1)]) }
-  for (const action of actions) {
-    const name = motionNames[action.kind]
+  const stands = views?.map(t => cell(t.foot, 1)) ?? [cell(doc.ground, 1)]
+  const base = strip('기준그림', [stands[0]], stands)
+  const specs: Record<string, object> = { 기준그림: base }
+  const directions = views && {
+    set: 'top-down', base: 's', drawn: views.map(v => v.dir),
+    flip: Object.fromEntries(doc.turn!.filter(t=>t.flip).map(t=>[t.dir, t.dir==='w'?'e':'w'])),
+    groundY: Object.fromEntries(views.map(v=>[v.dir,base.directionGroundY]))
+  }
+  views?.slice(1).forEach((t,i) => strip('기준그림-'+t.dir, [stands[i+1]], stands))
+  for (const [i, action] of actions.entries()) {
+    const dir = views && i ? views[i].dir : undefined
+    const name = motionNames[action.kind] + (dir ? '-'+dir : '')
     const cells = action.frames.map((f) => cell(f.foot, action.scale / 100, f.pad))
     motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }
     specs[name] = {
       ...strip(name, cells),
+      ...(dir && {of: '걷기', dir}),
       loop: action.kind === 'walk',
       durations: action.frames.map((f) => f.ms),
       ...(action.kind === 'jump' && { grounded: [true, false, false, false, true] }),
@@ -163,7 +178,7 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
       })
     }
   }
-  files['asset.json'] = json({ version: 1, kind: 'character', display: 'smooth', motions: specs })
+  files['asset.json'] = json({ version: 1, kind: 'character', display: 'smooth', directions, motions: specs })
   return { files, kind: 'character', goal: 'move', motions }
 }
 

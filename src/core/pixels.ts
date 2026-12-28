@@ -63,14 +63,15 @@ export function flood(queue: Int32Array, width: number, end: number, accept: (p:
   return end
 }
 
-// Never cross a fully clear gap or enter a bright edge. Keep a two-pixel fringe around highlights.
-export function clearDraftHaze(data: Uint8ClampedArray, width: number) {
+// Keep a two-pixel fringe around highlights. Resampled sheets also have isolated specks
+// across fully clear gaps. For original drafts those gaps still protect interior details.
+export function clearDraftHaze(data: Uint8ClampedArray, width: number, crossTransparent = false) {
   const count = data.length / 4
   const queue = new Int32Array(count)
   const seen = new Uint8Array(count)
   function accept(p: number) {
     const alpha = data[p * 4 + 3]
-    if (seen[p] || !alpha || alpha > 8) return false
+    if (seen[p] || (!alpha && !crossTransparent) || alpha > 8) return false
     seen[p] = 1
     return true
   }
@@ -84,6 +85,7 @@ export function clearDraftHaze(data: Uint8ClampedArray, width: number) {
   for (let j = 0; j < end; j++) {
     const p = queue[j],
       x = p % width
+    if (!data[p * 4 + 3]) continue
     let edge = false
     for (let y = -2; y <= 2 && !edge; y++) {
       for (let dx = Math.max(-x, -2); dx <= Math.min(width - 1 - x, 2); dx++) {
@@ -192,4 +194,106 @@ function removeMatte(data: Uint8ClampedArray, width: number, queue: Int32Array, 
     edge(p - width)
     edge(p + width)
   }
+}
+
+// Some sheets have a pale matte across every cell, even at the outer edge.
+// Seed the matte from the edge. Inside gaps require a nearby matching sample.
+export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: number[] = []) {
+  const count = data.length / 4
+  const queue = new Int32Array(count)
+  const seen = new Uint8Array(count)
+  function accept(p: number) {
+    const i = p * 4
+    const a = data[i + 3]
+    if (seen[p] || !a || a >= 230) return false
+    const hi = Math.max(data[i], data[i + 1], data[i + 2])
+    const lo = Math.min(data[i], data[i + 1], data[i + 2])
+    if (a > 8 && hi - lo > 145) return false
+    if (a > 120 && (hi - lo > 115 || lo < 100)) return false
+    seen[p] = 1
+    return true
+  }
+  let end = 0
+  let edges = 0
+  for (let p = 0; p < count; p++) {
+    if (p >= width && p < count - width && p % width && p % width !== width - 1) continue
+    if (!accept(p)) continue
+    queue[end++] = p
+    if (data[p * 4 + 3] > 8) edges++
+  }
+  if (edges < width + count / width) return clearDraftHaze(data, width)
+  end = flood(queue, width, end, accept)
+  // Compare enclosed holes to the exterior, never to a previously found hole.
+  const hole = new Int32Array(count)
+  function nearby(p: number) {
+    const x = p % width
+    for (let dy = -32; dy <= 32; dy += 4) {
+      for (let dx = -32; dx <= 32; dx += 4) {
+        if (x + dx < 0 || x + dx >= width) continue
+        const q = p + dy * width + dx
+        if (seen[q] !== 1) continue
+        let diff = 0
+        for (let c = 0; c < 4; c++) diff = Math.max(diff, Math.abs(data[p*4+c] - data[q*4+c]))
+        if (diff <= 18) return true
+      }
+    }
+    return false
+  }
+  // Nearly opaque cream patches can be fur or glass. Flag compact gaps without erasing them.
+  function check(p: number) {
+    if (seen[p]) return false
+    const i = p*4
+    const a = data[i+3]
+    if (a < 230 || a > 245 || data[i+2] < 135 || data[i] - data[i+2] > 55 ||
+        data[i] < data[i+1] || data[i+1] < data[i+2]) return false
+    seen[p] = 2
+    return true
+  }
+  for (let p = 0; p < count; p++) {
+    if (seen[p]) continue
+    const uncertain = check(p)
+    if (!uncertain && !accept(p)) continue
+    hole[0] = p
+    const n = flood(hole, width, 1, uncertain ? check : accept)
+    let sum = 0
+    for (let k = 0; k < n; k++) {
+      seen[hole[k]] = 2
+      sum += hole[k] % width
+    }
+    if (n < 4) continue
+    let matches = 0
+    const step = Math.max(1, Math.floor(n/16))
+    for (let k = 0; k < n; k += step) if (nearby(hole[k])) matches++
+    if (!uncertain && matches >= Math.ceil(n/step)*0.75) {
+      queue.set(hole.subarray(0,n), end)
+      end += n
+      continue
+    }
+    if (n >= 25 && n < 1000 && matches) spots.push(Math.floor(hole[Math.floor(n/2)]/width)*width + Math.round(sum/n))
+  }
+  // Keep antialiasing beside solid ink. Only the original opaque pixels
+  // anchor this ring, so a soft fringe cannot grow into the background.
+  function inkNeighbours(p: number) {
+    let n = 0
+    const x = p % width
+    for (let row = p - width; row <= p + width; row += width) {
+      if (row < 0 || row >= count) continue
+      for (let dx = x ? -1 : 0; dx <= (x === width - 1 ? 0 : 1); dx++) {
+        if (data[(row + dx) * 4 + 3] >= 230) n++
+      }
+    }
+    return n
+  }
+  let removed = 0
+  for (let j = 0; j < end; j++) {
+    const i = queue[j] * 4
+    const neighbours = data[i + 3] > 40 ? inkNeighbours(queue[j]) : 0
+    if (neighbours) {
+      data[i + 3] *= Math.min(1, neighbours / 5)
+      continue
+    }
+    data.fill(0, i, i + 4)
+    removed++
+  }
+  return removed
 }

@@ -23,12 +23,13 @@ export function Start({
   const [drawings, set] = useState<Draft[]>([]),
     [active, pick] = useState(0)
   const [error, fail] = useState('')
+  const top = character && game?.camera === 'top-down'
   async function draw() {
     wait(true)
     fail('')
     try {
       const view = game?.camera || game?.view || 'side'
-      const bytes = await window.studio.generate({ character, text: view + ' view. ' + description.trim() })
+      const bytes = await window.studio.generate(top ? {turn:{},text:description.trim()} : { character, text: view + ' view. ' + description.trim() })
       await show(bytes, description.trim())
     } catch (e) {
       fail(message(e))
@@ -53,7 +54,7 @@ export function Start({
         <h1 style={{ fontSize: 24 }}>어떤 {character ? '캐릭터를' : '소품을'} 그릴까요?</h1>
         <i />
         <History
-          kind={character ? 'character' : 'prop'}
+          kind={top ? 'turn' : character ? 'character' : 'prop'}
           busy={busy}
           fail={fail}
           load={async (m, data) => {
@@ -82,14 +83,14 @@ export function Start({
           <Running />
         ) : (
           <button className="primary" disabled={!description.trim()} onClick={draw}>
-            {error ? '다시 그리기' : '시안 세 장 그리기'}
+            {error ? '다시 그리기' : top ? '네 방향 서기 그리기' : '시안 세 장 그리기'}
           </button>
         )}
       </div>
       {error && <p role="alert">{error}</p>}
       {(busy || current) && (
         <div className="drafts">
-          {[0, 1, 2].map((i) => {
+          {(top ? [0] : [0, 1, 2]).map((i) => {
             const d = drawings[i]
             return (
               <button
@@ -116,12 +117,12 @@ export function Start({
       )}
       {current && !busy && (
         <div className="row decision">
-          <b>{String.fromCharCode(65 + active)} 선택</b>
+          <b>{top ? '네 방향 서기' : String.fromCharCode(65 + active)+' 선택'}</b>
           {current.picture.width} × {current.picture.height} px
-          {drawings.length < 3 && <span>세 장 중 {drawings.length}장만 도착했습니다.</span>}
+          {!top && drawings.length < 3 && <span>세 장 중 {drawings.length}장만 도착했습니다.</span>}
           <i />
           <button className="primary" onClick={() => create(title, current.picture, current.bytes, true)}>
-            기준 그림으로 고르기 →
+            {top ? '네 방향으로 나누기' : '기준 그림으로 고르기'} →
           </button>
         </div>
       )}

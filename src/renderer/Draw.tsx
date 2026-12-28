@@ -51,18 +51,20 @@ const tools = {
 type Tool = keyof typeof tools
 const colors = ['#482936', '#b95b39', '#ffedcd', '#e8574e', '#ffca60', '#51c5b4']
 const papers = ['#f1eadd', '#ffffff', '#302939', 'transparent']
-export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }) {
+export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Session; onBusy: (v: boolean) => void }) {
   const { doc, picture } = s,
     layer = doc.layers[0],
     h = doc.game?.screenHeight ?? 1080
-  const [tool, pick] = useState<Tool>(doc.ui || doc.stage ? 'spark' : 'brush'),
-    [size, resize] = useState(14),
+  const [tool, pick] = useState<Tool>(eraseAt ? 'erase' : doc.ui || doc.stage || doc.turn ? 'spark' : 'brush'),
+    [size, resize] = useState(eraseAt ? 4 : 14),
     [opacity, fade] = useState(100)
   const [color, tint] = useState(colors[0]),
-    [paper, bg] = useState(papers[0])
-  const [zoom, scale] = useState(Math.min(doc.ui ? 4 : 1, 576 / picture.height, 740 / picture.width))
+    [paper, bg] = useState(eraseAt ? papers[2] : papers[0])
+  const [zoom, scale] = useState(eraseAt ? 6 : Math.min(doc.ui ? 4 : 1, 576 / picture.height, 740 / picture.width))
   const [tolerance, threshold] = useState(26)
-  const [pan, move] = useState([0, 0])
+  const [pan, move] = useState(eraseAt
+    ? [(picture.width / 2 - eraseAt[0]) * zoom, (picture.height / 2 - eraseAt[1]) * zoom]
+    : [0, 0])
   const ref = useRef<HTMLCanvasElement>(null)
   const redraw = useRedraw(s, () => pick('brush'))
   const selecting = tool === 'spark'
@@ -181,7 +183,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
           <i />
           <small>{+(10800 / h).toFixed(1)}%로 보기</small>
         </h3>
-        <div className="forest">
+        <div className={doc.turn ? 'forest topFloor' : 'forest'}>
           <div style={{ height: (doc.outputHeight / h) * (picture.height / doc.height) * 100 + '%' }}>
             {layer.visible && (
               <Picture source={preview?.next ?? picture} height={(108 * doc.outputHeight) / h} />

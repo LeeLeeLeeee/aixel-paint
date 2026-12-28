@@ -1,5 +1,5 @@
 import { piece, type Piece } from '../shared/ui'
-import { imagesOf, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
+import { type Facing, imagesOf, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
 
 export function canvas(width: number, height: number, source?: CanvasImageSource) {
   const c = document.createElement('canvas')
@@ -25,6 +25,8 @@ export async function decode(bytes: Uint8Array) {
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
 type Action = MotionData['kind']
 type Snapshot = {
+  dir: Facing
+  turn: Painting['turn']
   ui: Painting['ui']
   stage: Painting['stage']
   scene: Painting['scene']
@@ -82,7 +84,10 @@ export class Session {
   weapon = ''
   // Pictures the user left touching the edge. A redrawn cut has a new id and is checked again.
   ignored = new Set<string>()
+  dir: Facing = 's'
+  get view() { return this.doc.turn?.find(t => t.dir === this.dir) }
   get motion() {
+    if (this.view) return this.view.walk
     return this.doc.motions.find((m) => m.kind === this.active)
   }
   get frames() {
@@ -97,10 +102,10 @@ export class Session {
   uiKey:Piece='bubble'
   get selectedPiece(){return this.doc.ui?.parts[this.uiKey]}
   get cut() {
-    return this.selectedPiece?.id ?? this.motion?.frames[this.selected]?.id ?? this.doc.id
+    return this.selectedPiece?.id ?? this.motion?.frames[this.selected]?.id ?? this.view?.id ?? this.doc.id
   }
   get picture() {
-    return this.image(this.selectedPiece?.image) ?? this.frames[this.selected] ?? this.base
+    return this.image(this.selectedPiece?.image) ?? this.frames[this.selected] ?? this.image(this.view?.image) ?? this.base
   }
   select(index: number) {
     if (this.selected === index) return
@@ -131,7 +136,7 @@ export class Session {
         })
       )
       const session = new Session(doc, images)
-      session.active = doc.motions[0]?.kind ?? 'jump'
+      session.active = doc.turn ? 'walk' : doc.motions[0]?.kind ?? 'jump'
       session.saved = new Set(Object.keys(pictures))
       session.sent = sent
       return session
@@ -167,6 +172,7 @@ export class Session {
   }
   private snapshot(): Snapshot {
     return {
+      dir: this.dir, turn: structuredClone(this.doc.turn),
       ui: structuredClone(this.doc.ui),
       stage: structuredClone(this.doc.stage),
       scene: structuredClone(this.doc.scene),
@@ -187,8 +193,13 @@ export class Session {
   }
   edit(c: HTMLCanvasElement) {
     this.remember()
-    const target = this.selectedPiece ?? this.motion?.frames[this.selected] ?? this.doc.layers[0]
+    const target = this.selectedPiece ?? this.motion?.frames[this.selected] ?? this.view ?? this.doc.layers[0]
     target.image = this.add(c)
+    if ('spots' in target && target.spots?.length) {
+      const ctx = c.getContext('2d')!
+      target.spots = target.spots.filter(([x,y]) => ctx.getImageData(x, y, 1, 1).data[3] > 0)
+    }
+    if (this.dir==='s' && target===this.view) this.doc.layers[0].image = target.image
     this.changed()
   }
   undo(redo = false) {
@@ -200,6 +211,8 @@ export class Session {
     const now = this.doc.ui
     this.doc.ui = snapshot.ui && now ? { ...snapshot.ui, text: now.text, reference: now.reference } : snapshot.ui
     this.uiKey = piece.options.find(k => snapshot.ui?.parts[k]?.id === snapshot.cut) ?? this.uiKey
+    this.dir = snapshot.dir
+    this.doc.turn = snapshot.turn
     this.doc.stage = snapshot.stage
     this.doc.scene = snapshot.scene
     this.images = snapshot.images

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { z } from 'zod'
-import { crops, motionKind, stageKind, type StageKind, id, part, type Part, type RequestArt } from '../shared/model'
+import { facing, crops, motionKind, stageKind, type StageKind, id, part, type Part, type RequestArt } from '../shared/model'
 
 function jumpPrompt() {
   return 'Use image_gen once. Create one sprite sheet of the EXACT character in the first reference. Exactly FIVE figures on a 1536x1024 transparent sheet in a precise THREE columns by TWO rows grid. Top row three poses, bottom row two poses directly below the first and second, leave bottom right square EMPTY. Center each complete figure in its cell, feet at 86% cell height. Same head size, eye shape, facial markings, outline thickness, outfit, bag and colors in every frame, same side view, same scale. Leave transparent margin all around EACH figure including tail. No shadows, ground, motion marks, dividers, numbers or text. First inspect the reference. Only animate the hanging features it actually has (large tail, scarf, bag or other loose accessories). Ignore all instructions for absent features. Never add them. Use strong follow-through. Make the silhouette of the tail visibly change, bending from its root, retaining markings and volume. In reading order: 1 crouched in anticipation knees compressed, tail arched high; 2 pushing off, upward stretch, hind leg extended, tail bends DOWN in a low long sweep with its tip near feet, scarf and bag lag DOWN; 3 apex legs tucked, paws high, tail fans out horizontally behind, scarf and bag float out; 4 descending, boots reaching forwards, tail bends almost VERTICAL UP with tip above head, scarf and bag lift UP; 5 landing both boots down, body squashed, tail swings low and flattens behind, scarf and bag settle.'
@@ -83,6 +83,7 @@ const request = z.object({
   stage: z.object({ kind: stageKind, ref: z.instanceof(Uint8Array).optional() }).optional(),
   background: z.object({ part, ref: z.instanceof(Uint8Array).optional() }).optional(),
   motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array) }).optional(),
+  turn: z.object({dir:facing.optional(), walk:z.boolean().optional(), ref:z.instanceof(Uint8Array).optional(), beat:z.instanceof(Uint8Array).optional()}).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
   edit: z.object({ cut: id, crops: crops.optional(), repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
@@ -110,7 +111,7 @@ async function results(thread: string, since: number, limit: number) {
 }
 
 export async function generate(input: RequestArt, signal: AbortSignal) {
-  const { text, edit, character, motion, background, stage, ui } = request.parse(input)
+  const { text, edit, turn, character, motion, background, stage, ui } = request.parse(input)
   const cwd = await mkdtemp(join(tmpdir(), 'paint-'))
   try {
     const args = [
@@ -141,18 +142,18 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
       '-c',
       'developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."'
     ]
-    if (edit || motion || ui?.ref || stage?.ref || background?.ref)
+    if (edit || motion || turn?.ref || ui?.ref || stage?.ref || background?.ref)
       for (const [name, bytes] of Object.entries(
         edit
           ? { source: edit.source, mask: edit.mask }
-          : { reference: ui?.ref ?? stage?.ref ?? motion?.ref ?? background?.ref }
+          : { reference: turn?.ref ?? ui?.ref ?? stage?.ref ?? motion?.ref ?? background?.ref, beat: turn?.beat }
       )) {
         if (!bytes) continue
         const file = join(cwd, name + '.png')
         await writeFile(file, bytes)
         args.push('-i', file)
       }
-    const prompt = ui ? uiPrompt(ui.key) : stage
+    const prompt = turn ? turnPrompt(turn) : ui ? uiPrompt(ui.key) : stage
       ? stagePrompt(stage.kind)
       : background
         ? backgroundPrompt(background.part)
@@ -192,7 +193,7 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
     child.stdin.end(prompt + margin + '\nOnly draw. The following is a description of the art:\n' + text)
     await closed
     signal.throwIfAborted()
-    const pictures = await results(thread, since, edit || motion || ui || stage || background ? 1 : 3)
+    const pictures = await results(thread, since, edit || motion || turn || ui || stage || background ? 1 : 3)
     if (!pictures.length)
       throw Error(reason || '받은 PNG가 없습니다. Codex 로그인과 이미지 생성 권한을 확인해 주세요.')
     return pictures
@@ -204,4 +205,19 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
   } finally {
     await rm(cwd, { recursive: true, force: true })
   }
+}
+
+function turnPrompt({dir,walk,beat}:NonNullable<RequestArt['turn']>) {
+  const common = 'Use image_gen once. Smooth original full-body 2D top-down game art, camera about 25 degrees above eye level. True transparent PNG, no background, fog, shadow on the ground, text or grid lines. Keep every limb and accessory inside its cell with transparent margins. Carry items in the same anatomical hand even as the character turns. '
+  if (!dir) return common + 'Square sheet of FOUR neutral standing views of the SAME character in a 2x2 equal grid. Top left FRONT facing viewer, top right BACK facing away, bottom left facing screen LEFT, bottom right facing screen RIGHT. Match height, face, colours, markings and line weight. Both feet on the same baseline within each cell.'
+  const angle = {s:'FRONT facing viewer', n:'BACK facing away, no face', w:'LEFT profile facing screen left',e:'RIGHT profile facing screen right'}[dir]
+  const place = {s:'upper left',n:'upper right',w:'lower left',e:'lower right'}[dir]
+  const ref = common + 'Match only the '+place+' character in reference 1. Keep the same '+angle+' view throughout. '
+  if (!walk) return ref+'One square standing pose, both feet on the same baseline. No other views.'
+  const rhythm = beat ? 'Reference 2 shows FOOT TIMING only. Never copy its direction. ' : ''
+  const hint = {s:'The right foot lands on screen left in frame 1, the left foot on screen right in frame 5.',
+    n:'Show a raised sole on screen left behind the planted boot in row 1. In row 2 only the sole on screen right is lifted.',
+    w:'Frame 1 near leg goes back, far leg reaches left, near arm forward. Frame 5 near leg reaches left, far leg back, near arm back.',
+    e:'Frame 1 near leg reaches right, far leg back, near arm back. Frame 5 near leg goes back, far leg reaches right, near arm forward.'}[dir]
+  return ref+rhythm+'Wide sheet of eight walking frames, four equal columns by two rows. No turns. Consistent scale. Frames 1–4 anatomical RIGHT foot reaches forward, plants, bears weight as left passes, pushes off. Frames 5–8 MUST REVERSE FEET, LEFT foot reaches forward, plants, bears weight as right passes, pushes off. '+hint+' Swing the arms opposite the legs. Tail and accessories follow the motion slightly late. Do not repeat frame 1 at the end.'
 }

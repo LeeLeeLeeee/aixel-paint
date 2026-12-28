@@ -131,7 +131,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 9, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 10, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -628,4 +628,52 @@ it('opens a v7 kit and sends twelve smooth UI pictures without the preview scene
   expect(Object.keys(manifest.files).sort()).toEqual(
     ['asset.json', ...piece.options.map((name) => name + '.png')].sort()
   )
+})
+
+it('keeps the other three views intact when replacing a walk and mirrors only by choice', () => {
+  const { doc, work, bytes, dir } = fixture()
+  doc.kind = 'character'
+  doc.placement = undefined
+  doc.ground = [1, 2]
+  doc.turn = (['s', 'e', 'n', 'w'] as const).map((dir, i) => ({
+    dir,
+    id: randomUUID(),
+    image: i ? randomUUID() : doc.original,
+    foot: [1, 2],
+    walk: {
+      id: randomUUID(),
+      kind: 'walk',
+      scale: 100,
+      frames: Array.from({ length: 8 }, () => ({
+        id: randomUUID(),
+        image: randomUUID(),
+        foot: [1, 2] as [number, number],
+        stride: 10,
+        ms: 120
+      }))
+    }
+  }))
+  const images = doc.turn.flatMap(v => [v.image, ...v.walk!.frames.map(f => f.image)])
+  const pictures = Object.fromEntries(images.slice(1).map(id => [id, bytes]))
+  doc.revision = work.save(doc, pictures, bytes)
+  expect(readWork({ schemaVersion: 9, drawing: doc }).turn).toEqual(doc.turn)
+  const directions = () => JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8')).directions
+  const png = (name: string) => readFileSync(join(dir, name + '.png'))
+  work.send(doc.revision)
+  expect(directions()).toMatchObject({ base: 's', drawn: ['s', 'e', 'n', 'w'], flip: {} })
+  const others = ['기준그림', '기준그림-e', '기준그림-n', '기준그림-w', '걷기', '걷기-e', '걷기-w']
+  const before = others.map(png)
+  const back = png('걷기-n')
+  const cut = doc.turn[2].walk!.frames[7]
+  cut.image = randomUUID()
+  const picture = PNG.sync.read(bytes)
+  picture.data.fill(120)
+  doc.revision = work.save(doc, { [cut.image]: PNG.sync.write(picture) }, bytes)
+  work.send(doc.revision)
+  expect(png('걷기-n')).not.toEqual(back)
+  expect(others.map(png)).toEqual(before)
+  doc.turn[3].flip = true
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  expect(directions()).toMatchObject({ drawn: ['s', 'e', 'n'], flip: { w: 'e' } })
 })

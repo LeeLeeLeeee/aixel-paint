@@ -35,7 +35,10 @@ export function footLimit(doc:{width:number;height:number;outputWidth:number;out
     doc.outputHeight-1+Math.floor((pad?.bottom??0)*doc.outputHeight/doc.height)
   ]
 }
-const cut=z.object({id,image:id,pad:padding.optional(),foot,ms:z.number().int().min(20).max(2000)})
+export const facing=z.enum(['s','e','n','w'])
+export type Facing=z.infer<typeof facing>
+const spots=z.array(foot).optional()
+const cut=z.object({id,image:id,spots,pad:padding.optional(),foot,ms:z.number().int().min(20).max(2000)})
 const jump=z.object({
   id,kind:z.literal('jump'),scale:z.number().int().min(60).max(140),airMs:z.number().int().min(1).max(10000),
   frames:z.array(cut).length(5)
@@ -63,14 +66,21 @@ export const stageNames={platform:'발판',item:'아이템',spark:'줍기 반짝
 const stage=z.object({kind:stageKind,lengths:z.array(z.number().int().min(3).max(8)).max(6).optional(),prompt:z.string().max(1200).optional(),size:z.number().int().min(3).max(512),reference:z.string().max(80).optional()})
   .refine(p=>p.kind==='platform'?p.size<=8:p.size>=16)
 export type StageData=z.infer<typeof stage>
+const view=z.object({dir:facing,id,image:id,foot,spots,walk:walk.optional(),flip:z.boolean().optional()})
+export type View=z.infer<typeof view>
 const documentShape = z.object({
+  turn:z.array(view).length(4).optional(),
   kind:z.enum(['prop','character','background','stage','ui']),ui:ui.optional(),stage:stage.optional(),scene:scene.optional(),ground:foot.optional(),
   motions:z.array(motion).refine(ms=>new Set(ms.map(m=>m.kind)).size===ms.length), id, name: z.string().trim().min(1).max(80), width: size, height: size,
   outputWidth: size, outputHeight: size, game: profile.optional(), original: id,
   placement:placement.optional(), flat:z.boolean().optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
 })
-export const painting=documentShape.refine(d=>(d.kind==='ui')===!!d.ui && (d.kind==="background")===!!d.scene && (d.kind==="stage")===!!d.stage)
-const oldPainting=documentShape.omit({ui:true,stage:true,scene:true,kind:true,ground:true,motions:true}).extend({
+export const painting=documentShape.refine(({turn,kind,layers,motions})=>{
+  if(!turn)return true
+  return kind==='character' && !motions.length && turn[0].image===layers[0].image &&
+    turn.every((t,i)=>t.dir===facing.options[i] && (!t.flip||t.dir==='e'||t.dir==='w')) && turn.filter(t=>t.flip).length<=1
+}).refine(d=>(d.kind==='ui')===!!d.ui && (d.kind==="background")===!!d.scene && (d.kind==="stage")===!!d.stage)
+const oldPainting=documentShape.omit({turn:true,ui:true,stage:true,scene:true,kind:true,ground:true,motions:true}).extend({
   character:z.boolean().optional(),jump:jump.omit({kind:true}).extend({ground:foot}).optional()
 })
 export function migrate(raw:unknown):Painting{
@@ -82,10 +92,11 @@ export function migrate(raw:unknown):Painting{
 }
 export type Painting = z.infer<typeof painting>
 export function motionFrames(doc:Painting){
+  if(doc.turn)return doc.turn.flatMap(t=>t.walk?.frames??[])
   return doc.motions.flatMap(m=>m.frames.map(f=>f))
 }
 export function imagesOf(doc:Painting){
-  return new Set([...Object.values(doc.ui?.parts??{}).map(p=>p.image),doc.original,doc.layers[0].image,...motionFrames(doc).map(f=>f.image),...(doc.scene?.planes.flatMap(p=>p.image?[p.image]:[])??[])])
+  return new Set([...(doc.turn?.map(t=>t.image)??[]),...Object.values(doc.ui?.parts??{}).map(p=>p.image),doc.original,doc.layers[0].image,...motionFrames(doc).map(f=>f.image),...(doc.scene?.planes.flatMap(p=>p.image?[p.image]:[])??[])])
 }
 export type Layer = z.infer<typeof layer>
 export type Pictures = Record<string, Uint8Array>
@@ -96,7 +107,7 @@ export interface Book {
 }
 export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:coord})).min(1).max(8)
 export type Crop=z.infer<typeof crops>[number]
-export type RequestArt={ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={turn?:{dir?:Facing;walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
@@ -117,8 +128,8 @@ declare global {
   interface Window { studio: Studio }
 }
 
-export const archiveKind=z.enum(['ui','prop','character','sheet','edit','background',...stageKind.options])
+export const archiveKind=z.enum(['turn','ui','prop','character','sheet','edit','background',...stageKind.options])
 export type ArtKind=z.infer<typeof archiveKind>
-export const entry=z.object({id,kind:archiveKind,ui:batch.optional(),reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),crops:crops.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
+export const entry=z.object({id,kind:archiveKind,dir:facing.optional(),ui:batch.optional(),reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),crops:crops.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
 export type Entry=z.infer<typeof entry>
 export type ArtResult={pictures:Uint8Array[];edit?:{crops?:Crop[];source:Uint8Array;mask:Uint8Array}}

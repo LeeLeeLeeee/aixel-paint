@@ -1,3 +1,5 @@
+import { Turn } from './Turn'
+import { newTurn } from './turnSheet'
 import { UiKit, newUi } from './UiKit'
 import { pixels } from './uiScene'
 import { matchTail, tailGap, tailOverlap, tailShowsThrough } from '../core/ui'
@@ -51,6 +53,14 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   const target = book?.games.find((p) => p.gameId === game)
   const start = (s: Session) => open(s, book?.works ?? [])
   function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
+    if (character && target?.camera === 'top-down') {
+      try {
+        const turn = newTurn(name, c, target)
+        start(turn)
+        turn.changed()
+      } catch (e) { fail(message(e)) }
+      return
+    }
     const s = Session.create(name, c, target, bytes)
     if (character) {
       s.doc.kind = 'character'
@@ -99,8 +109,8 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                 소품
               </button>
               <button
-                disabled={drawing || target?.view === 'top'}
-                title="옆모습 게임에서 쓸 수 있습니다"
+                disabled={drawing || (target?.view === 'top' && target.camera !== 'top-down')}
+                title="옆모습과 탑다운 게임에서 쓸 수 있습니다"
                 className={character ? 'active' : ''}
                 onClick={() => {
                   pick(undefined)
@@ -139,7 +149,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
           {!book && <small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>}
           {book && (
             <>
-              {!stage && (
+              {!stage && !(character && target?.camera === "top-down") && (
                 <>
                   <label className="file" inert={drawing}>
                     PNG 열기
@@ -205,7 +215,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
               />
             ) : (
               <Start
-                key={book.name + character}
+                key={book.name + character + game}
                 character={character}
                 create={create}
                 game={target}
@@ -240,7 +250,8 @@ function Thumb({ bytes }: { bytes: Uint8Array }) {
 function Editor({ s, back, works }: { works: Book['works']; s: Session; back: () => void }) {
   useSyncExternalStore(s.subscribe, s.get)
   const [busy, set] = useState(false)
-  const [page, tab] = useState(s.doc.ui ? 'ui' : s.doc.stage ? 'stage' : 'draw'),
+  const [eraseAt, focus] = useState<[number, number]>()
+  const [page, tab] = useState(s.doc.turn ? 'turn' : s.doc.ui ? 'ui' : s.doc.stage ? 'stage' : 'draw'),
     [pending, hold] = useState(false)
   const doc = s.doc
   const check = page === 'check'
@@ -320,7 +331,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   }, [s, pending])
   return (
     <main inert={busy}>
-      <header inert={(!!doc.stage || !!doc.ui) && pending}>
+      <header inert={(!!doc.stage || !!doc.ui || !!doc.turn) && pending}>
         <button disabled={pending} title="내 그림" onClick={() => leave()}>
           <Icon name="back" />
         </button>
@@ -346,6 +357,12 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
             <button disabled={!s.selectedPiece} className={page === 'draw' ? 'active' : ''} onClick={() => tab('draw')}>그리기</button>
             <button className={page === 'ui' ? 'active' : ''} onClick={() => tab('ui')}>한 벌 맞추기</button>
             <button className={page === 'preview' ? 'active' : ''} onClick={() => tab('preview')}>게임에서 보기</button>
+          </>
+        ) : doc.turn ? (
+          <>
+            <button disabled={s.view?.flip} className={page === 'draw' ? 'active' : ''} onClick={()=>{focus(undefined);tab('draw')}}>그리기</button>
+            <button className={page === 'turn' ? 'active' : ''} onClick={()=>{s.select(-1);tab('turn')}}>방향</button>
+            <button className={page === 'walk' ? 'active' : ''} onClick={()=>{s.select(s.view?.walk ? Math.max(0,s.selected) : -1);tab('walk')}}>걷기</button>
           </>
         ) : doc.stage ? (
           <>
@@ -404,7 +421,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
             {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '한 벌 보내기'}
           </button>
         )}
-        {!doc.ui && !doc.stage && !doc.scene && !check && (
+        {!doc.turn && !doc.ui && !doc.stage && !doc.scene && !check && (
           <button className="primary" disabled={pending} onClick={() => preview()}>
             {doc.kind === 'character' && !doc.motions.length
               ? '동작 만들기'
@@ -436,6 +453,8 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           </div>
           {page === 'draw' && s.selectedPiece && <Draw key={s.cut} s={s} onBusy={hold} />}
         </>
+      ) : doc.turn && page !== 'draw' ? (
+        <Turn s={s} walk={page==='walk'} hold={hold} tab={tab} focus={focus}/>
       ) : doc.stage && page !== 'draw' ? (
         <Stage
           works={works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === doc.game?.gameId && w.id !== doc.id)}
@@ -446,7 +465,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
       ) : doc.scene ? (
         <Background s={s} hold={hold} heroes={works.filter((w) => w.hero)} />
       ) : page === 'draw' ? (
-        <Draw key={s.cut} s={s} onBusy={hold} />
+        <Draw key={s.cut} s={s} onBusy={hold} eraseAt={eraseAt} />
       ) : doc.kind === 'character' ? (
         <Motion
           s={s}
