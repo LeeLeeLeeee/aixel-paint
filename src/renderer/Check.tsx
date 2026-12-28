@@ -109,7 +109,22 @@ export function Check({ s, onBusy }: { s: Session; onBusy: (value: boolean) => v
     if (!v) return
     d.outputHeight = clamp(v, 1, Math.min(d.height, Math.floor((4096 * d.height) / d.width)))
     d.outputWidth = Math.max(1, Math.round((d.width * d.outputHeight) / d.height))
-    d.placement = undefined
+    if (d.placement) {
+      const fx = d.outputWidth / w,
+        fy = d.outputHeight / h
+      const left = clamp(x * fx, 0, d.outputWidth - 1),
+        top = clamp(y * fy, 0, d.outputHeight - 1)
+      d.placement = {
+        ...d.placement,
+        anchor: [clamp(ax * fx, 0, d.outputWidth), clamp(ay * fy, 0, d.outputHeight)],
+        collision: {
+          x: left,
+          y: top,
+          width: clamp(width * fx, 1, d.outputWidth - left),
+          height: clamp(height * fy, 1, d.outputHeight - top)
+        }
+      }
+    }
     s.changed()
   }
   return (

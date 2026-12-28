@@ -42,7 +42,7 @@ export function edition(root: string, libraryId: string, key: string) {
   return { version: m.exportVersion }
 }
 
-export function publish(root: string, libraryId: string, value: Painting, src: Buffer) {
+export function publish(root: string, libraryId: string, value: Painting, src: Buffer, sent = 0) {
   const doc = painting.parse(value),
     { outputWidth: w, outputHeight: h, game, id: key, placement } = doc
   if (!doc.layers[0].visible || !placement) throw Error('그림과 바닥 위치를 확인해 주세요.')
@@ -71,7 +71,7 @@ export function publish(root: string, libraryId: string, value: Painting, src: B
     'prop.png': PNG.sync.write(png),
     'prop.json': json(prop)
   }
-  const version = (edition(root, libraryId, key)?.version ?? 0) + 1
+  const version = Math.max(edition(root, libraryId, key)?.version ?? 0, sent) + 1
   const manifest = {
     version: 2,
     libraryId,

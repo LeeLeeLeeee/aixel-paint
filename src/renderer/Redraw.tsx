@@ -11,6 +11,7 @@ type Answer = {
   proposal: Uint8ClampedArray
   mask: Uint8ClampedArray
   cut?: ReturnType<typeof clippedChanges>
+  wide?: boolean
 }
 export function useRedraw(s: Session, brush: () => void) {
   const { picture } = s,
@@ -58,6 +59,8 @@ export function useRedraw(s: Session, brush: () => void) {
       const [bytes] = await window.studio.generate({ text, edit: { source, mask: stencil } })
       const generated = await decode(bytes)
       if (cancelled.current) throw Error('그리기를 멈췄습니다.')
+      if (Math.abs((generated.width * height) / (generated.height * width) - 1) > 0.01)
+        throw Error('받은 그림의 가로세로 비율이 달라 겹칠 수 없습니다. 다시 부탁해 주세요.')
       const base = read(picture),
         proposal = read(canvas(width, height, generated))
       clearEditHaze(base, proposal)
@@ -74,7 +77,7 @@ export function useRedraw(s: Session, brush: () => void) {
       new Uint32Array(answer.base.buffer),
       new Uint32Array(read(picture).buffer),
       new Uint32Array(answer.proposal.buffer),
-      answer.mask,
+      answer.wide && answer.cut ? answer.cut.mask : answer.mask,
       pick === 'ai'
     )
     const next = canvas(width, height)
@@ -114,7 +117,11 @@ export function useRedraw(s: Session, brush: () => void) {
             제안 적용
           </p>
           <input type="range" aria-label="전후 비교" value={split} onChange={(e) => slide(+e.target.value)} />
-          <b>✓ 선택 밖 변경 없음</b>
+          {answer?.wide && cut ? (
+            <b>선택 밖 {cut.added.toLocaleString()}픽셀까지 넓힘</b>
+          ) : (
+            <b>✓ 선택 밖 변경 없음</b>
+          )}
           <p>바뀔 곳 {result.changed.toLocaleString()}픽셀</p>
           {cut && (
             <>
@@ -122,12 +129,12 @@ export function useRedraw(s: Session, brush: () => void) {
               <button
                 className="hot"
                 onClick={() => {
-                  set({ ...answer, mask: cut.mask, cut: undefined })
+                  set({ ...answer, wide: !answer.wide })
                   choose(undefined)
                   slide(0)
                 }}
               >
-                잘린 곳까지 넓히기
+                {answer.wide ? '칠한 범위로 되돌리기' : `잘린 곳까지 넓히기 (+${cut.added.toLocaleString()}픽셀)`}
               </button>
             </>
           )}
@@ -194,5 +201,5 @@ export function useRedraw(s: Session, brush: () => void) {
       )}
     </div>
   )
-  return { layer, marks: cut?.marks, busy, result, panel, error, size, mark, split }
+  return { layer, marks: answer?.wide ? undefined : cut?.marks, busy, result, panel, error, size, mark, split }
 }

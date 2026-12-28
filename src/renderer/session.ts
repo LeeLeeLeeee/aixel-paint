@@ -31,6 +31,7 @@ export class Session {
   private pending = false
   private busy?: Promise<void>
   private timer?: number
+  private since = 0
   private version = 0
   private listeners = new Set<() => void>()
   subscribe = (fn: () => void) => {
@@ -79,7 +80,10 @@ export class Session {
         original,
         outputWidth: Math.max(1, Math.round((width * outputHeight) / height)),
         outputHeight,
-        layers: [{ name: '그림', visible: true, locked: false, image: original }],
+        // Export the colors shown on screen: a PNG may carry a color profile that the exporter ignores.
+        layers: [
+          { name: '그림', visible: true, locked: false, image: bytes ? crypto.randomUUID() : original }
+        ],
         revision: 0
       },
       c,
@@ -106,11 +110,18 @@ export class Session {
     this.changed()
   }
   changed() {
+    // Quick strokes keep pushing the timer back, so save at least every two seconds.
+    if (!this.pending) this.since = Date.now()
     this.pending = true
     this.status = '저장 중'
     clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => void this.flush().catch(() => {}), 360)
+    const wait = Math.max(0, Math.min(360, this.since + 2000 - Date.now()))
+    this.timer = window.setTimeout(() => void this.flush().catch(() => {}), wait)
     this.notify()
+  }
+  discard() {
+    clearTimeout(this.timer)
+    this.pending = false
   }
   async flush() {
     clearTimeout(this.timer)

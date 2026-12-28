@@ -57,6 +57,7 @@ it('widens only through connected strong changes and detects a new hand edit the
   const mask = alphas(255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 0, 0)
   const cut = clippedChanges(base, ai, mask, 5)!
   expect(cut.marks).toHaveLength(1)
+  expect(cut.added).toBe(4)
   expect(cut.mask).toEqual(alphas(255, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 0, 0, 0))
   expect(clippedChanges(base, ai, cut.mask, 5)).toBeUndefined()
   const before = new Uint32Array(base.buffer),
@@ -67,4 +68,9 @@ it('widens only through connected strong changes and detects a new hand edit the
   expect(merge.pixels[2]).toBe(3)
   ai[3] = 7
   expect(clippedChanges(base, ai, mask, 5)).toBeUndefined()
+})
+it('clears faint haze without entering a solid body of the same color', () => {
+  const data = Uint8ClampedArray.from([5, 5, 255, 255].flatMap((a) => [200, 40, 40, a]))
+  expect(clearBackground(data, 4, 0, 26)).toBe(2)
+  expect(data[2 * 4 + 3]).toBe(255)
 })

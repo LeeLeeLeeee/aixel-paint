@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
   lstatSync,
   realpathSync
@@ -24,8 +25,13 @@ function read(path: string): unknown {
 
 function atomic(path: string, contents: string | Uint8Array) {
   const temp = path + '.' + randomUUID()
-  writeFileSync(temp, contents, { flag: 'wx', flush: true })
-  renameSync(temp, path)
+  try {
+    writeFileSync(temp, contents, { flag: 'wx', flush: true })
+    renameSync(temp, path)
+  } catch (e) {
+    rmSync(temp, { force: true })
+    throw e
+  }
 }
 
 export function createLibrary(root: string) {
@@ -61,11 +67,16 @@ export function book(root: string): Book {
     if (!entry.isDirectory() || !id.safeParse(entry.name).success) continue
     const dir = join(root, 'paintings', entry.name)
     if (!existsSync(join(dir, 'work.json'))) continue
-    const doc = painting.parse(read(join(dir, 'work.json')))
+    let name = '열지 못한 그림'
+    try {
+      name = painting.parse(read(join(dir, 'work.json'))).name
+    } catch {
+      // One damaged picture must not hide the others. Opening it shows the reason.
+    }
     const thumb = join(dir, 'thumb.png')
     works.push({
       id: entry.name,
-      name: doc.name,
+      name,
       thumbnail: existsSync(thumb) && lstatSync(thumb).isFile() ? readFileSync(thumb) : undefined
     })
   }
@@ -85,7 +96,7 @@ export class Work {
   ) {
     libraryInfo(root)
     this.dir = join(realpathSync(root), 'paintings', id.parse(key))
-    if (create) mkdirSync(this.dir)
+    if (create) mkdirSync(this.dir, { recursive: true })
     if (!lstatSync(this.dir).isDirectory()) throw Error('그림 폴더가 없습니다.')
     const path = join(this.dir, '.lease')
     if (existsSync(path) && !lstatSync(path).isFile()) throw Error('잠금 파일을 확인해 주세요.')
@@ -130,13 +141,22 @@ export class Work {
     }
   }
 
+  // Games refuse a lower edition, so keep counting even after the export folder is deleted.
+  private sentVersion() {
+    try {
+      return z.object({ version: z.number().int() }).parse(read(join(this.dir, 'sent.json'))).version
+    } catch {
+      return 0
+    }
+  }
+
   send(revision: number) {
     const doc = painting.parse(JSON.parse(this.last))
     if (doc.revision !== revision || readFileSync(join(this.dir, 'work.json'), 'utf8') !== this.last)
       throw Error('저장된 그림이 바뀌었습니다. 다시 열어 주세요.')
     const file = join(this.dir, doc.layers[0].image + '.png')
     if (!lstatSync(file).isFile()) throw Error('그림 파일을 확인해 주세요.')
-    const result = publish(this.root, libraryInfo(this.root).libraryId, doc, readFileSync(file))
+    const result = publish(this.root, libraryInfo(this.root).libraryId, doc, readFileSync(file), this.sentVersion())
     atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
     return result
   }
@@ -158,7 +178,7 @@ export class Work {
         data.readUInt32BE(20) !== doc.height
       )
         throw Error('레이어의 그림 크기가 다릅니다.')
-      writeFileSync(join(this.dir, key + '.png'), data, { flag: 'wx' })
+      atomic(join(this.dir, key + '.png'), data)
       this.known.add(key)
     }
     doc.revision++

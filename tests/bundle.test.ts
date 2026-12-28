@@ -1,10 +1,10 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
-import { createLibrary, Work } from '../src/main/library'
+import { book, createLibrary, Work } from '../src/main/library'
 import type { Painting } from '../src/shared/model'
 
 function fixture(alpha = 255) {
@@ -75,5 +75,24 @@ it('rejects blank artwork and out-of-range collisions', () => {
   doc.placement!.collision.x = 1
   const rev = work.save(doc, {}, bytes)
   expect(() => work.send(rev)).toThrow('그림 안')
+  work.close()
+})
+it('saves over a half-written PNG and keeps counting editions after exports are deleted', () => {
+  const { work, doc, bytes, dir } = fixture()
+  const key = randomUUID()
+  writeFileSync(join(work.dir, key + '.png'), bytes.subarray(0, 30))
+  doc.layers[0].image = key
+  const revision = work.save(doc, { [key]: bytes }, bytes)
+  expect(work.send(revision).version).toBe(1)
+  rmSync(dir, { recursive: true })
+  expect(work.send(revision).version).toBe(2)
+  work.close()
+})
+it('lists the other pictures when one is damaged', () => {
+  const { work, root } = fixture()
+  const broken = join(root, 'paintings', randomUUID())
+  mkdirSync(broken)
+  writeFileSync(join(broken, 'work.json'), '{')
+  expect(book(root).works.map((w) => w.name).sort()).toEqual(['열지 못한 그림', '우체통'])
   work.close()
 })

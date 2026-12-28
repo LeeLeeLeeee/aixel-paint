@@ -3,7 +3,7 @@ import { Start } from './Start'
 import { useState, useEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { appName, type Book } from '../shared/model'
-import { Session, decode, message, canvas } from './session'
+import { Session, decode, message, canvas, png } from './session'
 import { Check } from './Check'
 import { Draw, Icon, Picture } from './Draw'
 import './style.css'
@@ -113,7 +113,7 @@ function Home({ start }: { start: (s: Session) => void }) {
         </div>
         {book && (
           <>
-            <Start key={book.name + game} create={create} game={target} busy={drawing} wait={mark} />
+            <Start key={book.name} create={create} game={target} busy={drawing} wait={mark} />
             {!!book.works.length && <h2>내 그림</h2>}
             <div className="cards" inert={drawing}>
               {book.works.map((w) => (
@@ -154,6 +154,14 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
     } catch {
       set(false)
     }
+  }
+  async function takeOut() {
+    const url = URL.createObjectURL(new Blob([new Uint8Array(await png(s.picture))], { type: 'image/png' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = (doc.name.trim() || '새 그림').replace(/[/:\\]/g, '_') + '.png'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
   }
   useEffect(() => api.onClose(() => void leave(true)))
   useEffect(() => {
@@ -221,7 +229,17 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
       </header>
       {s.error && (
         <div role="alert">
-          {s.error} <button onClick={() => void s.flush().catch(() => {})}>다시 저장</button>
+          {s.error} <button onClick={() => void s.flush().catch(() => {})}>다시 저장</button>{' '}
+          <button onClick={() => void takeOut()}>PNG로 꺼내기</button>{' '}
+          <button
+            onClick={() => {
+              if (!confirm('저장하지 못한 그림은 사라집니다. 나갈까요?')) return
+              s.discard()
+              void api.leave().then(back)
+            }}
+          >
+            저장하지 않고 나가기
+          </button>
         </div>
       )}
       {check ? <Check s={s} onBusy={set} /> : <Draw s={s} onBusy={hold} />}

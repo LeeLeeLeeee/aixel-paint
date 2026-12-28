@@ -59,7 +59,11 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
       '-c',
       'web_search="disabled"',
       '-c',
-      'approval_policy="never"'
+      'approval_policy="never"',
+      '-c',
+      'skills.include_instructions=false',
+      '-c',
+      'developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."'
     ]
     if (edit)
       for (const [name, bytes] of Object.entries(edit)) {

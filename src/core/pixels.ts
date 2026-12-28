@@ -7,7 +7,12 @@ export function clearBackground(data: Uint8ClampedArray, width: number, start: n
     const i = index * 4
     if (
       !data[i + 3] ||
-      Math.max(Math.abs(r - data[i]), Math.abs(g - data[i + 1]), Math.abs(b - data[i + 2])) > tolerance
+      Math.max(
+        Math.abs(r - data[i]),
+        Math.abs(g - data[i + 1]),
+        Math.abs(b - data[i + 2]),
+        Math.abs(a - data[i + 3])
+      ) > tolerance
     )
       return false
     data[i + 3] = 0
@@ -121,7 +126,8 @@ export function clippedChanges(
   const inside = (p: number) => mask[p * 4 + 3] >= 128
   const queue = new Int32Array(count)
   const marks: { x: number; y: number }[] = []
-  let expanded: Uint8ClampedArray | undefined
+  let expanded: Uint8ClampedArray | undefined,
+    added = 0
   for (let p = 0; p < count; p++) {
     if (!changed[p] || inside(p)) continue
     let first = -1,
@@ -141,9 +147,10 @@ export function clippedChanges(
     if (last < 0 || end < 3) continue
     marks.push({ x: first % width, y: Math.floor(first / width) })
     expanded ??= mask.slice()
+    added += end
     for (let j = 0; j < end; j++) expanded[queue[j] * 4 + 3] = 255
   }
-  if (expanded) return { mask: expanded, marks }
+  if (expanded) return { mask: expanded, marks, added }
 }
 
 // At a solid matte boundary, recover coverage from the next solid foreground sample.
