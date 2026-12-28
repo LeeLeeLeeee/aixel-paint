@@ -86,6 +86,7 @@ export function useRedraw(s: Session, brush: () => void) {
     brush()
     try {
       const cut = s.cut
+      if (!s.doc.revision) s.changed()
       await s.flush()
       const [source, stencil] = await Promise.all([png(square(picture, margin)), png(square(selection, margin, true))])
       if (cancelled.current) throw Error('그리기를 멈췄습니다.')

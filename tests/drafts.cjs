@@ -61,6 +61,13 @@ async function main() {
       assert.equal(await p.locator('.cards button').count(), 0)
     }
     await p.getByLabel('게임에 보낼 높이').fill('300')
+    await app.evaluate(({ dialog }, lib) => {
+      dialog.showOpenDialog = async () => ({ filePaths: [lib] })
+    }, lib)
+    await click('보관함 열기')
+    await p.locator('.captions').getByText('그림 384px').waitFor()
+    assert.equal(await p.getByLabel('게임에 보낼 높이').inputValue(), '384')
+    await p.getByLabel('게임에 보낼 높이').fill('300')
     await run('차례로')
     await p.getByText(/시안 1 \/ 3장/).waitFor()
     assert.equal(await p.locator('.drafts canvas').count(), 1)
@@ -156,6 +163,22 @@ async function main() {
     await click('고쳐 보내기')
     await p.getByText(/2판 보냄/).waitFor()
     await shot('04-resent')
+    await p.getByTitle('내 그림').click()
+    assert.equal(await p.getByLabel('그릴 소품').inputValue(), '')
+    // An answer to the first request must stay with its picture, even on a blank one.
+    await click('빈 그림')
+    await p.getByTitle('부분 수정').click()
+    await p.locator('textarea').fill('민트색 점')
+    await p.mouse.move(x - 40, y)
+    await p.mouse.down()
+    await p.mouse.move(x + 40, y, { steps: 5 })
+    await p.mouse.up()
+    const answers = () => fs.readdirSync(path.join(lib, 'answers')).length
+    const before = answers()
+    await click('AI로 다시 그리기')
+    await apply.waitFor()
+    assert.equal(answers(), before)
+    assert.equal(fs.readdirSync(path.join(lib, 'paintings')).length, 2)
   } finally {
     await app.close()
   }

@@ -112,6 +112,7 @@ export function Motion({ slot, s, check, hold }: Props) {
     hold(true)
     fail('')
     try {
+      if (!s.doc.revision) s.changed()
       await s.flush()
       let sheet = bytes
       if (!sheet) {

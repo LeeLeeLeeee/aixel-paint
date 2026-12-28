@@ -136,6 +136,7 @@ fieldset{border:none;width:min(1100px,96vw);margin:20px auto;overflow:auto}
 .new-art .ruler>div, .new-art .captions>div { flex:1; min-width:0; text-align:center }
 .new-art .ruler>div { position:relative; height:100%; display:flex; justify-content:center; align-items:end }
 .new-art .ruler canvas { display:block; width:100%; height:auto }
+.new-art .whole { outline:1.5px dashed var(--muted) }
 .new-art .outline-size { display:grid; place-items:center; background:#fb794d0d; border:1.5px dashed var(--accent); color:var(--accent);font-size:16px }
 .new-art .captions { z-index:1; align-items:center; background:var(--canvas); border-top:1px solid var(--muted) }
 .new-art .captions>div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:10px }

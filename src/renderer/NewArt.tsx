@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Book, Profile } from '../shared/model'
 import { turnHeight } from '../core/turn'
+import { silhouette } from '../core/standing'
 import { Picture } from './Draw'
 import { decode } from './session'
 
@@ -35,6 +36,7 @@ export function NewArt({ game, works, busy, label, height, width, length, maxHei
   const chosen = heroes.find(w => w.id === id)
   const hero = chosen?.hero
   const [image, show] = useState<HTMLCanvasElement>()
+  const [body, measureBody] = useState(0)
   const [room, measure] = useState({width: 0, height: 0})
   const value = useRef<HTMLInputElement>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -48,23 +50,32 @@ export function NewArt({ game, works, busy, label, height, width, length, maxHei
     if (!id) return
     let active = true
     void window.studio.reference(id).then(decode).then(pic => {
-      if (active) show(pic)
+      if (!active) return
+      show(pic)
+      measureBody(silhouette(pic.getContext('2d')!.getImageData(0, 0, pic.width, pic.height).data, pic.width, hero!.height).height)
     }).catch(() => {})
     return () => { active = false }
   }, [id])
+  // Opening the same library again resets the height without remounting this form.
+  useEffect(() => {
+    if (value.current?.validity.valid) value.current.value = String(height)
+  }, [height])
   const screen = game?.screenHeight ?? 1080
   const tile = game?.tileSize?.height ?? 64
   const camera = game?.camera === 'quarter' ? '쿼터뷰' : game?.view === 'top' ? '탑다운' : '옆모습'
   const h = hero?.height ?? 0
   const foot = hero?.foot ?? 0
   const w = image ? h * image.width / image.height : 0
-  const frameWidth = width ?? height
+  // Compare like with like: whole pictures for side props and characters, otherwise what is visible.
+  const whole = !!resize && !top
+  const boxHeight = top ? Math.round(turnHeight(height)) : height
+  const frameWidth = width ?? boxHeight
   const scale = Math.min(
-    Math.max(1, room.height - 36) / Math.max(height, foot, screen / 3),
+    Math.max(1, room.height - 36) / Math.max(boxHeight, foot, screen / 3),
     Math.max(1, room.width * (hero ? 0.45 : 0.9)) / Math.max(frameWidth, w)
   )
-  const cells = Math.round(height / tile * 10) / 10
-  const size = length ? length + '칸 · 폭 ' + frameWidth + 'px' : width ? width + ' × ' + height + 'px' : height + 'px'
+  const cells = Math.round(boxHeight / tile * 10) / 10
+  const size = length ? length + '칸 · 폭 ' + frameWidth + 'px' : width ? width + ' × ' + height + 'px' : (whole ? '그림 ' : top ? '몸 약 ' : '') + boxHeight + 'px'
   return (
     <div className="new-art">
       <div className="measure">
@@ -72,16 +83,16 @@ export function NewArt({ game, works, busy, label, height, width, length, maxHei
           backgroundSize: (game?.tileSize?.width ?? 64) * scale + 'px ' + tile * scale + 'px'
         }}>
           {hero && <div>
-            {image ? <div style={{width:w * scale, marginBottom:(foot - h) * scale}}><Picture source={image} /></div> : <small>비교 그림 없음</small>}
+            {image ? <div className={whole ? 'whole' : undefined} style={{width:w * scale, marginBottom:(foot - h) * scale}}><Picture source={image} /></div> : <small>비교 그림 없음</small>}
           </div>}
           <div>
-            <div className="outline-size" style={{width: frameWidth * scale, height: height * scale}}>
-              {height * scale > 44 && frameWidth * scale > (width ? 142 : 70) && (width ? size : cells + '칸')}
+            <div className="outline-size" style={{width: frameWidth * scale, height: boxHeight * scale}}>
+              {boxHeight * scale > 44 && frameWidth * scale > (width ? 142 : 70) && (width ? size : cells + '칸')}
             </div>
           </div>
         </div>
         <div className="captions">
-          {chosen && <div>{chosen.name}　<small>{h}px</small></div>}
+          {chosen && <div>{chosen.name}　<small>{whole || !body ? '그림 ' + h : '몸 ' + body}px</small></div>}
           <div>새 {label}　<b>{size}</b></div>
         </div>
       </div>

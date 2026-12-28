@@ -45,6 +45,8 @@ export function NewStage({
   )
   const size = redo?.doc.stage?.size ?? (kind === 'platform' ? 5 : kind === 'item' ? 112 : 224)
   const tile = game?.tileSize?.width ?? 64
+  // An item leaves room to float inside its cut. Compare the picture itself.
+  const shown = kind === 'item' ? Math.round(size * 0.78) : size
   const selected = works.find((w) => w.id === key)
   async function create(bytes: Uint8Array, reference?: string, prompt = text) {
     const source = await decode(bytes)
@@ -76,6 +78,7 @@ export function NewStage({
       const ref = selected ? await window.studio.reference(selected.id) : undefined
       const [bytes] = await window.studio.generate({ text, stage: { kind, reference: selected?.name, ref } })
       await create(bytes, selected?.name)
+      if (draftKey) sessionStorage.removeItem(draftKey)
     } catch (e) {
       fail(message(e))
     } finally {
@@ -85,7 +88,7 @@ export function NewStage({
   return (
     <NewArt game={game} works={works} busy={busy} label={stageNames[kind]}
       length={kind === 'platform' ? size : undefined}
-      height={kind === 'platform' ? tile : size} width={kind === 'platform' ? size * tile : size}>
+      height={kind === 'platform' ? tile : shown} width={kind === 'platform' ? size * tile : shown}>
       <div className="row">
         <h3>
           {redo

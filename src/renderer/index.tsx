@@ -88,6 +88,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
     if (top && target) {
       try {
         const turn = newTurn(name, c, target, height)
+        sessionStorage.removeItem(draftKey)
         start(turn)
         turn.changed()
       } catch (e) {
@@ -104,6 +105,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
       s.doc.outputWidth = width
     }
     if (draft) {
+      sessionStorage.removeItem(draftKey)
       const copy = canvas(c.width, c.height, c)
       const ctx = copy.getContext('2d')!
       const image = ctx.getImageData(0, 0, c.width, c.height)
