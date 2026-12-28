@@ -1,9 +1,13 @@
 // Centre on the upper body, away from the swinging arms, tail and alternating boots.
 export function turnMark(data: Uint8ClampedArray, width: number, frontAttack = false) {
   const height = data.length / (width * 4)
-  let top = height,
-    bottom = -1
+  let top = 0,
+    bottom = -1,
+    first = 0,
+    ink = 0,
+    most = 0
   const centres: number[] = []
+  const widths: number[] = []
   for (let y = 0; y < height; y++) {
     let n = 0,
       sum = 0
@@ -12,12 +16,25 @@ export function turnMark(data: Uint8ClampedArray, width: number, frontAttack = f
       sum += x
       n++
     }
-    if (n < Math.max(2, width * 0.005)) continue
-    top = Math.min(top, y)
-    bottom = y
+    if (n < Math.max(2, width * 0.005)) {
+      first = y + 1
+      ink = 0
+      continue
+    }
     centres[y] = sum / n
+    widths[y] = n
+    // Ears from the row below can cross into this cell. Measure the biggest figure only.
+    ink += n
+    if (ink <= most) continue
+    most = ink
+    top = first
+    bottom = y
   }
   if (bottom < 0) throw Error('방향 그림에 빈 칸이 있습니다.')
+  // A raised staff is not part of the body. Seen from one side only, it would shrink that view.
+  const tip = top
+  const wide = widths.slice(top, bottom + 1).reduce((a, b) => Math.max(a, b), 0)
+  while (widths[top] < wide * 0.08) top++
   const size = bottom - top + 1
   const body = centres
     .slice(top + Math.floor(size * 0.32), top + Math.ceil(size * 0.53))
@@ -31,10 +48,10 @@ export function turnMark(data: Uint8ClampedArray, width: number, frontAttack = f
       for (let i = Math.max(0, x - span); i <= Math.min(x + span, width - 1); i++) {
         if (data[4 * (y * width + i) + 3] >= 128) count++
       }
-      if (count >= 2) return { x, y, height: size }
+      if (count >= 2) return { x, y, height: size, tip }
     }
   }
-  return { x, y: bottom, height: size }
+  return { x, y: bottom, height: size, tip }
 }
 
 // One scale per cycle so the body still rises and falls naturally.

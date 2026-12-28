@@ -198,7 +198,9 @@ function removeMatte(data: Uint8ClampedArray, width: number, queue: Int32Array, 
 
 // Some sheets have a pale matte across every cell, even at the outer edge.
 // Seed the matte from the edge. Inside gaps require a nearby matching sample.
-export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: number[] = []) {
+// 'cleared' may have taken translucent cloth or light too, since mist looks the same. 'left' means
+// only part of the border is misty, so nothing but faint dots was removed.
+export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: number[] = []): 'cleared' | 'left' | undefined {
   const count = data.length / 4
   const queue = new Int32Array(count)
   const seen = new Uint8Array(count)
@@ -221,7 +223,10 @@ export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: nu
     queue[end++] = p
     if (data[p * 4 + 3] > 8) edges++
   }
-  if (edges < width + count / width) return clearDraftHaze(data, width)
+  if (edges < width + count / width) {
+    clearDraftHaze(data, width)
+    return edges > (width + count / width) * 0.1 ? 'left' : undefined
+  }
   end = flood(queue, width, end, accept)
   // Compare enclosed holes to the exterior, never to a previously found hole.
   const hole = new Int32Array(count)
@@ -284,7 +289,6 @@ export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: nu
     }
     return n
   }
-  let removed = 0
   for (let j = 0; j < end; j++) {
     const i = queue[j] * 4
     const neighbours = data[i + 3] > 40 ? inkNeighbours(queue[j]) : 0
@@ -293,7 +297,6 @@ export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: nu
       continue
     }
     data.fill(0, i, i + 4)
-    removed++
   }
-  return removed
+  return 'cleared'
 }

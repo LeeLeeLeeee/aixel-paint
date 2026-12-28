@@ -12,11 +12,11 @@ function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = fal
   const spots: number[] = []
   const ctx = sheet.getContext('2d')!
   const pixels = ctx.getImageData(0, 0, width, height)
-  clearSheetHaze(pixels.data, width, spots)
+  const mist = clearSheetHaze(pixels.data, width, spots)
   const clean = canvas(width, height)
   clean.getContext('2d')!.putImageData(pixels, 0, 0)
   const rows = cols === 1 ? 1 : 2
-  return Array.from({ length: cols * rows }, (_, i) => {
+  const cells = Array.from({ length: cols * rows }, (_, i) => {
     const y = Math.round((Math.floor(i / cols) * height) / rows)
     const h = Math.round(((Math.floor(i / cols) + 1) * height) / rows) - y
     const edge = (n: number) =>
@@ -32,10 +32,16 @@ function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = fal
       .filter(([a, b]) => a >= 0 && b >= 0 && a < w && b < h)
     return { c, mark, points }
   })
+  return { cells, mist }
+}
+type Cell = ReturnType<typeof pieces>['cells'][number]
+const mistNote = {
+  cleared: '바탕이 뿌옇게 와서 걷었습니다. 반투명한 옷, 흰 수염, 빛이 함께 지워졌으면 다시 그려 주세요.',
+  left: '뿌연 바탕이 일부 남았습니다. 어둡게 해서 보고 다시 그려 주세요.'
 }
 
 // Keep the same sampling scale for a whole stride. Direction sheets can have different resolutions.
-function fit({ c, mark, points }: ReturnType<typeof pieces>[number], size: number, height = mark.height) {
+function fit({ c, mark, points }: Cell, size: number, height = mark.height) {
   const scale = turnHeight(size) / height
   const x = size / 2 - mark.x * scale
   const y = (size * 5) / 6 - mark.y * scale
@@ -49,12 +55,22 @@ function fit({ c, mark, points }: ReturnType<typeof pieces>[number], size: numbe
   const spots = points
     .map(([a, b]): Point => [Math.round(x + a * scale), Math.round(y + b * scale)])
     .filter(([a, b]) => a >= 0 && b >= 0 && a < size && b < size)
-  return { picture, spots }
+  return { picture, spots, clipped: (mark.y - mark.tip + 1) * scale > (size * 5) / 6 }
+}
+
+const facingNames = { s: '앞', e: '오른쪽', n: '뒤', w: '왼쪽' }
+function noteOf(images: { clipped: boolean }[], mist?: keyof typeof mistNote, names?: string[]) {
+  const cut = images.flatMap(({ clipped }, i) => (clipped ? [names?.[i] ?? i + 1 + '컷'] : []))
+  return [mist && mistNote[mist], cut.length && cut.join(', ') + ' 그림의 위쪽이 잘렸습니다. 다시 그려 주세요.']
+    .filter(Boolean)
+    .join(' ')
 }
 
 export function newTurn(name: string, sheet: HTMLCanvasElement, game: Profile) {
-  const images = pieces(sheet, 2).map((p) => fit(p, 900))
+  const { cells, mist } = pieces(sheet, 2)
+  const images = cells.map((p) => fit(p, 900))
   const s = Session.create(name, images[0].picture, game)
+  s.notes.sheet = noteOf(images, mist, order.map((dir) => facingNames[dir]))
   const size = Math.min(576, game.screenHeight ?? 1080)
   s.doc.outputHeight = s.doc.outputWidth = size
   s.doc.kind = 'character'
@@ -83,7 +99,7 @@ const times = {
 export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, moving: boolean) {
   const kind = s.active
   if (kind === 'jump') throw Error('이 방향에 쓸 수 없는 동작입니다.')
-  const cuts = pieces(
+  const {cells: cuts, mist} = pieces(
     sheet,
     !moving ? 1 : kind === 'walk' ? 4 : 3,
     moving && kind === 'attack' && view.dir === 's'
@@ -95,6 +111,8 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
   const images = cuts.map((p) => fit(p, s.doc.width, height))
   s.remember()
   s.dir = view.dir
+  const note = noteOf(images, mist)
+  s.notes = { ...s.notes, [view.dir]: note && facingNames[view.dir] + ': ' + note }
   if (moving) {
     const previous = view.motions.find((m) => m.kind === kind)
     const shared = s.doc.turn?.flatMap((v) => v.motions).find((m) => m.kind === kind)

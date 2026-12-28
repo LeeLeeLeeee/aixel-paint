@@ -258,6 +258,7 @@ export function Turn({
             )
           )}
           {error && <p role="alert">{error}</p>}
+          {!busy && Object.entries(s.notes).map(([key, note]) => note && <p role="status" key={key}>{note}</p>)}
         </aside>
         <section className={'turnBoard' + (dark ? ' night' : '')} inert={busy}>
           <div className="row">

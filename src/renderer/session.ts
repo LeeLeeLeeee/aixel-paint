@@ -85,6 +85,8 @@ export class Session {
   // Pictures the user left touching the edge. A redrawn cut has a new id and is checked again.
   ignored = new Set<string>()
   dir: Facing = 's'
+  // What a direction sheet could not settle, until that direction is drawn again. Not saved.
+  notes: Partial<Record<Facing | 'sheet', string>> = {}
   get view() { return this.doc.turn?.find(t => t.dir === this.dir) }
   get motion() {
     return (this.view?.motions ?? this.doc.motions).find((m) => m.kind === this.active)

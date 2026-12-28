@@ -90,7 +90,8 @@ it('removes an edge-connected veil on a turn sheet but keeps fur, light and encl
   data.set([249, 190, 23, 49], 4 * 70)
   data.set([80, 54, 22, 156], 4 * 71)
   const before = data.slice()
-  expect(clearSheetHaze(data, 10)).toBe(92)
+  expect(clearSheetHaze(data, 10)).toBe('cleared')
+  expect(data.filter((a, i) => i % 4 === 3 && !a)).toHaveLength(92)
   expect(data[4 * 23 + 3]).toBe(21)
   for (const p of [34, 43, 44, 45, 54, 70, 71])
     expect(data.slice(p * 4, p * 4 + 4)).toEqual(before.slice(p * 4, p * 4 + 4))
@@ -135,7 +136,11 @@ it('aligns the upper body without following the tail, stray dots or a single rai
     for (let x = y < 60 ? 40 : 5; x <= 60; x++) data[4 * (100 * y + x) + 3] = 255
   }
   data[4 * (100 * 97 + 40) + 3] = 255
+  // Ears of the row below.
+  for (let y = 95; y < 100; y++) for (let x = 45; x < 52; x++) data[4 * (100 * y + x) + 3] = 255
   const mark = turnMark(data, 100)
-  expect(mark).toEqual({ x: 50, y: 89, height: 80 })
+  expect(mark).toEqual({ x: 50, y: 89, height: 80, tip: 10 })
+  for (let y = 2; y < 10; y++) for (let x = 58; x < 61; x++) data[4 * (100 * y + x) + 3] = 255
+  expect(turnMark(data, 100)).toMatchObject({ height: 80, tip: 2 })
   expect(cycleHeight([mark, mark, mark, { ...mark, height: 92 }])).toBe(80)
 })
