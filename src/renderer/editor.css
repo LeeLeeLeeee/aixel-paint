@@ -68,3 +68,11 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .selection rect[data-handle=move]{cursor:move}
 .selection rect:not([data-handle=move]){fill:white;stroke:#222;vector-effect:non-scaling-stroke}
 .options .applyPart{color:var(--accent)}
+.selection circle[data-handle=rotate]{fill:transparent;cursor:grab}
+.selection circle[data-handle=rotate]:hover{stroke:var(--accent);vector-effect:non-scaling-stroke}
+@media(max-width:1250px){.rotateHint{display:none}}
+.drawEditor .rail{container-type:size}
+@container(max-height:610px){
+  .drawEditor .rail button{min-height:0;height:calc((100cqh - 40px)/11);padding:0;gap:1px}
+  .drawEditor .rail svg{height:clamp(15px,4cqh,21px)}
+}

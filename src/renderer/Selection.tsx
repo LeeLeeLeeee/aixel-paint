@@ -1,14 +1,22 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { ToolIcon } from './common/ToolIcon'
 import { canvas, type Session } from './session'
 
 type Point = { x: number; y: number }
-type Box = Point & { w: number; h: number }
+type Box = Point & { w: number; h: number; angle: number }
+const clipboard = new WeakMap<Session, { source: Omit<ReturnType<typeof lift>, 'base'>; box: Box }>()
+function center(b: Box) {
+  return { x: b.x + b.w / 2, y: b.y + b.h / 2 }
+}
+function rotate(x: number, y: number, a: number) {
+  return { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) }
+}
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 function bounds(a: Point, b: Point): Box {
-  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }
+  return { angle: 0, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }
 }
 
-function lift(image: HTMLCanvasElement, box: Box, path: string) {
+function lift(image: HTMLCanvasElement, box: Box, path: string, lasso: boolean) {
   const { x, y, w, h } = box
   const base = canvas(image.width, image.height, image)
   const ctx = base.getContext('2d')!
@@ -26,7 +34,7 @@ function lift(image: HTMLCanvasElement, box: Box, path: string) {
   }
   ink.putImageData(pixels, 0, 0)
   ctx.putImageData(rest, x, y)
-  return { base, patch, box, path }
+  return { base, patch, box, path: lasso ? path : '' }
 }
 
 export function useSelection(
@@ -34,7 +42,9 @@ export function useSelection(
   ref: RefObject<HTMLCanvasElement | null>,
   lasso: boolean,
   zoom: number,
-  placement: CSSProperties
+  placement: CSSProperties,
+  startPaste: () => void,
+  blocked: boolean
 ) {
   const picture = s.picture
   const { width, height } = picture
@@ -42,14 +52,28 @@ export function useSelection(
   const [box, place] = useState<Box>()
   const [outline, trace] = useState('')
   const drag = useRef<((p: Point, done: boolean) => void) | null>(null)
+  const pasted = part?.base === picture
   const changed =
-    part && box && (part.box.x !== box.x || part.box.y !== box.y || part.box.w !== box.w || part.box.h !== box.h)
+    part &&
+    box &&
+    (pasted ||
+      box.angle ||
+      part.box.x !== box.x ||
+      part.box.y !== box.y ||
+      part.box.w !== box.w ||
+      part.box.h !== box.h)
   useLayoutEffect(() => {
     if (!part || !box) return
     const ctx = ref.current!.getContext('2d')!
     ctx.clearRect(0, 0, width, height)
     ctx.drawImage(part.base, 0, 0)
-    ctx.drawImage(part.patch, box.x, box.y, box.w, box.h)
+    // Always sample the original patch, never the last preview.
+    const c = center(box)
+    ctx.save()
+    ctx.translate(c.x, c.y)
+    ctx.rotate(box.angle)
+    ctx.drawImage(part.patch, -box.w / 2, -box.h / 2, box.w, box.h)
+    ctx.restore()
   }, [part, box])
   function end(apply: boolean) {
     drag.current = null
@@ -64,15 +88,58 @@ export function useSelection(
     place(undefined)
     trace('')
   }
+  function copy() {
+    if (!part || !box) return
+    const { patch, box: original, path } = part
+    clipboard.set(s, { source: { patch, box: original, path }, box })
+    if (!changed) end(false)
+    else set({ ...part })
+  }
+  function paste() {
+    const saved = clipboard.get(s)
+    if (!saved || blocked || part) return
+    startPaste()
+    set({ ...saved.source, base: picture })
+    shift(saved.box, 0, 0)
+  }
+  function remove() {
+    if (!part) return
+    if (!pasted) s.edit(part.base)
+    end(false)
+  }
   function shift(b: Box, x: number, y: number) {
     place({ ...b, x: clamp(b.x + x, 0, width - b.w), y: clamp(b.y + y, 0, height - b.h) })
   }
   useLayoutEffect(() => {
-    if (!box && !outline) return
+    if (!part && !outline && (blocked || !clipboard.has(s))) return
     function key(e: KeyboardEvent) {
+      if (e.isComposing || e.altKey || (e.shiftKey && (e.metaKey || e.ctrlKey))) return
+      if (
+        e.target instanceof HTMLElement &&
+        e.target.closest('dialog,textarea,input:not([type=range]),select,[contenteditable]')
+      )
+        return
       if (e.key === 'Escape') return end(false)
-      if (drag.current || !box || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) return end(true)
+      if (!drag.current && (e.metaKey || e.ctrlKey)) {
+        if (e.code === 'KeyC' && box) {
+          e.preventDefault()
+          copy()
+        }
+        if (e.code === 'KeyV' && !part && clipboard.has(s)) {
+          e.preventDefault()
+          paste()
+        }
+        return
+      }
+      if (drag.current || !box) return
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        return remove()
+      }
+      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))) {
+        e.preventDefault()
+        return end(true)
+      }
       const step = e.shiftKey ? 10 : 1
       if (!e.key.startsWith('Arrow') || e.target instanceof HTMLSelectElement) return
       e.preventDefault()
@@ -87,6 +154,11 @@ export function useSelection(
   })
   function point(e: PointerEvent<SVGSVGElement>) {
     const r = e.currentTarget.getBoundingClientRect()
+    if (box)
+      return {
+        x: Math.round(((e.clientX - r.left) * width) / r.width),
+        y: Math.round(((e.clientY - r.top) * height) / r.height)
+      }
     return {
       x: clamp(Math.round(((e.clientX - r.left) * width) / r.width), 0, width),
       y: clamp(Math.round(((e.clientY - r.top) * height) / r.height), 0, height)
@@ -99,23 +171,25 @@ export function useSelection(
     if (box && !handle) return
     e.currentTarget.setPointerCapture(e.pointerId)
     if (box) {
-      const right = box.x + box.w,
-        bottom = box.y + box.h
+      const c = center(box)
+      const angle = (p: Point) => Math.atan2(p.y - c.y, p.x - c.x)
       drag.current = (p) => {
         const dx = p.x - start.x,
           dy = p.y - start.y
         if (handle === 'move') return shift(box, dx, dy)
-        const left = handle!.includes('w'),
-          top = handle!.includes('n')
-        place(
-          bounds(
-            { x: left ? right : box.x, y: top ? bottom : box.y },
-            {
-              x: left ? clamp(box.x + dx, 0, right - 1) : clamp(right + dx, box.x + 1, width),
-              y: top ? clamp(box.y + dy, 0, bottom - 1) : clamp(bottom + dy, box.y + 1, height)
-            }
-          )
-        )
+        if (handle === 'rotate') {
+          const a = box.angle + angle(p) - angle(start)
+          place({ ...box, angle: Math.atan2(Math.sin(a), Math.cos(a)) })
+          return
+        }
+        // Resize in local coordinates, keeping the opposite corner fixed.
+        const delta = rotate(dx, dy, -box.angle)
+        const sx = handle!.includes('w') ? -1 : 1,
+          sy = handle!.includes('n') ? -1 : 1
+        const w = clamp(box.w + sx * Math.round(delta.x), 1, width)
+        const h = clamp(box.h + sy * Math.round(delta.y), 1, height)
+        const offset = rotate((sx * (w - box.w)) / 2, (sy * (h - box.h)) / 2, box.angle)
+        shift({ x: c.x - w / 2, y: c.y - h / 2, w, h, angle: box.angle }, offset.x, offset.y)
       }
       return
     }
@@ -131,7 +205,7 @@ export function useSelection(
       const path = lasso ? line + 'Z' : 'M' + start.x + ' ' + start.y + 'H' + p.x + 'V' + p.y + 'H' + start.x + 'Z'
       trace(done ? '' : path)
       if (!done || !b.w || !b.h) return
-      set(lift(picture, b, path))
+      set(lift(picture, b, path, lasso))
       place(b)
     }
   }
@@ -154,14 +228,25 @@ export function useSelection(
     >
       {outline && <path d={outline} />}
       {box && part && (
-        <>
-          {lasso && (
+        <g transform={`rotate(${(box.angle * 180) / Math.PI} ${center(box).x} ${center(box).y})`}>
+          {part.path && (
             <path
               d={part.path}
               transform={`translate(${box.x} ${box.y}) scale(${box.w / part.box.w} ${box.h / part.box.h}) translate(${-part.box.x} ${-part.box.y})`}
             />
           )}
           <rect data-handle="move" x={box.x} y={box.y} width={box.w} height={box.h} />
+          {['nw', 'ne', 'se', 'sw'].map((h) => (
+            <circle
+              key={h}
+              data-handle="rotate"
+              cx={box.x + (h[1] === 'w' ? -side : box.w + side)}
+              cy={box.y + (h[0] === 'n' ? -side : box.h + side)}
+              r={side * 1.35}
+            >
+              <title>끌어서 회전</title>
+            </circle>
+          ))}
           {['nw', 'ne', 'se', 'sw'].map((h) => (
             <rect
               key={h}
@@ -173,16 +258,25 @@ export function useSelection(
               height={side}
             />
           ))}
-        </>
+        </g>
       )}
     </svg>
   )
+  const saved = clipboard.get(s)
   const options = box ? (
     <>
       <small>
-        {box.w} × {box.h} px
+        {box.w} × {box.h} px　{Math.round((box.angle * 180) / Math.PI)}°
       </small>
-      <span>안쪽을 끌어 이동 · 모서리로 크기 조절</span>
+      <span className="rotateHint">모서리 밖을 끌어 회전</span>
+      <button title="복사 (⌘C)" onClick={copy}>
+        <ToolIcon name="frame_copy" />
+        {box === saved?.box ? '복사됨' : '복사'}
+      </button>
+      <button title="지우기 (Delete)" onClick={remove}>
+        <ToolIcon name="trash" />
+        지우기
+      </button>
       <button onClick={() => end(false)} title="Esc">
         취소
       </button>
@@ -191,7 +285,15 @@ export function useSelection(
       </button>
     </>
   ) : (
-    <span>{lasso ? '옮길 부분을 따라 그리세요.' : '옮길 부분을 사각형으로 드래그하세요.'}</span>
+    <>
+      {saved && (
+        <button disabled={blocked} title="같은 자리에 붙이기 (⌘V)" onClick={paste}>
+          <ToolIcon name="paste" />
+          붙이기
+        </button>
+      )}
+      <span>{lasso ? '옮길 부분을 따라 그리세요.' : '옮길 부분을 사각형으로 드래그하세요.'}</span>
+    </>
   )
   return { active: !!box || !!outline, overlay, options }
 }

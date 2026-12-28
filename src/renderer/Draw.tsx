@@ -112,9 +112,10 @@ export function Draw({
     transform: 'translate(' + pan[0] + 'px,' + pan[1] + 'px)'
   }
   const selectingPixels = tool === 'select' || tool === 'lasso'
-  const selection = useSelection(s, ref, tool === 'lasso', zoom, placement)
   const [drawing, draw] = useState(false)
-  const busy = redraw.busy || !!preview || batch || selection.active || drawing
+  const painting = redraw.busy || !!preview || batch || drawing
+  const selection = useSelection(s, ref, tool === 'lasso', zoom, placement, () => pick('select'), painting || !layer.visible || layer.locked)
+  const busy = painting || selection.active
   useLayoutEffect(() => onBusy(busy), [busy, onBusy])
   const coords = useRef<HTMLOutputElement>(null)
   useLayoutEffect(() => {
@@ -509,8 +510,9 @@ export function Draw({
       {editor}
       {batch && fill && <BatchFill s={s} fill={fill} close={() => showBatch(false)} />}
       <footer className="status">
-        {controls && <span>← →　컷 이동</span>}
-        {!preview && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
+        {selection.active && <span>안쪽 이동　모서리 크기 조절　모서리 밖 회전　⌘C 복사　Delete 지우기　Enter 적용　Esc 취소</span>}
+        {controls && !selection.active && <span>← →　컷 이동</span>}
+        {!preview && !selection.active && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
         <i />
         <output ref={coords}>X —　Y —</output>
         <button title="축소" onClick={() => zoomTo(zoom / 1.2)}>
