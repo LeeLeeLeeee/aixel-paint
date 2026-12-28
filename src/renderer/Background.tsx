@@ -267,7 +267,14 @@ export function Background({
               {land.standingY !== undefined ? '직접 맞춘 선' : detected !== undefined ? '자동으로 찾은 선' : '예상 위치'}
               {' · 끌어서 조절 · ↑↓ 1px'}
               {land.standingY !== undefined && (
-                <button onClick={() => change(pick, { standingY: undefined })}>자동으로</button>
+                <button
+                  onClick={() => {
+                    change(pick, { standingY: undefined })
+                    slide.current = null
+                  }}
+                >
+                  자동으로
+                </button>
               )}
             </>
           )}
@@ -282,6 +289,8 @@ export function Background({
                 style={{ top: `${(100 * foot) / h}%` }}
                 aria-label="서는 선"
                 onPointerDown={(e) => {
+                  // The line may have been reset or moved with the keys since the last drag.
+                  slide.current = null
                   drag.current = e.clientY - foot * (view.current!.getBoundingClientRect().height / h)
                   e.currentTarget.setPointerCapture(e.pointerId)
                 }}

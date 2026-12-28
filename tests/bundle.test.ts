@@ -133,7 +133,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 16, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 17, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -379,7 +379,12 @@ it('keeps one screen of landscape and lists layer hashes only inside asset.json'
   doc.scene.planes[2].joined = true
   doc.scene.planes[2].wash = 30
   doc.scene.planes[3].standingY = 5
+  const format = () => JSON.parse(readFileSync(join(again.dir, 'work.json'), 'utf8')).schemaVersion
+  expect(format()).toBe(5)
   const retry = again.save(doc, {}, bytes)
+  // An older Paint would drop the line without a word, so it must not open this drawing.
+  expect(format()).toBe(16)
+  expect(again.open().doc.scene!.planes[3].standingY).toBe(5)
   expect(again.send(retry).version).toBe(2)
   const updated = JSON.parse(read('asset.json').toString()).layers
   expect(updated[3].standingY).toBe(5)
