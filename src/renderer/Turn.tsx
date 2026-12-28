@@ -106,6 +106,7 @@ export function Turn({
     function key(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
       if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,dialog')) return
+      if (e.code === 'Space' && e.target instanceof HTMLElement && e.target.closest('button,summary')) return
       if (e.code === 'Space' && !e.repeat) animate(!play)
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         pick(index + (e.key === 'ArrowLeft' ? -1 : 1))

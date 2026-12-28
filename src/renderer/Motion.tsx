@@ -496,6 +496,7 @@ function Timeline({
     function key(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || mark.current || drag.current) return
       if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,dialog')) return
+      if (e.code === 'Space' && e.target instanceof HTMLElement && e.target.closest('button,summary')) return
       if (e.key === 'ArrowLeft') pick(index - 1)
       else if (e.key === 'ArrowRight') pick(index + 1)
       else if (e.code === 'Space' && !e.repeat) togglePlayback()
