@@ -91,13 +91,12 @@ function noteOf(images: { clipped: boolean }[], mist?: keyof typeof mistNote, na
     .join(' ')
 }
 
-export function newTurn(name: string, sheet: HTMLCanvasElement, game: Profile) {
+export function newTurn(name: string, sheet: HTMLCanvasElement, game: Profile, size: number) {
   const { cells, mist } = pieces(sheet, 2, false, game.camera === 'quarter')
   const images = cells.map((p) => fit(p, 900))
   const s = Session.create(name, images[0].picture, game)
   const labels = facingLabels(game.camera === 'quarter')
   s.notes.sheet = noteOf(images, mist, order.map((dir) => labels[dir].slice(2)))
-  const size = Math.min(576, game.screenHeight ?? 1080)
   s.doc.outputHeight = s.doc.outputWidth = size
   s.doc.kind = 'character'
   s.active = 'walk'

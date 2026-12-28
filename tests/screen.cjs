@@ -107,7 +107,7 @@ async function main() {
       assert.equal((await pixel())[3], 0)
       await p.getByTitle('되돌리기').click()
       assert.deepEqual(await pixel(), brush)
-      await p.getByTitle('다시 실행').click()
+      await p.getByTitle('다시 하기').click()
       assert.equal((await pixel())[3], 0)
       await p.getByTitle('내 그림').click()
       return pixel

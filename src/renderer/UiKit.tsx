@@ -28,7 +28,6 @@ export function newUi(game?: Profile) {
   }
   s.doc.outputWidth = 1920
   s.doc.outputHeight = 1080
-  s.changed()
   return s
 }
 function fromPixels(w: number, h: number, data: Uint8ClampedArray) {
@@ -285,6 +284,7 @@ export function UiKit({
     hold(true)
     wait(true)
     try {
+      if (!s.doc.revision) s.changed()
       await s.flush()
       const sample = batch === 'all' ? ref : kit.parts[batch] && s.bottom(kit.parts[batch])
       const [bytes] = await window.studio.generate({

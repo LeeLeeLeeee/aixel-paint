@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { ToolIcon } from './common/ToolIcon'
 import { useMemo, useRef, useState, type PointerEvent } from 'react'
 import { area } from '../core/resize'
@@ -25,7 +26,7 @@ function output(s: Session) {
   return { c, bottom, edge, transparent }
 }
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(v)))
-export function Check({ s, onBusy }: { s: Session; onBusy: (value: boolean) => void }) {
+export function Check({ slot, s, onBusy }: { slot: HTMLDivElement | null; s: Session; onBusy: (value: boolean) => void }) {
   const d = s.doc,
     { outputWidth: w, outputHeight: h, game } = d,
     tile = game?.tileSize?.width ?? 64,
@@ -294,15 +295,18 @@ export function Check({ s, onBusy }: { s: Session; onBusy: (value: boolean) => v
           <b>{game?.name || game?.folderName || game?.gameId || '아직 정하지 않음'}</b>
         </p>
         {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={!!reason || !!sent || sending} onClick={() => void send()}>
-          {sending
-            ? '보내는 중'
-            : sent
-              ? '✓ ' + s.sent?.version + '판 보냄'
-              : s.sent
-                ? '고쳐 보내기'
-                : '확정하고 보내기'}
-        </button>
+        {slot && createPortal(
+          <button className="primary" disabled={!!reason || !!sent || sending} onClick={() => void send()}>
+            {sending
+              ? '보내는 중'
+              : sent
+                ? '✓ ' + s.sent?.version + '판 보냄'
+                : s.sent
+                  ? '고쳐 보내기'
+                  : '확정하고 보내기'}
+          </button>,
+          slot
+        )}
         <p>
           {sent
             ? '게임 앱에서 「aixel에서 가져오기」를 누르세요.'

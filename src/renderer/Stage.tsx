@@ -1,4 +1,5 @@
-import { ToolIcon } from './common/ToolIcon'
+import { createPortal } from 'react-dom'
+import { NewArt, useRequestText } from './NewArt'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { stageNames, type StageKind, type Book, type Profile, type StageData } from '../shared/model'
 import { stageArt } from '../core/stage'
@@ -22,8 +23,10 @@ export function NewStage({
   start,
   busy,
   wait,
-  redo
+  redo,
+  draftKey
 }: {
+  draftKey?: string
   redo?: Session
   kind: StageKind
   pick: (v: StageKind) => void
@@ -33,13 +36,15 @@ export function NewStage({
   busy: boolean
   wait: (b: boolean) => void
 }) {
-  const [text, write] = useState(redo?.doc.stage?.prompt ?? prompts[kind]),
+  const [text, write] = useRequestText(draftKey, redo?.doc.stage?.prompt ?? prompts[kind]),
     [error, fail] = useState('')
   const [key, choose] = useState(
     redo
       ? (works.find((w) => w.name === redo.doc.stage?.reference)?.id ?? '')
       : (works.find((w) => w.kind === 'background')?.id ?? works[0]?.id ?? '')
   )
+  const size = redo?.doc.stage?.size ?? (kind === 'platform' ? 5 : kind === 'item' ? 112 : 224)
+  const tile = game?.tileSize?.width ?? 64
   const selected = works.find((w) => w.id === key)
   async function create(bytes: Uint8Array, reference?: string, prompt = text) {
     const source = await decode(bytes)
@@ -59,7 +64,7 @@ export function NewStage({
     }
     const s = Session.create(stageNames[kind], source, game, bytes)
     s.doc.kind = 'stage'
-    s.doc.stage = { kind, reference, prompt, size: kind === 'platform' ? 5 : kind === 'item' ? 112 : 224 }
+    s.doc.stage = { kind, reference, prompt, size }
     s.changed()
     start(s)
   }
@@ -78,15 +83,17 @@ export function NewStage({
     }
   }
   return (
-    <>
+    <NewArt game={game} works={works} busy={busy} label={stageNames[kind]}
+      length={kind === 'platform' ? size : undefined}
+      height={kind === 'platform' ? tile : size} width={kind === 'platform' ? size * tile : size}>
       <div className="row">
-        <h1>
+        <h3>
           {redo
             ? stageNames[kind] + ' 다시 그리기'
             : kind === 'spark' || kind === 'dust'
-              ? '어떤 이펙트를 그릴까요?'
-              : '어떤 ' + stageNames[kind] + '을 그릴까요?'}
-        </h1>
+              ? '이펙트'
+              : stageNames[kind] + ' 부탁'}
+        </h3>
         {!redo &&
           (kind === 'spark' || kind === 'dust') &&
           (['spark', 'dust'] as const).map((k) => (
@@ -96,8 +103,7 @@ export function NewStage({
           ))}
       </div>
       <div className="prompt">
-        <ToolIcon name="wand" />
-        <input
+        <textarea
           aria-label="그림 설명"
           maxLength={1200}
           value={text}
@@ -112,8 +118,7 @@ export function NewStage({
           </button>
         )}
       </div>
-      <div className="row" style={{ marginTop: 16 }}>
-        색과 선 참고
+      <h3>색과 선 참고</h3>
         <select disabled={busy} aria-label="참고 그림" value={key} onChange={(e) => choose(e.target.value)}>
           <option value="">참고 없이 그리기</option>
           {works.map((w) => (
@@ -122,16 +127,14 @@ export function NewStage({
             </option>
           ))}
         </select>
-        <i />
         <History
           kind={kind}
           busy={busy}
           fail={fail}
           load={async (m, data) => create(data.pictures[0], m.reference, m.text)}
         />
-      </div>
       {error && <p role="alert">{error}</p>}
-    </>
+    </NewArt>
   )
 }
 function prepare(c: HTMLCanvasElement, spec: StageData, tile: number) {
@@ -235,12 +238,28 @@ function Playback({
   const width = frames[0].width
   const platform = kind === 'platform',
     feet = platform || kind === 'dust'
-  const foot =
-    backdrop && !platform
-      ? 'calc(100% - ' + Math.round(screenHeight / 9) + 'px)'
-      : 'calc(50% + ' + Math.round(height * 0.39) + 'px)'
   const compare = backdrop !== undefined
-  const shift = compare && !feet ? Math.min(180, Math.round((width + height) * 0.28)) : 0
+  const shift = compare && !feet ? Math.round((width + height) * 0.27) : 0
+  const viewport = useRef<HTMLDivElement>(null)
+  const [room, measure] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect))
+    observer.observe(viewport.current!)
+    return () => observer.disconnect()
+  }, [])
+  // Fit both subjects at the same scale. Keep the handle in screen pixels.
+  const above = compare ? (hero?.hero?.foot ?? height) : 0
+  const below = compare ? height - above : 0
+  const high = Math.max(above, feet ? surface : 0)
+  const low = Math.max(below, feet ? frames[0].height - surface : 0)
+  const needed = Math.max(platform ? 8 * tile : width, compare ? height : 0) + shift * 2
+  const scale = room.width
+    ? Math.min(1, Math.max(1, room.width - 96) / needed,
+        Math.max(1, room.height - 40) / Math.max(frames[0].height, high + low))
+    : 1
+  const foot = backdrop && !platform
+    ? Math.max(high + 20, room.height / scale - Math.max(low + 20, Math.round(screenHeight / 9)))
+    : (room.height / scale + high - low) / 2
   const [index, show] = useState(0)
   const effect = frames.length === 6
   const [paused, pause] = useState(false)
@@ -251,51 +270,56 @@ function Playback({
   }, [frames, ms, effect, paused])
   return (
     <>
-      <div
-        className="stage-screen"
-        style={{
-          backgroundImage: backdrop ? 'url(' + backdrop + ')' : undefined,
-          backgroundPosition: backdrop ? (platform ? 'center center' : 'center bottom') : undefined
-        }}
-      >
-        {compare && <ScaleFigure hero={hero} foot={foot} left={-shift} height={height} />}
+      <div ref={viewport} className="stage-screen">
         <div
-          className="stage-object"
+          className="stage-scene"
           style={{
-            visibility: index >= frames.length ? 'hidden' : 'visible',
-            left: 'calc(50% + ' + (shift - width / 2) + 'px)',
-            top: compare && feet ? foot : '50%',
-            marginTop: compare && feet ? -surface : -frames[0].height / 2
+            zoom: scale,
+            backgroundImage: backdrop ? 'url(' + backdrop + ')' : undefined,
+            backgroundPosition: platform ? 'center' : 'center bottom'
           }}
         >
-          <Picture source={frames[index] ?? frames[0]} />
-          {platform && (
-            <button
-              className="grip"
-              title="오른쪽 끝을 끌어 길이 바꾸기"
-              onPointerDown={(e) => {
-                start.current = e.clientX - width / 2
-                e.currentTarget.setPointerCapture(e.pointerId)
-              }}
-              onPointerMove={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId))
-                  drag(Math.max(3, Math.min(8, Math.round(((e.clientX - start.current) * 2) / tile))))
-              }}
-              onPointerUp={() => drag(width / tile, true)}
-              onPointerCancel={() => drag()}
-            >
-              ↔
-            </button>
-          )}
+          {compare && <ScaleFigure hero={hero} foot={foot + 'px'} left={-shift} height={height} />}
+          <div
+            className="stage-object"
+            style={{
+              visibility: index >= frames.length ? 'hidden' : 'visible',
+              left: 'calc(50% + ' + (shift - width / 2) + 'px)',
+              top: compare && feet ? foot - surface : 'calc(50% - ' + frames[0].height / 2 + 'px)'
+            }}
+          >
+            <Picture source={frames[index] ?? frames[0]} />
+          </div>
         </div>
+        {platform && (
+          <button
+            className="grip"
+            title="오른쪽 끝을 끌어 길이 바꾸기"
+            style={{
+              left: 'calc(50% + ' + (width * scale / 2 + 6) + 'px)',
+              top: compare ? (foot - surface + frames[0].height / 2) * scale : '50%'
+            }}
+            onPointerDown={(e) => {
+              start.current = e.clientX - width * scale / 2
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }}
+            onPointerMove={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+              drag(Math.max(3, Math.min(8, Math.round(((e.clientX - start.current) * 2) / (tile * scale)))))
+            }}
+            onPointerUp={() => drag(width / tile, true)}
+            onPointerCancel={() => drag()}
+          >
+            ↔
+          </button>
+        )}
+        <small className="canvasInfo">{scale === 1 ? '1:1' : Math.round(scale * 100) + '%'}</small>
       </div>
       {effect && (
-        <>
-          {paused && (
-            <button className="resume" onClick={() => pause(false)}>
-              다시 재생
-            </button>
-          )}
+        <div className="stage-timeline">
+          <button className="stage-play" onClick={() => pause(!paused)}>
+            {paused ? '다시 재생' : '멈춤'}
+          </button>
           <div className="stage-strip">
             {frames.map((f, i) => (
               <button
@@ -313,12 +337,13 @@ function Playback({
               </button>
             ))}
           </div>
-        </>
+        </div>
       )}
     </>
   )
 }
 export function Stage({
+  slot,
   works,
   s,
   edit,
@@ -326,6 +351,7 @@ export function Stage({
 }: {
   works: Book['works']
   s: Session
+  slot: HTMLDivElement | null
   edit: () => void
   hold: (b: boolean) => void
 }) {
@@ -363,7 +389,6 @@ export function Stage({
       if (url) URL.revokeObjectURL(url)
     }
   }, [background])
-  const dark = mode === '어둡게'
   const [error, fail] = useState(''),
     [busy, wait] = useState(false)
   const sent = s.sent?.revision === d.revision && s.status === '저장됨'
@@ -431,33 +456,10 @@ export function Stage({
     )
   return (
     <section className="landscape preview-stage" inert={busy}>
-      <aside>
-        <h3>받은 그림</h3>
-        <Picture source={s.base} />
-        <p>{spec.reference ? '색과 선 참고 · ' + spec.reference : '참고 그림 없음'}</p>
-        <button onClick={() => toggle(true)}>다시 그리기</button>
-        <button onClick={edit}>일부만 고치기</button>
-        <hr />
-        <h3>게임 크기</h3>
-        <p>{d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정'}</p>
-        {art.frames && <b>{item ? '그림 긴 변 ' + visible + 'px' : art.width + ' × ' + art.height + 'px'}</b>}
-        {mode === '게임 배경' && (
-          <p>
-            {hero?.name ?? '비교용 사람'} ·{' '}
-            {comparisonHeight}px
-          </p>
-        )}
-        <p>
-          {platform
-            ? '한 칸 ' + tile + 'px · 양 끝을 두고 가운데만 잇습니다.'
-            : item
-              ? '12컷 · 0.96초마다 위아래로 떠오릅니다.'
-              : '6컷 · 0.3초 동안 한 번 퍼집니다.'}
-        </p>
-      </aside>
-      <article className={dark ? 'night' : mode === '밝게' ? 'light' : ''}>
-        <div className="row">
-          <b>게임에서 보기 · 1:1</b>
+      <article className={mode === '밝게' ? 'light' : ''}>
+        <div className="row options">
+          <strong>게임에서 보기</strong>
+          {art.frames && <small>{art.width} × {art.height}px</small>}
           <i />
           {['게임 배경', '밝게', '어둡게'].map((m) => (
             <button key={m} aria-pressed={m === mode} onClick={() => choose(m)}>
@@ -484,87 +486,107 @@ export function Stage({
         ) : (
           <p role="alert">{art.error}</p>
         )}
+        <div className="status">
+          {mode === '게임 배경' && <output>{hero?.name ?? '비교용 사람'} · {comparisonHeight}px</output>}
+          {platform ? '오른쪽 끝을 끌어 길이 조절' : item ? '12컷 · 0.96초마다 위아래로 떠오릅니다.' : '6컷 · 0.3초 동안 한 번 퍼집니다.'}
+          <i />
+          {d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정'}
+        </div>
       </article>
       <aside>
-        <h3>{platform ? '발판 길이' : item ? '그림 크기 · 긴 변' : '한 컷의 크기'}</h3>
-        {platform ? (
-          <>
-            <div className="lengths">
-              {lengths.map((n) => (
-                <div key={n}>
-                  <button
-                    aria-pressed={n === size}
-                    className={n === size ? 'active' : ''}
-                    onClick={() => resize(n)}
-                  >
-                    {n}칸
-                  </button>
-                  <input
-                    type="checkbox"
-                    aria-label={n + '칸 보내기'}
-                    checked={included.includes(n)}
-                    onChange={() => include(n)}
-                  />
-                </div>
-              ))}
-            </div>
-            <p>길이를 눌러 미리 보고, 보낼 길이에 체크하세요.</p>
-          </>
-        ) : (
-          <select
-            aria-label={item ? '그림 크기' : '한 컷의 크기'}
-            value={visible}
-            onChange={(e) => resize(Math.round(Number(e.target.value) / (item ? 0.78 : 1)))}
-          >
-            {[
-              ...new Set([
-                32,
-                64,
-                ...(item ? [87] : []),
-                96,
-                112,
-                128,
-                160,
-                192,
-                224,
-                256,
-                320,
-                384,
-                ...(item ? [399] : [448, 512]),
-                visible
-              ])
-            ]
-              .sort((a, b) => a - b)
-              .map((n) => (
-                <option value={n} key={n}>
-                  {n}px
-                </option>
-              ))}
-          </select>
-        )}
-        <hr />
-        <h3>게임에 보내기</h3>
-        <p>
-          {platform
-            ? '방에 소품을 놓고 통행을 ‘발판’으로 고르세요.'
-            : item
-              ? '방에 아이템을 놓으면 공중에 떠 있습니다.'
-              : kind === 'spark'
-                ? '게임에서 아이템을 주울 때 쓸 이펙트로 고르세요.'
-                : '게임에서 캐릭터의 착지 이펙트로 고르세요.'}
-        </p>
-        <button className="primary" disabled={sent || !art.frames || !included.length} onClick={() => save()}>
-          {busy
-            ? '저장 중'
-            : platform
-              ? platformStatus()
-              : sent
-                ? s.sent?.version + '판 보냄'
-                : s.sent
-                  ? '고쳐 보내기'
-                  : '게임에 보내기'}
-        </button>
-        {error && <p role="alert">{error}</p>}
+        <div className="stage-settings">
+          <h3>받은 그림<i /><small>{d.width} × {d.height}px</small></h3>
+          <Picture source={s.base} />
+          <p>{spec.reference ? '색과 선 참고 · ' + spec.reference : '참고 그림 없음'}</p>
+          <div className="row">
+            <button onClick={() => toggle(true)}>다시 그리기</button>
+            <button onClick={edit}>일부만 고치기</button>
+          </div>
+          <hr />
+          <h3>{platform ? '발판 길이' : item ? '그림 크기 · 긴 변' : '한 컷의 크기'}</h3>
+          {platform ? (
+            <>
+              <div className="lengths">
+                {lengths.map((n) => (
+                  <div key={n}>
+                    <button
+                      aria-pressed={n === size}
+                      className={n === size ? 'active' : ''}
+                      onClick={() => resize(n)}
+                    >
+                      {n}칸
+                    </button>
+                    <input
+                      type="checkbox"
+                      aria-label={n + '칸 보내기'}
+                      checked={included.includes(n)}
+                      onChange={() => include(n)}
+                    />
+                  </div>
+                ))}
+              </div>
+              <p>한 칸 {tile}px · 양 끝을 두고 가운데만 잇습니다.</p>
+              <p>길이를 눌러 미리 보고, 보낼 길이에 체크하세요.</p>
+            </>
+          ) : (
+            <select
+              aria-label={item ? '그림 크기' : '한 컷의 크기'}
+              value={visible}
+              onChange={(e) => resize(Math.round(Number(e.target.value) / (item ? 0.78 : 1)))}
+            >
+              {[
+                ...new Set([
+                  32,
+                  64,
+                  ...(item ? [87] : []),
+                  96,
+                  112,
+                  128,
+                  160,
+                  192,
+                  224,
+                  256,
+                  320,
+                  384,
+                  ...(item ? [399] : [448, 512]),
+                  visible
+                ])
+              ]
+                .sort((a, b) => a - b)
+                .map((n) => (
+                  <option value={n} key={n}>
+                    {n}px
+                  </option>
+                ))}
+            </select>
+          )}
+        </div>
+        <div className="stage-send">
+          <p>
+            {platform
+              ? '방에 소품을 놓고 통행을 ‘발판’으로 고르세요.'
+              : item
+                ? '방에 아이템을 놓으면 공중에 떠 있습니다.'
+                : kind === 'spark'
+                  ? '게임에서 아이템을 주울 때 쓸 이펙트로 고르세요.'
+                  : '게임에서 캐릭터의 착지 이펙트로 고르세요.'}
+          </p>
+          {slot && createPortal(
+            <button className="primary" disabled={busy || sent || !art.frames || !included.length} onClick={() => save()}>
+              {busy
+                ? '저장 중'
+                : platform
+                  ? platformStatus()
+                  : sent
+                    ? s.sent?.version + '판 보냄'
+                    : s.sent
+                      ? '고쳐 보내기'
+                      : '게임에 보내기'}
+            </button>,
+            slot
+          )}
+          {error && <p role="alert">{error}</p>}
+        </div>
       </aside>
     </section>
   )

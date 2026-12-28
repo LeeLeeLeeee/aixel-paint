@@ -211,13 +211,14 @@ export function imagesOf(doc:Painting){
 export type Layer = z.infer<typeof layer>
 export type Pictures = Record<string, Uint8Array>
 export interface Book {
+  libraryId: string
   name: string
   games: Profile[]
   works: {id: string; name: string; kind?:Painting['kind']; gameId?:string; hero?:{height:number;foot:number;x?:number}; thumbnail?: Uint8Array}[]
 }
 export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:coord})).min(1).max(8)
 export type Crop=z.infer<typeof crops>[number]
-export type RequestArt={turn?:{count?:number;strike?:number;joined?:boolean;quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array;start?:Uint8Array;count?:number;strike?:number};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={outputHeight?:number;turn?:{count?:number;strike?:number;joined?:boolean;quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array;start?:Uint8Array;count?:number;strike?:number};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt, preview?:(bytes:Uint8Array)=>void):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
