@@ -11,7 +11,7 @@ import { Background, landscape } from './Background'
 import { Motion } from './Motion'
 import { clearDraftHaze } from '../core/pixels'
 import { Start } from './Start'
-import { useState, useEffect, useSyncExternalStore } from 'react'
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { appName, motionKey, readyMotions, motionNames, stageNames, type StageKind, type Book } from '../shared/model'
 import { Session, decode, message, canvas, png } from './session'
@@ -37,6 +37,9 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   const [book, set] = useState<Book | null>(null),
     [error, fail] = useState(''),
     [game, choose] = useState('')
+  const gallery = useRef<HTMLDivElement>(null)
+  const [expanded, expand] = useState(true)
+  const [customHeight, resize] = useState<number>()
   const [busy, wait] = useState(false),
     [drawing, mark] = useState(false)
   async function run(action: () => Promise<void>) {
@@ -55,6 +58,8 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
       const b = await api.library(a)
       if (b) {
         set(b)
+        expand(b.works.length < 24)
+        resize(undefined)
         kind(false)
         pick(undefined)
         choose(b.games[0]?.gameId ?? '')
@@ -65,11 +70,24 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   const [stage, pick] = useState<StageKind>()
   const [character, kind] = useState(false)
   const target = book?.games.find((p) => p.gameId === game)
+  const top = character && (target?.camera === 'top-down' || target?.camera === 'quarter')
+  const maxHeight = Math.min(top ? 900 : 4096, target?.screenHeight ?? 1080)
+  const height = customHeight ?? Math.min(top ? 576 : 384, maxHeight)
+  const label = stage ? (stage === 'spark' || stage === 'dust' ? '이펙트' : stageNames[stage]) : character ? '캐릭터' : '소품'
+  const draftKey = JSON.stringify([book?.libraryId, game, stage ?? label])
+  const works = book?.works.filter(w => w.kind && w.kind !== 'ui' && w.gameId === target?.gameId) ?? []
+  function selectKind(isCharacter: boolean, next?: StageKind) {
+    if (character !== isCharacter || stage !== next) resize(undefined)
+    pick(next)
+    kind(isCharacter)
+    expand(true)
+    gallery.current?.scrollTo(0, 0)
+  }
   const start = (s: Session) => open(s, book?.works ?? [])
   function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
-    if (character && target && (target.camera === 'top-down' || target.camera === 'quarter')) {
+    if (top && target) {
       try {
-        const turn = newTurn(name, c, target)
+        const turn = newTurn(name, c, target, height)
         start(turn)
         turn.changed()
       } catch (e) {
@@ -78,10 +96,12 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
       return
     }
     const s = Session.create(name, c, target, bytes)
-    if (character) {
-      s.doc.kind = 'character'
-      s.doc.outputHeight = Math.min(384, target?.screenHeight ?? 1080)
-      s.doc.outputWidth = Math.round((c.width * s.doc.outputHeight) / c.height)
+    if (character) s.doc.kind = 'character'
+    if (character || customHeight !== undefined || draft) {
+      const width = Math.max(1, Math.round((c.width * height) / c.height))
+      if (width > 4096) return fail('가로가 4096px을 넘습니다. 보낼 높이를 줄여 주세요.')
+      s.doc.outputHeight = height
+      s.doc.outputWidth = width
     }
     if (draft) {
       const copy = canvas(c.width, c.height, c)
@@ -93,23 +113,24 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
       }
     }
     start(s)
-    s.changed()
+    if (bytes) s.changed()
   }
+  const libraries = (
+    <>
+      <button disabled={drawing} onClick={() => library('create')}>새 보관함</button>
+      <button disabled={drawing} onClick={() => library('open')}>보관함 열기</button>
+    </>
+  )
   return (
     <main>
       <header>
         <Brand />
         <span>{book?.name}</span>
         <i />
-        <button disabled={drawing} onClick={() => library('create')}>
-          새 보관함
-        </button>
-        <button disabled={drawing} onClick={() => library('open')}>
-          보관함 열기
-        </button>
+        {book && libraries}
         <button onClick={() => api.newWindow()}>새 창</button>
       </header>
-      <fieldset disabled={busy} className={book ? 'library' : undefined}>
+      <fieldset disabled={busy} className={book ? 'library' : 'welcome'}>
         {error && <p role="alert">{error}</p>}
         <div className={book ? 'rail' : undefined}>
           {book ? (
@@ -117,10 +138,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
               <button
                 disabled={drawing}
                 className={!stage && !character ? 'active' : ''}
-                onClick={() => {
-                  pick(undefined)
-                  kind(false)
-                }}
+                onClick={() => selectKind(false)}
               >
                 <Icon name="blocks" />
                 소품
@@ -131,10 +149,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                 }
                 title="옆모습, 탑다운, 쿼터뷰 게임에서 쓸 수 있습니다"
                 className={character ? 'active' : ''}
-                onClick={() => {
-                  pick(undefined)
-                  kind(true)
-                }}
+                onClick={() => selectKind(true)}
               >
                 <Icon name="person" />
                 캐릭터
@@ -151,10 +166,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                   key={k}
                   disabled={drawing || (k === 'platform' && target?.view === 'top')}
                   className={stage === k || (k === 'spark' && stage === 'dust') ? 'active' : ''}
-                  onClick={() => {
-                    kind(false)
-                    pick(k)
-                  }}
+                  onClick={() => selectKind(false, k)}
                 >
                   <Icon name={k === 'spark' ? 'wand' : k === 'platform' ? 'base' : 'shape'} />
                   {k === 'spark' ? '이펙트' : stageNames[k]}
@@ -166,14 +178,19 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
               </button>
             </>
           ) : (
-            <h1>그림을 둘 보관함을 골라 주세요</h1>
+            <>
+              <h1>그림을 둘 보관함을 골라 주세요</h1>
+              <div className="row">{libraries}</div>
+              <small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>
+            </>
           )}
         </div>
-        <div className="gallery">
+        <div className="gallery" ref={gallery}>
           <div className="row">
-            {book && <h3>새 그림</h3>}
+            {book && <button className="fold" disabled={drawing} aria-label={'새 ' + label + (expanded ? ' 접기' : ' 만들기')} aria-expanded={expanded} onClick={() => expand(!expanded)}>
+              {expanded ? '▾' : '▸'} 새 {label} {expanded ? '접기' : '만들기'}
+            </button>}
             <i />
-            {!book && <small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>}
             {book && (
               <>
                 {!stage && !(character && (target?.camera === 'top-down' || target?.camera === 'quarter')) && (
@@ -207,6 +224,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                   disabled={drawing}
                   value={game}
                   onChange={(e) => {
+                    resize(undefined)
                     choose(e.target.value)
                     if (book.games.find((g) => g.gameId === e.target.value)?.view === 'top') {
                       kind(false)
@@ -226,28 +244,36 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
           </div>
           {book && (
             <>
-              {stage ? (
-                <NewStage
-                  key={book.name + stage + game}
-                  kind={stage}
-                  pick={pick}
-                  game={target}
-                  works={book.works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === target?.gameId)}
-                  start={start}
-                  busy={drawing}
-                  wait={mark}
-                />
-              ) : (
-                <Start
-                  key={book.name + character + game}
-                  character={character}
-                  create={create}
-                  game={target}
-                  busy={drawing}
-                  wait={mark}
-                />
-              )}
-              {!!book.works.length && <h2>내 그림</h2>}
+              <div hidden={!expanded}>
+                {stage ? (
+                  <NewStage
+                    key={draftKey}
+                    draftKey={draftKey}
+                    kind={stage}
+                    pick={pick}
+                    game={target}
+                    works={works}
+                    start={start}
+                    busy={drawing}
+                    wait={mark}
+                  />
+                ) : (
+                  <Start
+                    key={draftKey}
+                    draftKey={draftKey}
+                    works={works}
+                    height={height}
+                    resize={resize}
+                    maxHeight={maxHeight}
+                    character={character}
+                    create={create}
+                    game={target}
+                    busy={drawing}
+                    wait={mark}
+                  />
+                )}
+              </div>
+              {!!book.works.length && <h2>내 그림 <small>{book.works.length}</small></h2>}
               <div className="cards" inert={drawing}>
                 {book.works.map((w) => (
                   <button title={w.name} key={w.id} onClick={() => run(async () => start(await Session.open(w.id)))}>
@@ -280,7 +306,7 @@ function Thumb({ work }: { work: Book['works'][number] }) {
 function Editor({ s, back, works }: { works: Book['works']; s: Session; back: () => void }) {
   useSyncExternalStore(s.subscribe, s.get)
   const [busy, set] = useState(false)
-  const [backgroundActions, setBackgroundActions] = useState<HTMLDivElement | null>(null)
+  const [sendSlot, setSendSlot] = useState<HTMLDivElement | null>(null)
   const [eraseAt, focus] = useState<[number, number]>()
   const [page, tab] = useState(s.doc.turn ? 'turn' : s.doc.ui ? 'ui' : s.doc.stage ? 'stage' : 'draw'),
     [pending, hold] = useState(false)
@@ -461,9 +487,9 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
             </>
           ) : doc.stage ? (
             <>
-              <strong>{stageNames[doc.stage.kind]}</strong>
+              <strong>{doc.stage.kind === 'spark' || doc.stage.kind === 'dust' ? '이펙트' : stageNames[doc.stage.kind]}</strong>
               {page === 'draw' && (
-                <button className="primary" onClick={() => tab('stage')}>
+                <button className="open-settings" onClick={() => tab('stage')}>
                   게임 보기
                 </button>
               )}
@@ -505,14 +531,14 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           )}
         </div>
         <i />
-        <span>{s.status}</span>
+        <span>{s.doc.revision || s.status !== '저장됨' ? s.status : '수정 전'}</span>
         <button title="되돌리기" disabled={pending || !s.past.length} onClick={() => s.undo()}>
           <Icon name="undo" />
         </button>
-        <button title="다시 실행" disabled={pending || !s.future.length} onClick={() => s.undo(true)}>
+        <button title="다시 하기" disabled={pending || !s.future.length} onClick={() => s.undo(true)}>
           <Icon name="redo" />
         </button>
-        {doc.scene && <div ref={setBackgroundActions} />}
+        <div ref={setSendSlot} />
         {(doc.ui || doc.turn) && (
           <button
             className="primary"
@@ -528,7 +554,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           </button>
         )}
         {!doc.turn && !doc.ui && !doc.stage && !doc.scene && !check && (
-          <button className="primary" disabled={pending} onClick={() => preview()}>
+          <button className="open-settings" disabled={pending} onClick={() => preview()}>
             {doc.kind === 'character' && !doc.motions.some(m => m.frames.length) ? '동작 만들기' : '보내기 설정'}
           </button>
         )}
@@ -562,19 +588,20 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         <Turn send={send} key={page + s.active} s={s} moving={page === 'move'} hold={hold} tab={tab} focus={focus} />
       ) : doc.stage && page !== 'draw' ? (
         <Stage
+          slot={sendSlot}
           works={works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === doc.game?.gameId && w.id !== doc.id)}
           s={s}
           edit={() => tab('draw')}
           hold={hold}
         />
       ) : doc.scene ? (
-        <Background actions={backgroundActions} s={s} hold={hold} heroes={works.filter((w) => w.hero)} />
+        <Background actions={sendSlot} s={s} hold={hold} heroes={works.filter((w) => w.hero)} />
       ) : page === 'draw' ? (
         <Draw key={s.cut} s={s} onBusy={hold} eraseAt={eraseAt} />
       ) : doc.kind === 'character' ? (
-        <Motion s={s} check={check} hold={hold} />
+        <Motion slot={sendSlot} s={s} check={check} hold={hold} />
       ) : (
-        <Check s={s} onBusy={set} />
+        <Check slot={sendSlot} s={s} onBusy={set} />
       )}
     </main>
   )

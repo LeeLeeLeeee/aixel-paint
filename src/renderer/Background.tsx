@@ -19,7 +19,6 @@ export function landscape(game?: Profile) {
     text: '',
     planes: part.options.map((part, i) => ({ part, speed: [0, 0.17, 0.56, 1][i], wash: [0, 12, 22, 0][i] }))
   }
-  s.changed()
   return s
 }
 // Moving one slider must not wash the other layers again.
@@ -209,6 +208,7 @@ export function Background({
     run(false)
     stopped.current = false
     try {
+      if (!s.doc.revision) s.changed()
       await s.flush()
       for (const i of indices) {
         if (stopped.current) break

@@ -175,7 +175,7 @@ export function reference(root: string, key: string) {
 }
 
 export function book(root: string): Book {
-  const { name } = libraryInfo(root)
+  const { name, libraryId } = libraryInfo(root)
   const games = readdirSync(join(root, 'profiles'))
     .filter((f) => f.endsWith('.json'))
     .map((file) => profile.parse(read(join(root, 'profiles', file))))
@@ -208,7 +208,7 @@ export function book(root: string): Book {
       thumbnail: existsSync(thumb) && lstatSync(thumb).isFile() ? readFileSync(thumb) : undefined
     })
   }
-  return { name, games, works }
+  return { libraryId, name, games, works }
 }
 
 // An open write transaction on a separate file holds the OS lock even between saves.

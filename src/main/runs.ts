@@ -93,6 +93,7 @@ const request = z.object({
   turn: z.object({count:z.number().int().min(2).max(8).optional(), strike:z.number().int().min(0).max(7).optional(), joined:z.boolean().optional(), quarter:z.boolean().optional(),dir:facing.optional(), walk:z.boolean().optional(), action:z.enum(['attack','hit','defeat']).optional(), ref:z.instanceof(Uint8Array).optional(), beat:z.instanceof(Uint8Array).optional()}).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
+  outputHeight: z.number().int().min(1).max(4096).optional(),
   edit: z.object({ cut: id, crops: crops.optional(), repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
 })
 
@@ -120,7 +121,7 @@ async function results(thread: string, since: number, limit: number, found: Map<
 }
 
 export async function generate(input: RequestArt, signal: AbortSignal, preview?: (png: Buffer) => void) {
-  const { text, edit, turn, character, motion, background, stage, ui } = request.parse(input)
+  const { text, outputHeight, edit, turn, character, motion, background, stage, ui } = request.parse(input)
   const cwd = await mkdtemp(join(tmpdir(), 'paint-'))
   try {
     const args = [
@@ -200,7 +201,8 @@ export async function generate(input: RequestArt, signal: AbortSignal, preview?:
       ? ' Leave at least 10% clear transparent space INSIDE every edge of EVERY cell, even for tall hats, long ladles, weapons or swinging tails if present. Plan for the widest and tallest pose first and fit ALL poses at that same body scale. No clipping or crossing cells.'
       : ''
     const brief = 'Only draw. Prioritize this art request for the subject, setting and action:\n' + text + '\n'
-    child.stdin.end(motion || background || stage ? brief + prompt + margin : prompt + margin + '\nOnly draw. The following is a description of the art:\n' + text)
+    const size = outputHeight ? '\nKeep the silhouette legible at the final in-game frame height of ' + outputHeight + 'px. Do not draw dimensions.' : ''
+    child.stdin.end(motion || background || stage ? brief + prompt + margin : prompt + margin + size + '\nOnly draw. The following is a description of the art:\n' + text)
     const limit = edit || motion || turn || ui || stage || background ? 1 : 3
     const found = new Map<string, Buffer>()
     let scan: Promise<void> | undefined

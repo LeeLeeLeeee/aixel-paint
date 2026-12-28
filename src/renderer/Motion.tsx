@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Attacks, addAttack } from './Attacks'
 import { motionName } from '../shared/model'
 import { confirmHeights } from './heightCheck'
@@ -86,8 +87,8 @@ function NumberBox({
     />
   )
 }
-type Props = { s: Session; check: boolean; hold: (busy: boolean) => void }
-export function Motion({ s, check, hold }: Props) {
+type Props = { slot: HTMLDivElement | null; s: Session; check: boolean; hold: (busy: boolean) => void }
+export function Motion({ slot, s, check, hold }: Props) {
   const d = s.doc,
     j = s.motion,
     walk = s.active === 'walk',
@@ -234,6 +235,7 @@ export function Motion({ s, check, hold }: Props) {
     )
   return (
     <Timeline
+      slot={slot}
       key={j.id}
       proposal={proposal}
       propose={propose}
@@ -251,6 +253,7 @@ export function Motion({ s, check, hold }: Props) {
   )
 }
 function Timeline({
+  slot,
   propose,
   proposal,
   finish,
@@ -853,9 +856,12 @@ function Timeline({
                 <hr />
                 {fixes}
                 {clock}
-                <button className="primary" onClick={()=>send()} disabled={!d.layers[0].visible || !included.length}>
-                  {s.sent ? '고쳐 보내기' : '확정하고 보내기'}
-                </button>
+                {slot && createPortal(
+                  <button className="primary" onClick={()=>send()} disabled={disabled || sending || !d.layers[0].visible || !included.length}>
+                    {s.sent ? '고쳐 보내기' : '확정하고 보내기'}
+                  </button>,
+                  slot
+                )}
                 {s.sent && s.attack && included.includes(j) && <button disabled={!d.layers[0].visible} onClick={()=>send(j.id)}>{label}만 보내기</button>}
                 {!d.layers[0].visible && <p>그리기에서 그림을 표시해 주세요.</p>}
                 {error && <p role="alert">{error}</p>}

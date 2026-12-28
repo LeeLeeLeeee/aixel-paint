@@ -1,33 +1,46 @@
-import { ToolIcon } from './common/ToolIcon'
+import { NewArt, useRequestText } from './NewArt'
 import { History } from './History'
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { decode, message } from './session'
 import { Picture } from './Draw'
-import { firstSentence, type Profile } from '../shared/model'
+import { firstSentence, type Book, type Profile } from '../shared/model'
 import { Running } from './Running'
 type Draft = { bytes: Uint8Array; picture: HTMLCanvasElement }
 export function Start({
   character,
+  draftKey,
+  works,
+  height,
+  resize,
+  maxHeight,
   create,
   game,
   busy,
   wait
 }: {
+  draftKey: string
+  works: Book['works']
+  height: number
+  maxHeight: number
+  resize: (height: number) => void
   character: boolean
   busy: boolean
   wait: (v: boolean) => void
   create: (name: string, c: HTMLCanvasElement, bytes: Uint8Array, draft: boolean) => void
   game?: Profile
 }) {
-  const [description, write] = useState(''),
+  const [description, write] = useRequestText(draftKey, ''),
     [title, name] = useState('')
   const [drawings, set] = useState<Draft[]>([]),
     [active, pick] = useState(0)
+  const results = useRef<HTMLDivElement>(null)
   const [error, fail] = useState('')
+  const [validHeight, validate] = useState(true)
   const quarter = game?.camera === 'quarter'
   const top = character && (quarter || game?.camera === 'top-down')
   async function draw() {
     wait(true)
+    requestAnimationFrame(() => results.current?.scrollIntoView({ block: 'nearest' }))
     fail('')
     set([])
     pick(0)
@@ -40,7 +53,9 @@ export function Start({
     try {
       const view = game?.camera || game?.view || 'side'
       const bytes = await window.studio.generate(
-        top ? {turn:{quarter},text:description.trim()} : { character, text: view + ' view. ' + description.trim() },
+        top
+          ? { turn: { quarter }, outputHeight: height, text: description.trim() }
+          : { character, outputHeight: height, text: view + ' view. ' + description.trim() },
         top ? undefined : receive
       )
       bytes.slice(pending.length).forEach(receive)
@@ -61,54 +76,57 @@ export function Start({
     name(caption)
     pick(0)
     set(valid)
+    requestAnimationFrame(() => results.current?.scrollIntoView({ block: 'nearest' }))
   }
   const current = drawings[active]
   return (
     <>
-      <div className="row" style={{ margin: '12px 0 16px', height: 36 }}>
-        <h3>{character ? '캐릭터' : '소품'} 부탁</h3>
-        <i />
-        <History
-          quarter={quarter && top}
-          kind={top ? 'turn' : character ? 'character' : 'prop'}
-          busy={busy}
-          fail={fail}
-          load={async (m, data) => {
-            const title = m.text.replace(/^.*? view[.] /, '')
-            write(title)
-            fail('')
-            await show(data.pictures, title)
-          }}
-        />
-      </div>
-      <div className="prompt">
-        <ToolIcon name="wand" />
-        <input
-          placeholder={
-            character
-              ? '예) 빨간 베레모를 쓴 다람쥐 우편배달부'
-              : '예) 참나무 잎과 빨간 지붕이 달린 도토리 우체통'
-          }
-          aria-label={character ? '그릴 캐릭터' : '그릴 소품'}
-          maxLength={1100}
-          value={description}
-          disabled={busy}
-          onChange={(e) => write(e.target.value)}
-        />
-        {busy ? (
-          <>
-            <Running />
-            <button onClick={() => window.studio.newWindow()}>새 창에서 다른 그림 그리기</button>
-          </>
-        ) : (
-          <button className="primary" disabled={!description.trim()} onClick={draw}>
-            {error ? '다시 그리기' : top ? '네 방향 서기 그리기' : '시안 세 장 그리기'}
-          </button>
-        )}
-      </div>
+      <NewArt game={game} works={works} label={character ? '캐릭터' : '소품'} busy={busy}
+        height={height} maxHeight={maxHeight} resize={resize} validate={validate} top={top}>
+        <div className="row">
+          <h3>{character ? '캐릭터' : '소품'} 부탁</h3>
+          <i />
+          <History
+            quarter={quarter && top}
+            kind={top ? 'turn' : character ? 'character' : 'prop'}
+            busy={busy}
+            fail={fail}
+            load={async (m, data) => {
+              const title = m.text.replace(/^.*? view[.] /, '')
+              write(title)
+              fail('')
+              await show(data.pictures, title)
+            }}
+          />
+        </div>
+        <div className="prompt">
+          <textarea
+            placeholder={
+              character
+                ? '예) 빨간 베레모를 쓴 다람쥐 우편배달부'
+                : '예) 참나무 잎과 빨간 지붕이 달린 도토리 우체통'
+            }
+            aria-label={character ? '그릴 캐릭터' : '그릴 소품'}
+            maxLength={1100}
+            value={description}
+            disabled={busy}
+            onChange={(e) => write(e.target.value)}
+          />
+          {busy ? (
+            <>
+              <Running />
+              <button onClick={() => window.studio.newWindow()}>새 창에서 다른 그림 그리기</button>
+            </>
+          ) : (
+            <button className="primary" disabled={!validHeight || !description.trim()} onClick={draw}>
+              {error ? '다시 그리기' : top ? '네 방향 서기 그리기' : '시안 세 장 그리기'}
+            </button>
+          )}
+        </div>
+      </NewArt>
       {error && <p role="alert">{error}</p>}
       {(busy || current) && (
-        <div className="drafts">
+        <div ref={results} className="drafts">
           {(top ? [0] : [0, 1, 2]).map((i) => {
             const d = drawings[i]
             return (
@@ -139,7 +157,7 @@ export function Start({
           {current.picture.width} × {current.picture.height} px
           {!top && drawings.length < 3 && <span>세 장 중 {drawings.length}장만 도착했습니다.</span>}
           <i />
-          <button className="primary" onClick={() => create(firstSentence(title), current.picture, current.bytes, true)}>
+          <button className="primary" disabled={!validHeight} onClick={() => create(firstSentence(title), current.picture, current.bytes, true)}>
             {top ? '네 방향으로 나누기' : '기준 그림으로 고르기'} →
           </button>
         </div>
