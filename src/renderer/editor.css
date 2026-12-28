@@ -46,3 +46,6 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .hue::-webkit-slider-thumb{appearance:none;width:7px;height:18px;outline:1px solid #111;border:2px solid #fff;border-radius:2px}
 .drawEditor :is(.palette,.hue)+h3{margin:10px 0 7px}
 .drawEditor .palette button{max-width:44px;height:26px}
+.backgroundNotice{display:flex;align-items:center;justify-content:center;gap:12px;background:var(--panel);font-size:12px;min-height:36px}
+.backgroundNotice strong{color:var(--accent)}
+.backgroundNotice button{height:28px;border:1px solid var(--border)}

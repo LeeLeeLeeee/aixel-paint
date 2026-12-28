@@ -1,3 +1,4 @@
+import { backgroundFills } from './BackgroundNotice'
 import { Palette, recentColors, rememberColor } from './Palette'
 import { hex, rgb } from '../core/color'
 import { turnHeight } from '../core/turn'
@@ -146,6 +147,7 @@ export function Draw({
     if (tool === 'clear' || tool === 'fill') {
       const data = ctx.getImageData(0, 0, c.width, c.height)
       const seed = Math.floor(y) * c.width + Math.floor(x)
+      const source = data.data.slice(seed * 4, seed * 4 + 4)
       const changed =
         tool === 'fill'
           ? fillRegion(data.data, c.width, seed, tolerance, rgb(color), opacity / 100)
@@ -154,6 +156,7 @@ export function Draw({
       if (tool === 'fill') rememberColor(color)
       const next = canvas(c.width, c.height)
       next.getContext('2d')!.putImageData(data, 0, 0)
+      if (tool === 'fill' && source[3] <= tolerance) backgroundFills.add(next)
       s.edit(next)
       return
     }

@@ -1,3 +1,4 @@
+import { BackgroundNotice } from './BackgroundNotice'
 import { Turn } from './Turn'
 import { newTurn } from './turnSheet'
 import { UiKit, newUi } from './UiKit'
@@ -511,6 +512,9 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           </button>
         )}
       </header>
+      {doc.kind === 'character' && (
+        <BackgroundNotice s={s} pending={pending} open={() => { focus(undefined); tab('draw') }} />
+      )}
       {s.error && (
         <div role="alert">
           {s.error} <button onClick={() => void s.flush().catch(() => {})}>다시 저장</button>{' '}
