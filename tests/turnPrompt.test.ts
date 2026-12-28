@@ -40,3 +40,20 @@ it('uses the chosen impact and matching diagonal start without changing the pace
   expect(request).toContain('reference 2 into cell 1')
   expect(request).not.toMatch(/ONLY the action timing|ms\b|pace/)
 })
+
+it.each([
+  ['s', 'LOWER RIGHT', 'BELOW'], ['n', 'UPPER LEFT', 'ABOVE'],
+  ['e', 'UPPER RIGHT', 'RIGHT'], ['w', 'LOWER LEFT', 'LEFT']
+] as const)('places the striking end on the correct screen side for %s', (dir, diagonal, straight) => {
+  for (const quarter of [true, false]) {
+    for (const strike of [3, 2]) {
+      const prompt = turnPrompt({ dir, quarter, action: 'attack', strike })
+      expect(prompt).toContain('impact in cell ' + (strike + 1))
+      expect(prompt).toContain('screen ' + (quarter ? diagonal : straight) + ' relative to')
+      if (quarter && (dir === 'e' || dir === 'n')) {
+        expect(prompt).toContain('right hand is on screen RIGHT in this rear view')
+        expect(prompt).toContain('across the body')
+      }
+    }
+  }
+})

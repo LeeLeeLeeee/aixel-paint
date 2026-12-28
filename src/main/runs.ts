@@ -251,19 +251,24 @@ export function turnPrompt({dir,walk,beat,action,quarter,count=6,strike=3,joined
   const ref = common + 'Match only the '+place+' character in reference 1. Keep the same '+angle+' view throughout. '+hand
   if (action) {
     const timing = beat ? 'Reference 2 shows ONLY the action timing. Do not copy the viewing direction or swap hands. ' : ''
+    const aim = quarter
+      ? {s:'LOWER RIGHT', n:'UPPER LEFT', w:'LOWER LEFT', e:'UPPER RIGHT'}[dir]
+      : {s:'BELOW', n:'ABOVE', w:'LEFT', e:'RIGHT'}[dir]
+    const contact = 'At impact in cell ' + (strike + 1) + ', the weapon HEAD or striking hand/paw must reach beyond the silhouette on screen ' + aim + ' relative to the torso, inside that cell. ' +
+      'This is the contact point, not just the facing direction. Keep the same grip. Reach across the body if needed, never switch hands. '
     if (action === 'attack' && (quarter || count !== 6 || strike !== 3 || joined)) {
       const columns = count > 6 ? 4 : 3
       const start = joined ? 'Copy the exact pose in reference 2 into cell 1 and continue from there. ' : timing
       return ref + start + columns + ' equal columns by 2 rows, reading left to right. Keep scale consistent. ' +
         'One attack across cells 1 through ' + count + ', extending toward ' + angle + '. ' +
-        'Show impact in cell ' + (strike + 1) + '. Prepare before impact and recover after it. ' +
+        contact + 'Prepare before impact and recover after it. ' +
         'Fill spare cells with a resting pose. No effects or motion streaks.'
     }
     const sheet = ref + timing + 'Exactly six equal cells, 3 columns by 2 rows in reading order. Keep character size consistent. Keep standing height at 87.5% of a row. Leave room for the longest extension in EVERY cell. No effects or motion streaks. '
     if (action === 'hit') return sheet+'One reaction to getting hurt: 1 flinch with shut eyes, 2 recoil, 3 curl up, 4 wince, 5 straighten, 6 back to stance. Keep feet planted.'
     if (action === 'defeat') return sheet+'One continuous collapse: 1 stagger, 2 buckle, 3 knees touch floor, 4 tip over, 5 land, 6 lie still. Stay facing the same way. Show the ground contact at the same height within each cell.'
     const target = {s:'down towards viewer, low and clear BELOW the coat hem',n:'UP past the head so the object is clearly visible ABOVE the ears',w:'far LEFT beyond the nose',e:'far RIGHT beyond the nose'}[dir]
-    return sheet+'Strong thrust with held object (or paw if empty-handed). 1 ready, 2 pull back, 3 already lean and lunge forward while the held object trails behind, never return to standing between wind-up and impact, 4 IMPACT (bottom left) ONLY full extension: thrust '+target+'. Lean into the strike, closing the hand around the handle through frames 3–5. The free end, never the handle, points in the direction of the thrust. Show the object completely clear of the body silhouette with a visible gap. 5 retract, 6 recover. Feet planted, determined expression. Secondary motion trails the thrust.'
+    return sheet+contact+'Strong thrust with held object (or paw if empty-handed). 1 ready, 2 pull back, 3 already lean and lunge forward while the held object trails behind, never return to standing between wind-up and impact, 4 IMPACT (bottom left) ONLY full extension: thrust '+target+'. Lean into the strike, closing the hand around the handle through frames 3–5. The free end, never the handle, points in the direction of the thrust. Show the object completely clear of the body silhouette with a visible gap. 5 retract, 6 recover. Feet planted, determined expression. Secondary motion trails the thrust.'
   }
   if (!walk) return ref+still+' One square pose, no other views.'
   const rhythm = beat ? 'Reference 2 shows only the motion timing. Never copy its direction. ' : ''
