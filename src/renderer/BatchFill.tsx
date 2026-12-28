@@ -15,7 +15,7 @@ export type Fill = {
   region?: FillArea
 }
 
-export type Paste = { draw: (ctx: CanvasRenderingContext2D) => void; original?: HTMLCanvasElement }
+export type Paste = { draw: (ctx: CanvasRenderingContext2D, pad: Cut['pad']) => void; original?: HTMLCanvasElement }
 type Cut = MotionData['frames'][number]
 function prepare(current: HTMLCanvasElement, action: Fill | Paste, pad: Cut['pad']) {
   const { width, height } = current
@@ -25,7 +25,7 @@ function prepare(current: HTMLCanvasElement, action: Fill | Paste, pad: Cut['pad
   const before = new Uint32Array(current.getContext('2d')!.getImageData(0, 0, width, height).data.buffer)
   if ('draw' in action) {
     ctx.drawImage(current, 0, 0)
-    action.draw(ctx)
+    action.draw(ctx, pad)
   } else {
     // Recompute from the original so partial opacity is applied once.
     const source = current === action.after ? action.before : current

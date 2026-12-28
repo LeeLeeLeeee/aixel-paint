@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import type { Padding } from '../shared/model'
 import type { FillArea } from '../core/pixels'
 import type { Fill, Paste } from './BatchFill'
 import { ToolIcon } from './common/ToolIcon'
@@ -7,8 +8,16 @@ import { canvas, type Session } from './session'
 type Point = { x: number; y: number }
 type Box = Point & { w: number; h: number; angle: number }
 type Patch = { patch: HTMLCanvasElement; box: Box; path: string }
-type Copy = { source: Patch; box: Box; original?: HTMLCanvasElement }
+type Copy = { source: Patch; box: Box; pad?: Padding; original?: HTMLCanvasElement }
 const clipboard = new WeakMap<Session, Copy>()
+// Clipboard coordinates are relative to the original cut, before extra margins.
+function rebase(box: Box, from?: Padding, to?: Padding): Box {
+  return {
+    ...box,
+    x: box.x - (from?.left ?? 0) + (to?.left ?? 0),
+    y: box.y - (from?.top ?? 0) + (to?.top ?? 0)
+  }
+}
 function sameBox(a: Box, b: Box) {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.angle === b.angle
 }
@@ -105,7 +114,7 @@ export function useSelection(
   function copy() {
     if (!part || !box) return
     const { patch, box: original, path } = part
-    clipboard.set(s, { source: { patch, box: original, path }, box, original: changed ? undefined : picture })
+    clipboard.set(s, { source: { patch, box: original, path }, box, pad: frame?.pad, original: changed ? undefined : picture })
     if (!changed) end(false)
     else set({ ...part })
   }
@@ -114,7 +123,7 @@ export function useSelection(
     if (!saved || blocked || part) return
     startPaste()
     set({ ...saved.source, base: picture })
-    shift(saved.box, 0, 0)
+    shift(rebase(saved.box, saved.pad, frame?.pad), 0, 0)
   }
   function remove() {
     if (!part) return
@@ -293,8 +302,10 @@ export function useSelection(
       disabled={blocked}
       onClick={() =>
         batch({
-          draw: (ctx) => drawPatch(ctx, saved.source.patch, box ?? saved.box),
-          original: !box || sameBox(box, saved.box) ? saved.original : undefined
+          draw: (ctx, pad) => drawPatch(ctx, saved.source.patch, box
+            ? rebase(box, frame?.pad, pad)
+            : rebase(saved.box, saved.pad, pad)),
+          original: !box || sameBox(box, rebase(saved.box, saved.pad, frame?.pad)) ? saved.original : undefined
         })
       }
     >
