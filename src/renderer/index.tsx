@@ -53,7 +53,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   const target = book?.games.find((p) => p.gameId === game)
   const start = (s: Session) => open(s, book?.works ?? [])
   function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
-    if (character && target?.camera === 'top-down') {
+    if (character && target && (target.camera === 'top-down' || target.camera === 'quarter')) {
       try {
         const turn = newTurn(name, c, target)
         start(turn)
@@ -109,8 +109,8 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                 소품
               </button>
               <button
-                disabled={drawing || (target?.view === 'top' && target.camera !== 'top-down')}
-                title="옆모습과 탑다운 게임에서 쓸 수 있습니다"
+                disabled={drawing || (target?.view === 'top' && target.camera !== 'top-down' && target.camera !== 'quarter')}
+                title="옆모습, 탑다운, 쿼터뷰 게임에서 쓸 수 있습니다"
                 className={character ? 'active' : ''}
                 onClick={() => {
                   pick(undefined)
@@ -149,7 +149,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
           {!book && <small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>}
           {book && (
             <>
-              {!stage && !(character && target?.camera === "top-down") && (
+              {!stage && !(character && (target?.camera === "top-down" || target?.camera === "quarter")) && (
                 <>
                   <label className="file" inert={drawing}>
                     PNG 열기
@@ -362,7 +362,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           <>
             <button disabled={s.view?.flip} className={page === 'draw' ? 'active' : ''} onClick={()=>{focus(undefined);tab('draw')}}>그리기</button>
             <button className={page === 'turn' ? 'active' : ''} onClick={()=>{s.select(-1);tab('turn')}}>서기</button>
-            {(['walk','attack','hit','defeat'] as const).map(kind=>
+            {(['walk','attack','hit','defeat'] as const).filter(kind=>doc.game?.camera!=='quarter'||kind==='walk').map(kind=>
               <button key={kind} className={page==='move' && s.active===kind?'active':''} onClick={()=>{
                 if(s.active!==kind || s.selected<0) {
                   s.choose(kind)

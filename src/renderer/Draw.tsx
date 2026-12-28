@@ -185,7 +185,7 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
           <i />
           <small>{+(10800 / h).toFixed(1)}%로 보기</small>
         </h3>
-        <div className={doc.turn ? 'forest topFloor' : 'forest'}>
+        <div className={doc.turn ? 'forest topFloor ' + (doc.game?.camera === 'quarter' ? 'diamond' : '') : 'forest'}>
           <div style={{ height: (doc.outputHeight / h) * (picture.height / doc.height) * 100 + '%' }}>
             {layer.visible && (
               <Picture source={preview?.next ?? picture} height={(108 * doc.outputHeight) / h} />

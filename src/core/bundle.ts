@@ -93,7 +93,10 @@ function propFiles(doc: Painting, src: Buffer) {
 
 function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   const { outputWidth: w, outputHeight: h } = doc
-  const views = doc.turn?.filter(t => !t.flip)
+  // 그림판의 네 자리는 두 시점이 공유하고, 게임은 화면에서 보는 방향을 쓴다.
+  const quarter = doc.game?.camera === 'quarter'
+  const diagonals = {s:'se', e:'ne', n:'nw', w:'sw'}
+  const views = doc.turn?.filter(t => !t.flip).map(t => ({...t,dir:quarter ? diagonals[t.dir] : t.dir}))
   const kinds = new Set(views?.flatMap(v=>v.motions.map(m=>m.kind)))
   for (const view of views ?? []) {
     if (!view.motions.some(m=>m.kind==='walk')) throw Error('보낼 방향의 걷기를 모두 그려 주세요.')
@@ -156,13 +159,13 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   const base = strip('기준그림', [stands[0]], stands)
   const specs: Record<string, object> = { 기준그림: base }
   const directions = views && {
-    set: 'top-down', base: 's', drawn: views.map(v => v.dir),
+    set: quarter ? 'quarter' : 'top-down', base: views[0].dir, drawn: views.map(v => v.dir),
     flip: Object.fromEntries(doc.turn!.filter(t=>t.flip).map(t=>[t.dir, t.dir==='w'?'e':'w'])),
     groundY: Object.fromEntries(views.map(v=>[v.dir,base.directionGroundY]))
   }
   views?.slice(1).forEach((t,i) => strip('기준그림-'+t.dir, [stands[i+1]], stands))
   for (const [i, action] of actions.entries()) {
-    const dir = dirs?.[i] === 's' ? undefined : dirs?.[i]
+    const dir = dirs?.[i] === directions?.base ? undefined : dirs?.[i]
     const name = motionNames[action.kind] + (dir ? '-'+dir : '')
     const cells = action.frames.map((f) => cell(f.foot, action.scale / 100, f.pad))
     motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }

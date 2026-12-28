@@ -83,7 +83,7 @@ const request = z.object({
   stage: z.object({ kind: stageKind, ref: z.instanceof(Uint8Array).optional() }).optional(),
   background: z.object({ part, ref: z.instanceof(Uint8Array).optional() }).optional(),
   motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array) }).optional(),
-  turn: z.object({dir:facing.optional(), walk:z.boolean().optional(), action:z.enum(['attack','hit','defeat']).optional(), ref:z.instanceof(Uint8Array).optional(), beat:z.instanceof(Uint8Array).optional()}).optional(),
+  turn: z.object({quarter:z.boolean().optional(),dir:facing.optional(), walk:z.boolean().optional(), action:z.enum(['attack','hit','defeat']).optional(), ref:z.instanceof(Uint8Array).optional(), beat:z.instanceof(Uint8Array).optional()}).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
   edit: z.object({ cut: id, crops: crops.optional(), repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
@@ -207,10 +207,15 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
   }
 }
 
-function turnPrompt({dir,walk,beat,action}:NonNullable<RequestArt['turn']>) {
-  const common = 'Use image_gen once. Smooth original full-body 2D top-down game art, camera about 25 degrees above eye level. True transparent PNG, no background, fog, shadow on the ground, text or grid lines. Keep every limb and accessory inside its cell with transparent margins. Carry items in the same anatomical hand even as the character turns. '
+function turnPrompt({dir,walk,beat,action,quarter}:NonNullable<RequestArt['turn']>) {
+  const camera = quarter
+    ? 'isometric 2:1 orthographic quarter-view game art. Show the TOP planes of the hat, shoulders, held objects and boots. Foreshorten the torso. Turn head and hips diagonally at 45 degrees. No ground or diamond.'
+    : 'top-down game art, camera about 25 degrees above eye level.'
+  const common = 'Use image_gen once. Smooth original full-body 2D '+camera+' True transparent PNG, no background, fog, shadow on the ground, text or grid lines. Keep every limb and accessory inside its cell with transparent margins. Carry items in the same anatomical hand even as the character turns. '
+  const still = 'Stand STILL with feet side by side at hip width, toes pointing in the facing direction. Equal weight, legs straight, neither foot forward or lifted. The nearer boot is only slightly lower in the image due to perspective.'
+  if (quarter && !dir) return common+'Square sheet of FOUR neutral standing views of the SAME character in a 2x2 equal grid. Top left toward LOWER RIGHT, top right away toward UPPER LEFT, bottom left toward LOWER LEFT, bottom right away toward UPPER RIGHT. Match height, face, colours, markings and line weight. '+still
   if (!dir) return common + 'Square sheet of FOUR neutral standing views of the SAME character in a 2x2 equal grid. Top left FRONT facing viewer, top right BACK facing away, bottom left facing screen LEFT, bottom right facing screen RIGHT. Match height, face, colours, markings and line weight. Both feet on the same baseline within each cell.'
-  const angle = {s:'FRONT facing viewer', n:'BACK facing away, no face', w:'LEFT profile facing screen left',e:'RIGHT profile facing screen right'}[dir]
+  const angle = quarter ? {s:'LOWER RIGHT',n:'UPPER LEFT away',w:'LOWER LEFT',e:'UPPER RIGHT away'}[dir] : {s:'FRONT facing viewer', n:'BACK facing away, no face', w:'LEFT profile facing screen left',e:'RIGHT profile facing screen right'}[dir]
   const place = {s:'upper left',n:'upper right',w:'lower left',e:'lower right'}[dir]
   const ref = common + 'Match only the '+place+' character in reference 1. Keep the same '+angle+' view throughout. '
   if (action) {
@@ -221,9 +226,10 @@ function turnPrompt({dir,walk,beat,action}:NonNullable<RequestArt['turn']>) {
     const target = {s:'down towards viewer, low and clear BELOW the coat hem',n:'UP past the head so the object is clearly visible ABOVE the ears',w:'far LEFT beyond the nose',e:'far RIGHT beyond the nose'}[dir]
     return sheet+'Strong thrust with held object (or paw if empty-handed). 1 ready, 2 pull back, 3 already lean and lunge forward while the held object trails behind, never return to standing between wind-up and impact, 4 IMPACT (bottom left) ONLY full extension: thrust '+target+'. Lean into the strike, closing the hand around the handle through frames 3–5. The free end, never the handle, points in the direction of the thrust. Show the object completely clear of the body silhouette with a visible gap. 5 retract, 6 recover. Feet planted, determined expression. Secondary motion trails the thrust.'
   }
+  if (!walk && quarter) return ref+still+' One square pose, no other views.'
   if (!walk) return ref+'One square standing pose, both feet on the same baseline. No other views.'
   const rhythm = beat ? 'Reference 2 shows FOOT TIMING only. Never copy its direction. ' : ''
-  const hint = {s:'The right foot lands on screen left in frame 1, the left foot on screen right in frame 5.',
+  const hint = quarter ? 'Move diagonally toward the '+angle+'. Keep the far leg darker. The nearer leg reaches forward in frame '+(dir==='s'||dir==='e'?'1 and trails in frame 5.':'5 and trails in frame 1.') : {s:'The right foot lands on screen left in frame 1, the left foot on screen right in frame 5.',
     n:'Show a raised sole on screen left behind the planted boot in row 1. In row 2 only the sole on screen right is lifted.',
     w:'Frame 1 near leg goes back, far leg reaches left, near arm forward. Frame 5 near leg reaches left, far leg back, near arm back.',
     e:'Frame 1 near leg reaches right, far leg back, near arm back. Frame 5 near leg goes back, far leg reaches right, near arm forward.'}[dir]

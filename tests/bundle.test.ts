@@ -131,7 +131,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 11, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 12, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -630,7 +630,7 @@ it('opens a v7 kit and sends twelve smooth UI pictures without the preview scene
   )
 })
 
-it('keeps the other three views intact when replacing a walk and mirrors only by choice', () => {
+function turningFixture() {
   const { doc, work, bytes, dir } = fixture()
   doc.kind = 'character'
   doc.placement = undefined
@@ -655,6 +655,24 @@ it('keeps the other three views intact when replacing a walk and mirrors only by
   }))
   const images = doc.turn.flatMap(v => [v.image, ...v.motions[0].frames.map(f => f.image)])
   const pictures = Object.fromEntries(images.slice(1).map(id => [id, bytes]))
+  return { doc: { ...doc, turn: doc.turn }, work, dir, bytes, pictures }
+}
+
+it('sends all four quarter views as diagonals, without flipping', () => {
+  const { doc, work, dir, bytes, pictures } = turningFixture()
+  doc.game = { schemaVersion: 1, version: 1, gameId: 'q', view: 'top', camera: 'quarter', tileSize: null }
+  doc.revision = work.save(doc, pictures, bytes)
+  expect(readWork({ schemaVersion: 11, drawing: doc }).turn).toEqual(doc.turn)
+  work.send(doc.revision)
+  const asset = JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8'))
+  expect(asset.directions).toMatchObject({ set: 'quarter', base: 'se', drawn: ['se', 'ne', 'nw', 'sw'], flip: {} })
+  expect(asset.motions['걷기-nw']).toMatchObject({ of: '걷기', dir: 'nw' })
+  doc.turn[3].flip = true
+  expect(() => readWork({ schemaVersion: 11, drawing: doc })).toThrow()
+})
+
+it('keeps the other three views intact when replacing a walk and mirrors only by choice', () => {
+  const { doc, work, bytes, dir, pictures } = turningFixture()
   doc.revision = work.save(doc, pictures, bytes)
   const old = doc.turn.map(({motions,...view})=>({...view,walk:motions[0]}))
   expect(readWork({ schemaVersion: 9, drawing: {...doc,turn:old} }).turn).toEqual(doc.turn)

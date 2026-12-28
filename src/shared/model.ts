@@ -77,8 +77,9 @@ const documentShape = z.object({
   outputWidth: size, outputHeight: size, game: profile.optional(), original: id,
   placement:placement.optional(), flat:z.boolean().optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
 })
-export const painting=documentShape.refine(({turn,kind,layers,motions})=>{
+export const painting=documentShape.refine(({turn,kind,layers,motions,game})=>{
   if(!turn)return true
+  if(game?.camera==='quarter' && turn.some(t=>t.flip || t.motions.some(m=>m.kind!=='walk')))return false
   return kind==='character' && !motions.length && turn[0].image===layers[0].image &&
     turn.every((t,i)=>t.dir===facing.options[i] && (!t.flip||t.dir==='e'||t.dir==='w')) && turn.filter(t=>t.flip).length<=1
 }).refine(d=>(d.kind==='ui')===!!d.ui && (d.kind==="background")===!!d.scene && (d.kind==="stage")===!!d.stage)
@@ -113,7 +114,7 @@ export interface Book {
 }
 export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:coord})).min(1).max(8)
 export type Crop=z.infer<typeof crops>[number]
-export type RequestArt={turn?:{dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={turn?:{quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
@@ -136,6 +137,6 @@ declare global {
 
 export const archiveKind=z.enum(['turn','ui','prop','character','sheet','edit','background',...stageKind.options])
 export type ArtKind=z.infer<typeof archiveKind>
-export const entry=z.object({id,kind:archiveKind,dir:facing.optional(),ui:batch.optional(),reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),crops:crops.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
+export const entry=z.object({id,kind:archiveKind,quarter:z.boolean().optional(),dir:facing.optional(),ui:batch.optional(),reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),crops:crops.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
 export type Entry=z.infer<typeof entry>
 export type ArtResult={pictures:Uint8Array[];edit?:{crops?:Crop[];source:Uint8Array;mask:Uint8Array}}

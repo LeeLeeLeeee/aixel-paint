@@ -39,3 +39,9 @@
 .strikeChoices button{flex:1;padding:8px 0}
 .turn aside p input[type=number]{width:74px;padding:6px 8px}
 .turnStage{overflow:hidden}.turnBoard input[type=range]{width:96px;padding:0;vertical-align:middle}
+.forest.topFloor.diamond{
+ background:
+  repeating-linear-gradient(26.565deg,#40533730 0 1px,transparent 1px 22.36px),
+  repeating-linear-gradient(-26.565deg,#40533730 0 1px,transparent 1px 22.36px),
+  linear-gradient(26.565deg,#91ac67 25%,#e2c998 26% 74%,#91ac67 75%);
+}

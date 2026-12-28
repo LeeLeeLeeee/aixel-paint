@@ -5,10 +5,9 @@ import { Picture } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
 import { Session, decode, message } from './session'
-import { applyTurn, requestView } from './turnSheet'
+import { applyTurn, facingLabels, requestView } from './turnSheet'
 import './turn.css'
 
-const labels = { s: '↓ 앞', e: '→ 오른쪽', n: '↑ 뒤', w: '← 왼쪽' }
 const beats = ['디딤', '낮춤', '모음', '들기', '반대 디딤', '낮춤', '모음', '들기']
 
 export function Turn({
@@ -34,7 +33,9 @@ export function Turn({
     views = doc.turn!,
     view = s.view!
   const other = views[view.dir === 'e' ? 3 : 1]
-  const side = view.dir === 'w' || view.dir === 'e'
+  const quarter = doc.game?.camera === 'quarter'
+  const labels = facingLabels(quarter)
+  const side = !quarter && (view.dir === 'w' || view.dir === 'e')
   const mirror = !!view.flip,
     source = mirror ? other : view
   const kind = moving ? s.active : 'walk'
@@ -202,7 +203,7 @@ export function Turn({
           <h3>
             기준 그림
             <i />
-            <small>탑다운</small>
+            <small>{quarter ? '쿼터뷰' : '탑다운'}</small>
           </h3>
           <div className="reference" style={{ transform: mirror ? 'scaleX(-1)' : undefined }}>
             <Picture source={s.image(source.image)!} height={320} />
@@ -213,7 +214,7 @@ export function Turn({
             <i />
             <small>{screen} px 높이</small>
           </h3>
-          <div className="forest topFloor">
+          <div className={quarter ? 'forest topFloor diamond' : 'forest topFloor'}>
             <div
               style={{
                 scale: mirror ? '-1 1' : undefined,
@@ -248,6 +249,7 @@ export function Turn({
                 </button>
                 <History
                   kind="turn"
+                  quarter={quarter}
                   dir={view.dir}
                   motion={moving ? kind : undefined}
                   fail={fail}
@@ -477,7 +479,7 @@ export function Turn({
               </button>
             )) ?? (
               <small>
-                방향마다 {walking ? '여덟' : '여섯'} 컷을 그립니다. 앞 방향을 먼저 그리면 나머지 방향의 박자
+                방향마다 {walking ? '여덟' : '여섯'} 컷을 그립니다. {labels.s} 방향을 먼저 그리면 나머지 방향의 박자
                 기준이 됩니다.
               </small>
             ))

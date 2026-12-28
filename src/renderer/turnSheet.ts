@@ -1,5 +1,5 @@
 import { clearDraftHaze, clearSheetHaze } from '../core/pixels'
-import { turnMark, turnSeam, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
+import { centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
 import { facing, type Profile, type MotionData, type View } from '../shared/model'
 import { Session, canvas, png } from './session'
 
@@ -7,7 +7,7 @@ const order = ['s', 'n', 'w', 'e'] as const
 const id = () => crypto.randomUUID()
 type Point = [number, number]
 
-function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = false) {
+function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = false, quarterStandPose = false) {
   const { width, height } = sheet
   const spots: number[] = []
   const ctx = sheet.getContext('2d')!
@@ -26,7 +26,9 @@ function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = fal
     const c = canvas(w, h)
     const context = c.getContext('2d')!
     context.drawImage(clean, -x, -y)
-    const mark = turnMark(context.getImageData(0, 0, w, h).data, w, frontAttack)
+    const data = context.getImageData(0, 0, w, h).data
+    const body = turnMark(data, w, frontAttack)
+    const mark = quarterStandPose ? quarterStand(data, w, body) : body
     const points = spots
       .map((p) => [(p % width) - x, Math.floor(p / width) - y])
       .filter(([a, b]) => a >= 0 && b >= 0 && a < w && b < h)
@@ -58,7 +60,11 @@ function fit({ c, mark, points }: Cell, size: number, height = mark.height) {
   return { picture, spots, clipped: (mark.y - mark.tip + 1) * scale > (size * 5) / 6 }
 }
 
-const facingNames = { s: '앞', e: '오른쪽', n: '뒤', w: '왼쪽' }
+export function facingLabels(quarter: boolean) {
+  return quarter
+    ? { s: '↘ 오른앞', e: '↗ 오른뒤', n: '↖ 왼뒤', w: '↙ 왼앞' }
+    : { s: '↓ 앞', e: '→ 오른쪽', n: '↑ 뒤', w: '← 왼쪽' }
+}
 function noteOf(images: { clipped: boolean }[], mist?: keyof typeof mistNote, names?: string[]) {
   const cut = images.flatMap(({ clipped }, i) => (clipped ? [names?.[i] ?? i + 1 + '컷'] : []))
   return [mist && mistNote[mist], cut.length && cut.join(', ') + ' 그림의 위쪽이 잘렸습니다. 다시 그려 주세요.']
@@ -67,10 +73,11 @@ function noteOf(images: { clipped: boolean }[], mist?: keyof typeof mistNote, na
 }
 
 export function newTurn(name: string, sheet: HTMLCanvasElement, game: Profile) {
-  const { cells, mist } = pieces(sheet, 2)
+  const { cells, mist } = pieces(sheet, 2, false, game.camera === 'quarter')
   const images = cells.map((p) => fit(p, 900))
   const s = Session.create(name, images[0].picture, game)
-  s.notes.sheet = noteOf(images, mist, order.map((dir) => facingNames[dir]))
+  const labels = facingLabels(game.camera === 'quarter')
+  s.notes.sheet = noteOf(images, mist, order.map((dir) => labels[dir].slice(2)))
   const size = Math.min(576, game.screenHeight ?? 1080)
   s.doc.outputHeight = s.doc.outputWidth = size
   s.doc.kind = 'character'
@@ -102,17 +109,29 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
   const {cells: cuts, mist} = pieces(
     sheet,
     !moving ? 1 : kind === 'walk' ? 4 : 3,
-    moving && kind === 'attack' && view.dir === 's'
+    moving && kind === 'attack' && view.dir === 's',
+    !moving && s.doc.game?.camera === 'quarter'
   )
   const height =
     !moving || kind === 'walk'
       ? cycleHeight(cuts.map((c) => c.mark))
       : preparationHeight(cuts[0].mark.height, kind === 'defeat' ? undefined : cuts[5].mark.height)
+  if (moving && kind === 'walk' && s.doc.game?.camera === 'quarter') {
+    const old = view.motions.find(m => m.kind === 'walk')
+    const contacts = [1, 5].map(i => {
+      const pair = cuts.slice(i, i + 2).map(({ c, mark }) => ({
+        mark, width: c.width, data: c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+      }))
+      const step = old?.frames[i].stride ?? Math.max(1, Math.round(s.doc.outputHeight / 16))
+      return quarterStep(pair, view.dir, step * height / turnHeight(s.doc.outputHeight))
+    })
+    centreQuarterWalk(cuts.map(c => c.mark), contacts)
+  }
   const images = cuts.map((p) => fit(p, s.doc.width, height))
   s.remember()
   s.dir = view.dir
   const note = noteOf(images, mist)
-  s.notes = { ...s.notes, [view.dir]: note && facingNames[view.dir] + ': ' + note }
+  s.notes = { ...s.notes, [view.dir]: note && facingLabels(s.doc.game?.camera === 'quarter')[view.dir].slice(2) + ': ' + note }
   if (moving) {
     const previous = view.motions.find((m) => m.kind === kind)
     const shared = s.doc.turn?.flatMap((v) => v.motions).find((m) => m.kind === kind)
@@ -176,6 +195,6 @@ export async function requestView(s: Session, view: View, moving: boolean, text:
   const beat = moving && view.dir !== 's' && front ? await reference(front.frames, walk ? 4 : 3) : undefined
   return window.studio.generate({
     text: text.trim() || s.doc.name,
-    turn: { dir: view.dir, walk, action, ref, beat }
+    turn: { quarter: s.doc.game?.camera === 'quarter', dir: view.dir, walk, action, ref, beat }
   })
 }

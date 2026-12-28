@@ -108,3 +108,69 @@ export function headSpan(data: Uint8ClampedArray, width: number) {
   }
   return spans.sort((a, b) => a - b)[Math.floor(spans.length / 2)]
 }
+
+// In an isometric stance both soles touch the ground, but one projects above the other.
+// Find the low arcs of the silhouette. Keep the usual anchor if the boots overlap.
+function solePeaks(data: Uint8ClampedArray, width: number, mark: ReturnType<typeof turnMark>) {
+  const { y, height } = mark
+  const radius = Math.max(2, Math.round(height * 0.018))
+  const edge = Array.from({ length: width }, (_, x) => {
+    for (let row = y; row >= y - Math.floor(height * 0.12); row--) {
+      if (data[4 * (row * width + x) + 3] >= 128) return row
+    }
+    return -1
+  })
+  const soles = []
+  for (let i = 0; i < width; i++) {
+    const low = edge[i]
+    if (low < 0) continue
+    const start = i
+    while (edge[i + 1] === low) i++
+    if (edge.slice(Math.max(0, start - radius), i + radius + 1).some(v => v > low)) continue
+    soles.push({ x: (start + i) / 2, y: low })
+  }
+  return soles.sort((a, b) => b.y - a.y)
+}
+
+export function quarterStand(data: Uint8ClampedArray, width: number, mark: ReturnType<typeof turnMark>) {
+  const soles = solePeaks(data, width, mark)
+  const { height } = mark
+  const near = soles[0]
+  const far = soles.find(p => {
+    const gap = Math.abs(p.x - near.x)
+    return gap >= height * 0.075 && gap <= height * 0.25
+  })
+  if (!far) return mark
+  return { ...mark, x: Math.round((near.x + far.x) / 2), y: Math.round((near.y + far.y) / 2) }
+}
+
+// The planted boot moves back along the diamond between compression and passing.
+// Share the correction across both poses so a bent knee doesn't push the head sideways.
+export function quarterStep(pair: { mark: ReturnType<typeof turnMark>, width: number, data: Uint8ClampedArray }[],
+                            dir: 's' | 'n' | 'e' | 'w', stride: number) {
+  const dx = (dir === 's' || dir === 'e' ? 2 : -2) * stride / Math.sqrt(5)
+  const dy = (dir === 's' || dir === 'w' ? 1 : -1) * stride / Math.sqrt(5)
+  const [start, end] = pair.map(({ data, width, mark }) => solePeaks(data, width, mark)
+    .filter(p => mark.y - p.y <= mark.height * 0.01)
+    .map(p => ({ x: p.x - mark.x, y: p.y - mark.y })))
+  if (!start.length || !end.length) return
+  const a = start.sort((a, b) => dx * (b.x - a.x))[0]
+  const b = end.sort((p, q) => Math.abs(p.x - a.x + dx) - Math.abs(q.x - a.x + dx))[0]
+  const x = (b.x - a.x + dx) / 2
+  const y = (b.y - a.y + dy) / 2
+  if (Math.abs(x) > stride * 0.65) return // Another boot, a tail or a prop obscures the contact.
+  pair[0].mark.x -= x
+  pair[0].mark.y -= y
+  pair[1].mark.x += x
+  pair[1].mark.y += y
+  return (a.x + b.x) / 2
+}
+
+// Keep one horizontal offset throughout the cycle. The tail can shift the upper-body
+// centre a long way from the legs, especially when walking towards the viewer.
+export function centreQuarterWalk(marks: ReturnType<typeof turnMark>[], contacts: (number | undefined)[]) {
+  const feet = contacts.filter(x => x !== undefined)
+  if (!feet.length) return
+  const mid = feet.reduce((sum, x) => sum + x, 0) / feet.length
+  for (const mark of marks) mark.x += mid
+}

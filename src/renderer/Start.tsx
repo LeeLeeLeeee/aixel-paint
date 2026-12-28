@@ -23,13 +23,14 @@ export function Start({
   const [drawings, set] = useState<Draft[]>([]),
     [active, pick] = useState(0)
   const [error, fail] = useState('')
-  const top = character && game?.camera === 'top-down'
+  const quarter = game?.camera === 'quarter'
+  const top = character && (quarter || game?.camera === 'top-down')
   async function draw() {
     wait(true)
     fail('')
     try {
       const view = game?.camera || game?.view || 'side'
-      const bytes = await window.studio.generate(top ? {turn:{},text:description.trim()} : { character, text: view + ' view. ' + description.trim() })
+      const bytes = await window.studio.generate(top ? {turn:{quarter},text:description.trim()} : { character, text: view + ' view. ' + description.trim() })
       await show(bytes, description.trim())
     } catch (e) {
       fail(message(e))
@@ -54,6 +55,7 @@ export function Start({
         <h1 style={{ fontSize: 24 }}>어떤 {character ? '캐릭터를' : '소품을'} 그릴까요?</h1>
         <i />
         <History
+          quarter={quarter && top}
           kind={top ? 'turn' : character ? 'character' : 'prop'}
           busy={busy}
           fail={fail}
