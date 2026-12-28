@@ -190,6 +190,8 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
   s.notes = { ...s.notes, [view.dir]: note && facingLabels(s.doc.game?.camera === 'quarter')[view.dir].slice(2) + ': ' + note }
   if (moving) {
     const previous = view.motions.find(m => motionKey(m) === (attack ? motionKey(attack) : kind))
+    // Undo must show the direction it empties, not the one being watched.
+    if (keepSelection && !previous) s.past.at(-1)!.dir = view.dir
     const shared = attack ?? s.doc.turn?.flatMap((v) => v.motions).find((m) => m.kind === kind)
     const defaults = kind === 'attack' ? attackTimes(cuts.length, attack?.strike ?? 3, attack?.pace)
       : kind === 'walk' ? [] : times[kind]
