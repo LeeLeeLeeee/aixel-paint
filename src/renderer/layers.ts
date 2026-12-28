@@ -11,10 +11,34 @@ export function layer(image: string, name: string): PaintLayer {
 export function compose(s: Session, dst: HTMLCanvasElement, stack: PaintLayer[], live?: HTMLCanvasElement, active = s.layer) {
   const ctx = dst.getContext('2d')!
   ctx.clearRect(0, 0, dst.width, dst.height)
-  for (const l of stack) {
-    if (!l.visible || !l.opacity) continue
-    ctx.globalAlpha = l.opacity / 100
-    ctx.drawImage(live && l === active ? live : s.image(l.image)!, 0, 0)
+  const source = (l: PaintLayer) => live && l === active ? live : s.image(l.image)!
+  let group: CanvasRenderingContext2D | undefined
+  for (let i = 0; i < stack.length; i++) {
+    const base = stack[i]
+    if (base.clip || !base.visible || !base.opacity) continue
+    ctx.globalAlpha = base.opacity / 100
+    if (!stack[i + 1]?.clip) {
+      ctx.drawImage(source(base), 0, 0)
+      continue
+    }
+    // Clip against this layer alone. Earlier layers must never extend its silhouette.
+    if (!group) {
+      const c = document.createElement('canvas')
+      c.width = dst.width
+      c.height = dst.height
+      group = c.getContext('2d', { willReadFrequently: true })!
+    }
+    group.globalCompositeOperation = 'copy'
+    group.globalAlpha = 1
+    group.drawImage(source(base), 0, 0)
+    group.globalCompositeOperation = 'source-atop'
+    while (stack[i + 1]?.clip) {
+      const item = stack[++i]
+      if (!item.visible || !item.opacity) continue
+      group.globalAlpha = item.opacity / 100
+      group.drawImage(source(item), 0, 0)
+    }
+    ctx.drawImage(group.canvas, 0, 0)
   }
   ctx.globalAlpha = 1
 }

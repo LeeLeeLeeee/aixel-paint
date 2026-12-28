@@ -48,13 +48,18 @@ export function LayerPanel({ s, busy, preview }: { s: Session; busy: boolean; pr
     tell('옛 앱에서는 … 메뉴에서 저장한 합친 사본을 열어 주세요.')
     localStorage.setItem('layerNotice', '1')
   }, [!!s.doc.stacks])
-  function change(op: 'duplicate' | 'add' | 'remove' | 'lock' | 'show' | 'move' | 'opacity', at = index, value = 0) {
-    const targets = all && at === index && ['show','move','remove','opacity'].includes(op) ? linked : [s.target]
+  function change(op: 'duplicate' | 'add' | 'remove' | 'lock' | 'show' | 'move' | 'opacity' | 'clip', at = index, value = 0) {
+    const targets = all && at === index && ['show','move','remove','opacity','clip'].includes(op) ? linked : [s.target]
     if (op === 'remove' && targets.some(t => {
       const stack = s.doc.stacks?.[t.id]
       return stack?.length === 1 || (all && stack?.some(l => l.group === group && l.locked))
     })) {
       tell('잠긴 레이어나 마지막 한 겹은 삭제할 수 없습니다.')
+      return
+    }
+    const clip = !items[at].clip
+    if (op === 'clip' && clip && all && targets.some(t => s.doc.stacks?.[t.id]?.[0].group === group)) {
+      tell('맨 아래에 있는 레이어는 아래로 묶을 수 없습니다.')
       return
     }
     const visible = !items[at].visible
@@ -83,6 +88,7 @@ export function LayerPanel({ s, busy, preview }: { s: Session; busy: boolean; pr
         stack.splice(i + value, 0, item)
         s.picked[t.id] = item.id
       }
+      if (op === 'clip') item.clip = clip
       if (op === 'opacity') item.opacity = value
       if (op !== 'lock') s.refresh(t)
     }
@@ -131,7 +137,7 @@ export function LayerPanel({ s, busy, preview }: { s: Session; busy: boolean; pr
             <ToolIcon name={item.visible ? 'eye' : 'eye_off'} />
           </button>
           <button className="layerPick" onClick={() => { s.picked[s.cut] = item.id; s.notify() }}>
-            <Mini image={s.image(item.image)!} />{item.group && <span title="여러 컷에 붙인 그림">∞</span>}{item.name}
+            {item.clip && <span title="아래 레이어에 묶임">↳</span>}<Mini image={s.image(item.image)!} />{item.group && <span title="여러 컷에 붙인 그림">∞</span>}{item.name}
           </button>
           <small>{index === i ? sliding ?? item.opacity : item.opacity}%</small>
           <button title={item.locked ? '잠금 해제' : '잠금'} onClick={() => change('lock', i)}>
@@ -148,6 +154,9 @@ export function LayerPanel({ s, busy, preview }: { s: Session; busy: boolean; pr
           slide(value)
           preview(value)
         }} onPointerUp={commitOpacity} onPointerCancel={commitOpacity} onBlur={commitOpacity} /></label>
+      <label className="clipLayer" title="아래 그림의 바깥으로 나온 부분을 가립니다">
+        <input type="checkbox" disabled={!index} checked={current.clip} onChange={() => change('clip')} />아래로 묶기
+      </label>
     </div>
     {notice && <small role="status" onClick={() => tell('')}>{notice}</small>}
   </div>
