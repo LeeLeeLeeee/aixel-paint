@@ -61,7 +61,7 @@ function Editor({s,back}:{s:Session;back:()=>void}){
   useEffect(()=>api.onClose(()=>void leave(true)))
   useEffect(()=>{
     function key(e:KeyboardEvent){
-      if(!(e.metaKey||e.ctrlKey)||e.target instanceof HTMLInputElement) return
+      if(!(e.metaKey||e.ctrlKey)||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement) return
       if(e.key.toLowerCase()==='z'){e.preventDefault();s.undo(e.shiftKey)}
       if(e.key==='s'){e.preventDefault();void s.flush().catch(()=>{})}
     }
@@ -70,7 +70,7 @@ function Editor({s,back}:{s:Session;back:()=>void}){
   },[s])
   return <main inert={busy}><header>
     <button title="내 그림" onClick={()=>leave()}><Icon name="back"/></button><Picture source={s.picture}/>
-    <input aria-label="그림 이름" value={doc.name} maxLength={80} onChange={e=>{doc.name=e.target.value;s.changed()}}/>
+    <input aria-label="그림 이름" value={doc.name} onBlur={()=>{if(!doc.name.trim()){doc.name="새 그림";s.changed()}}} maxLength={80} onChange={e=>{doc.name=e.target.value;s.changed()}}/>
     <i/><button className={!check?'active':''} onClick={()=>tab(false)}>그리기</button>
     <button className={check?'active':''} onClick={()=>tab(true)}>게임에서 보기</button><i/>
     <button title="되돌리기" disabled={!s.past.length} onClick={()=>s.undo()}><Icon name="undo"/></button>

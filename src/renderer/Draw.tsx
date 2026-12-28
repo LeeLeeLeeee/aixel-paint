@@ -62,7 +62,7 @@ export function Draw({s}:{s:Session}){
       ctx.beginPath();ctx.moveTo(last[0],last[1]);ctx.lineTo(nx,ny);ctx.stroke()
       last=[nx,ny]
     }
-    drag.current(e)
+    ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,size/2,0,Math.PI*2);ctx.fill()
   }
   function finish(){
     if(!drag.current)return

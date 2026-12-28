@@ -2,6 +2,7 @@ import { edition, publish } from '../core/bundle'
 import { randomUUID } from 'node:crypto'
 import {
   existsSync,
+  unlinkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -165,6 +166,15 @@ export class Work {
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next
+    // work.json already points to the new image. Undo snapshots live in the editor.
+    const old = prev?.layers[0].image
+    if (old && old !== doc.original && old !== doc.layers[0].image && this.known.delete(old)) {
+      try {
+        unlinkSync(join(this.dir, old + '.png'))
+      } catch {
+        /* A leftover file does not undo the save. */
+      }
+    }
     return doc.revision
   }
 }
