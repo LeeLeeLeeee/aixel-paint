@@ -1,6 +1,6 @@
 import { headSpan, turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { motionNames, readyMotions, type View } from '../shared/model'
+import { drawnView, motionNames, readyMotions, type View } from '../shared/model'
 import { Picture } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
@@ -51,6 +51,7 @@ export function Turn({
   const item = frame ?? source
   const image = s.image(item.image)!
   const missing = views.filter((v) => !v.flip && !find(v))
+  const done = views.filter((v) => find(drawnView(views, v))).length
   const { ready, omitted } = readyMotions(views)
   function timing(i: number, ms?: number) {
     animate(false)
@@ -276,7 +277,7 @@ export function Turn({
                 </button>
               ))}
             <i />
-            {moving && missing.length < views.length && (
+            {moving && done > 0 && (
               <button className="soft" onClick={() => {
                 animate(false)
                 seeAll(true)
@@ -344,7 +345,7 @@ export function Turn({
           <h3>
             {labels[view.dir]} {title}
             <i />
-            <small>{moving ? 4 - missing.length : 4} / 4</small>
+            <small>{moving ? done : 4} / 4</small>
           </h3>
           {walking && frames && (
             <>

@@ -1,3 +1,4 @@
+import { readyMotions, type View } from '../src/shared/model'
 import { expect, it } from 'vitest'
 import { centreQuarterWalk, quarterStep, quarterStand, actionHeight, preparationHeight, turnMark, turnSeam, headSpan } from '../src/core/turn'
 
@@ -74,4 +75,15 @@ it('sizes an action by its head when the first pose crouches or lifts a prop', (
     expect(Math.abs(height(cut) / 120 - 1)).toBeGreaterThan(0.2)
     expect(Math.abs(actionHeight(stand, [cut], height(cut)) / 120 - 1)).toBeLessThan(0.06)
   }
+})
+
+it('counts a mirrored direction only when its partner is drawn', () => {
+  const view = (dir: View['dir'], drawn: boolean, flip?: boolean) =>
+    ({ dir, flip, motions: drawn ? [{ kind: 'hit' }] : [] }) as unknown as View
+  const count = (turn: View[]) => readyMotions(turn).omitted.get('hit')
+  expect(count([view('s', true), view('e', true), view('n', false), view('w', false, true)])).toBe(3)
+  expect(count([view('s', true), view('e', false), view('n', false), view('w', false, true)])).toBe(1)
+  // Old drawings of the mirrored direction itself are not used.
+  expect(count([view('s', true), view('e', true), view('n', true), view('w', false, true)])).toBeUndefined()
+  expect(count([view('s', false), view('e', false), view('n', false), view('w', true, true)])).toBeUndefined()
 })
