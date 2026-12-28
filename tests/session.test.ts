@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { layer } from '../src/renderer/layers'
 import { Session } from '../src/renderer/session'
 import type { Painting } from '../src/shared/model'
 
@@ -26,4 +27,24 @@ it('keeps the usual number of steps for single cuts and at least two large ones'
   const big = session(100).s
   for (let i = 0; i < 6; i++) replace(big, 100)
   expect(big.past.length).toBe(2)
+})
+
+it('replaces the underlying picture and moves hidden annotations by the change in padding', () => {
+  const { s, images } = session(3)
+  const old = { id: 'cut', image: 'p0', pad: { left: 2, top: 3, right: 0, bottom: 0 } }
+  const next = { id: 'cut', image: 'p2', pad: { left: 12, top: 1, right: 0, bottom: 0 } }
+  const star = { ...layer('p1', '별'), visible: false }
+  s.doc.stacks = { cut: [layer('p0', '여우'), star] }
+  const drawImage = vi.fn()
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage }) }) })
+  try {
+    s.replaceBottom(next, old)
+    expect(s.bottom(next)).toBe(images.p2)
+    expect(next.image).toBe('p2')
+    expect(drawImage).toHaveBeenCalledWith(images.p1, 10, -2)
+    expect(star.image).not.toBe('p1')
+    expect(star.visible).toBe(false)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

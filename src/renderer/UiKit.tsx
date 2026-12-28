@@ -267,8 +267,10 @@ export function UiKit({
     s.remember()
     for (const { name, width, height, data, slice } of results) {
       const image = s.add(fromPixels(width, height, data))
-      const { stretch, picked } = kit.parts[name] ?? {}
-      kit.parts[name] = { id: crypto.randomUUID(), image, slice, stretch, picked }
+      const { id, stretch, picked } = kit.parts[name] ?? {}
+      const next = { id: id ?? crypto.randomUUID(), image, slice, stretch, picked }
+      s.replaceBottom(next)
+      kit.parts[name] = next
       if (name === 'bar-frame') kit.inset = barInset(data)
     }
     for (const { name } of results) {
@@ -284,7 +286,7 @@ export function UiKit({
     wait(true)
     try {
       await s.flush()
-      const sample = batch === 'all' ? ref : image(batch)
+      const sample = batch === 'all' ? ref : kit.parts[batch] && s.bottom(kit.parts[batch])
       const [bytes] = await window.studio.generate({
         text: kit.text,
         ui: { key: batch, ref: sample ? await png(sample) : undefined }
@@ -535,9 +537,9 @@ export function UiKit({
                   <button
                     className="soft"
                     onClick={() => {
-                      const data = matchTail(pixels(bubble), pixels(tail), bottom)
+                      const data = matchTail(pixels(bubble), pixels(s.bottom(kit.parts['bubble-tail']!)), bottom)
                       select('bubble-tail')
-                      s.edit(fromPixels(tail.width, tail.height, data))
+                      s.edit(fromPixels(tail.width, tail.height, data), s.stack?.[0])
                     }}
                   >
                     꼬리 색과 이음 맞추기

@@ -44,7 +44,7 @@ async function edit(
 ): Promise<Sheet> {
   await s.flush()
   const motion = structuredClone(s.motion!),
-    frames = s.frames
+    frames = s.bottomFrames
   const crops = archive ? archive.edit?.crops : windows(frames, boxes)
   const { source, mask, tiles, w: tw, h: th, cols, rows } = pack(frames, boxes, crops)
   const bytes = await png(source)
@@ -113,7 +113,7 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
   const stopped = useRef(false)
   const i = s.selected,
     marked = new Set(boxes.filter((b) => b.w && b.h).map((b) => b.i))
-  const { width, height } = s.picture,
+  const { width, height } = s.bottom(s.target),
     ratio = width / height
   const point = (e: PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -189,7 +189,7 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
             set((list) => list.filter((b) => b.w && b.h))
           }}
         >
-          <Image source={s.picture} height={600} />
+          <Image source={s.bottom(s.target)} height={600} />
           {boxes.map(
             (b, n) =>
               b.i === i && (

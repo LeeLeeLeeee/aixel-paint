@@ -85,7 +85,7 @@ export function Turn({
         : views.flatMap((v) => {
             const action = find(v)
             if (!action || v.flip) return []
-            const c = s.image(action.frames[0].image)!
+            const c = s.bottom(action.frames[0])
             const pixels = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
             const span = headSpan(pixels.data, c.width)
             return span ? [Math.round((((span * action.scale) / 100) * doc.outputWidth) / c.width)] : []

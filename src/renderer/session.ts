@@ -1,3 +1,5 @@
+import { compose, layer, type Target } from './layers'
+import type { Padding } from '../shared/model'
 import { piece, type Piece } from '../shared/ui'
 import { type Facing, imagesOf, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
 
@@ -105,6 +107,61 @@ export class Session {
   selected = -1
   uiKey:Piece='bubble'
   get selectedPiece(){return this.doc.ui?.parts[this.uiKey]}
+  get target(): Target {
+    return this.selectedPiece ?? this.motion?.frames[this.selected] ?? this.view ?? { id: this.doc.id, image: this.doc.layers[0].image }
+  }
+  get stack() { return this.doc.stacks?.[this.cut] }
+  get layer() {
+    return this.stack?.find(l => l.id === this.picked[this.cut]) ?? this.stack?.[0]
+  }
+  get ink() { return this.image(this.layer?.image) ?? this.picture }
+  bottom(t: Target) { return this.images[this.doc.stacks?.[t.id]?.[0].image ?? t.image] }
+  get bottomBase() { return this.bottom(this.doc.turn?.[0] ?? {id:this.doc.id, image:this.doc.layers[0].image}) }
+  get bottomFrames() { return this.motion?.frames.map(f => this.bottom(f)) ?? [] }
+  ensureStack(t: Target) {
+    this.doc.stacks ??= {}
+    const { locked, visible } = this.doc.layers[0]
+    return this.doc.stacks[t.id] ??= [{ ...layer(t.image, '그림'), locked, visible }]
+  }
+  refresh(t: Target) {
+    const stack = this.doc.stacks?.[t.id]
+    if (stack) {
+      stack[0].clip = false
+      const shown = stack.filter(l => l.visible && l.opacity)
+      if (shown.length === 1 && shown[0].opacity === 100 && !shown[0].clip) t.image = shown[0].image
+      else {
+        const { width, height } = this.images[stack[0].image]
+        const dst = canvas(width, height)
+        compose(this, dst, stack)
+        t.image = this.add(dst)
+      }
+    }
+    if (t.id === this.doc.id || t.id === this.doc.turn?.[0].id) this.doc.layers[0].image = t.image
+  }
+  // A new sheet replaces the underlying drawing. Keep annotations in unpadded coordinates.
+  replaceBottom(t: Target & {pad?: Padding}, old?: Target & {pad?: Padding}) {
+    if (old?.image === t.image) return
+    const stacks = this.doc.stacks
+    const stack = stacks?.[old?.id ?? t.id]
+    if (!stacks || !stack) return
+    if (old && old.id !== t.id) {
+      stacks[t.id] = stack
+      delete stacks[old.id]
+      this.picked[t.id] = this.picked[old.id]
+    }
+    const { width, height } = this.images[t.image]
+    const x = (t.pad?.left ?? 0) - (old?.pad?.left ?? 0)
+    const y = (t.pad?.top ?? 0) - (old?.pad?.top ?? 0)
+    stack[0].image = t.image
+    for (const item of stack.slice(1)) {
+      const c = this.images[item.image]
+      if (!x && !y && c.width === width && c.height === height) continue
+      const next = canvas(width, height)
+      next.getContext('2d')!.drawImage(c, x, y)
+      item.image = this.add(next)
+    }
+    this.refresh(t)
+  }
   get cut() {
     return this.selectedPiece?.id ?? this.motion?.frames[this.selected]?.id ?? this.view?.id ?? this.doc.id
   }
@@ -121,10 +178,12 @@ export class Session {
     this.remember()
     this.doc.ground = ground
     const index = this.doc.motions.findIndex((m) => m.kind === motion.kind)
+    const old = this.doc.motions[index]
     if (index < 0) this.doc.motions.push(motion)
     else this.doc.motions[index] = motion
     motion.frames.forEach((f, i) => {
       this.images[f.image] = frames[i]
+      this.replaceBottom(f, old?.frames[i])
     })
     this.select(motion.kind === 'attack' ? motion.strike : motion.kind === 'jump' ? 2 : 0)
     this.changed()
@@ -209,11 +268,14 @@ export class Session {
       break
     }
   }
-  edit(c: HTMLCanvasElement) {
+  edit(c: HTMLCanvasElement, item = this.layer) {
     this.remember()
     const target = this.selectedPiece ?? this.motion?.frames[this.selected] ?? this.view ?? this.doc.layers[0]
-    target.image = this.add(c)
-    if ('spots' in target && target.spots?.length) {
+    if (item) {
+      item.image = this.add(c)
+      this.refresh(this.target)
+    } else target.image = this.add(c)
+    if (item === this.stack?.[0] && 'spots' in target && target.spots?.length) {
       const ctx = c.getContext('2d')!
       target.spots = target.spots.filter(([x,y]) => ctx.getImageData(x, y, 1, 1).data[3] > 0)
     }

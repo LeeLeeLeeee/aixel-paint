@@ -112,7 +112,7 @@ export function Motion({ s, check, hold }: Props) {
       await s.flush()
       let sheet = bytes
       if (!sheet) {
-        const ref = await png(s.base)
+        const ref = await png(s.bottomBase)
         if (stopped.current) throw Error('그리기를 멈췄습니다.')
         const motion = { kind: s.active, ref }
         sheet = (await window.studio.generate({ text: prompts[s.active], motion }))[0]
@@ -456,10 +456,10 @@ function Timeline({
       }
     }
     return {
-      base: measure(s.base),
-      poses: images.map((c, i) => (upright[j.kind].includes(i) ? measure(c, i) : undefined))
+      base: measure(s.bottomBase),
+      poses: images.map((_, i) => (upright[j.kind].includes(i) ? measure(s.bottom(j.frames[i]), i) : undefined))
     }
-  }, [check, proposal, j.kind, imageIds, s.base, h, w])
+  }, [check, proposal, j.kind, imageIds, s.bottomBase, h, w])
   const fit =
     measurements && standingHeight(j.kind, j.scale, measurements.base.shape, (i) => measurements.poses[i]!.shape)
   const alignment =
@@ -467,7 +467,7 @@ function Timeline({
     d.ground &&
     align(d.motions, j, w, measurements.base.shape.height, d.ground[0], measurements.base.mark, (m, i) => {
       if (m.kind === j.kind) return measurements.poses[i]?.mark?.body
-      const c = s.image(m.frames[i].image)!
+      const c = s.bottom(m.frames[i])
       if (!bodies.has(c)) {
         const data = originalPixels(c, d, m.frames[i].pad)
         bodies.set(c, landmarks(data, d.width, d.height, w, h)?.body)
@@ -778,7 +778,7 @@ function Timeline({
               </div>
               {!check && !playing && paint.onion && stamp(index - 1, 'prev')}
               {!check && !playing && paint.onion && stamp(index + 1, 'next')}
-              {!playing && (fit || alignment) && d.ground && <Outline base={s.base} foot={d.ground} w={w} h={h} />}
+              {!playing && (fit || alignment) && d.ground && <Outline base={s.bottomBase} foot={d.ground} w={w} h={h} />}
               {stamp(index, 'now')}
               {!check && !playing && (
                 <button

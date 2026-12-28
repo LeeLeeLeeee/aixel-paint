@@ -90,3 +90,23 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .paintFoot{position:absolute;pointer-events:none;opacity:.55;overflow:hidden}
 .paintFoot i{position:absolute;height:11px;transform:translateY(-5px);border-left:1px solid var(--accent)}
 .paintFoot i::after{content:"";position:absolute;left:-100vw;width:200vw;top:5px;border-top:1px dashed var(--accent)}
+.layerPanel{border-block:1px solid var(--line);margin-top:10px;padding:4px 0}
+.layerPanel .row{gap:4px}
+.layerPanel button{height:30px;padding:0 5px;font-size:12px;color:var(--subtle)}
+.layerPanel svg{width:17px}
+.layerList{position:relative;overflow:auto}
+.layerList .row{height:36px}
+.layerList .active{background:var(--selected)}
+.layerList .layerPick{justify-content:start;flex:1;min-width:0;overflow:hidden;gap:8px;color:var(--text)}
+.layerList button[title=잠금]{opacity:.55}
+.layerList button[title="잠금 해제"]{color:var(--accent)}
+.layerPanel label{display:flex;align-items:center;flex:1;gap:6px;white-space:nowrap}
+.layerPanel input{min-width:0;flex:1;width:60px}
+.layerPanel small[role=status]{color:var(--accent)}
+.layerHint{position:absolute;bottom:12px;background:var(--panel);color:var(--accent);padding:6px 10px;pointer-events:none;font-size:12px}
+.drawEditor aside:has(.layerPanel){display:flex;flex-direction:column}
+.drawEditor aside:has(.layerPanel)>:not(.layerPanel){flex-shrink:0}
+.drawEditor aside .layerPanel .row{margin:0}
+.drawEditor aside:has(.layerPanel) summary{padding-block:6px}
+.drawEditor .layerPanel{display:flex;flex-direction:column;min-height:118px;flex:1}
+.drawEditor .layerList{flex:1;min-height:36px}

@@ -1,3 +1,5 @@
+import { LayerPanel } from './LayerPanel'
+import { compose } from './layers'
 import { useSelection } from './Selection'
 import { BatchCuts, type Fill, type Paste } from './BatchFill'
 import { backgroundFills } from './BackgroundNotice'
@@ -86,8 +88,8 @@ export function Draw({
   kept?: { current?: Settings }
 }) {
   const last = kept?.current
-  const { doc, picture } = s,
-    layer = doc.layers[0],
+  const { doc, ink: picture } = s,
+    layer = s.layer ?? doc.layers[0],
     h = doc.game?.screenHeight ?? 1080
   const shownHeight = doc.turn ? Math.round(turnHeight(doc.outputHeight)) : doc.outputHeight
   const [tool, pick] = useState<Tool>(
@@ -126,7 +128,15 @@ export function Draw({
   const redraw = useRedraw(s, () => pick('brush'))
   useLayoutEffect(() => {
     redraw.mark(false)
-  }, [s.cut])
+  }, [s.cut, s.stack?.[0].id])
+  const bottom = s.layer === s.stack?.[0]
+  useLayoutEffect(() => {
+    if (tool === 'spark' && (!bottom || layer.locked || !layer.visible)) pick('brush')
+  }, [bottom, layer.locked, layer.visible, tool])
+  const merged = useRef<HTMLCanvasElement>(null)
+  function renderStack() {
+    if (merged.current && s.stack) compose(s, merged.current, s.stack, ref.current!)
+  }
   const selecting = tool === 'spark'
   const preview = redraw.result
   const placement = {
@@ -140,7 +150,7 @@ export function Draw({
   const latest = fill?.after === picture ? fill : undefined
   const selection = useSelection(
     s, ref, tool === 'lasso', zoom, placement, () => pick('select'), painting || !layer.visible || layer.locked,
-    showBatch, latest, { color, opacity: opacity / 100, tolerance }
+    showBatch, latest, { color, opacity: opacity / 100, tolerance }, renderStack
   )
   const busy = painting || selection.active
   useLayoutEffect(() => onBusy(busy), [busy, onBusy])
@@ -175,6 +185,9 @@ export function Draw({
     c.height = picture.height
     c.getContext('2d', { willReadFrequently: true })!.drawImage(picture, 0, 0)
   }, [doc, picture])
+  useLayoutEffect(() => {
+    if (!selection.active && !drawing) renderStack()
+  }, [s.picture, picture, s.layer, selecting, preview])
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (e.button !== 0 || drag.current || preview || selectingPixels) return
     const c = e.currentTarget,
@@ -212,6 +225,7 @@ export function Draw({
         offer({ before: picture, after: next, source, color, opacity: opacity / 100, tolerance })
       }
       s.edit(next)
+      if (backgroundFills.has(next)) backgroundFills.add(s.picture)
       return
     }
     const diameter = selecting ? redraw.size : size,
@@ -246,6 +260,7 @@ export function Draw({
       ctx.arc(x, y, diameter / 2, 0, Math.PI * 2)
       ctx.fill()
     }
+    renderStack()
     drag.current = (m) => {
       const next = {
         x: ((m.clientX - r.left) * c.width) / r.width,
@@ -318,7 +333,7 @@ export function Draw({
         {(Object.keys(tools) as Tool[]).map((t) => (
           <button
             key={t}
-            disabled={['spark', 'select', 'lasso'].includes(t) && (redraw.busy || !layer.visible || layer.locked)}
+            disabled={(t === 'spark' && !bottom) || ['spark', 'select', 'lasso'].includes(t) && (redraw.busy || !layer.visible || layer.locked)}
             title={tools[t]}
             aria-pressed={tool === t}
             onClick={() => pick(t)}
@@ -410,12 +425,13 @@ export function Draw({
             style={{
               ...placement,
               clipPath: preview ? 'inset(0 ' + (100 - redraw.split) + '% 0 0)' : undefined,
-              opacity: +layer.visible,
+              opacity: s.stack && !preview && !selecting ? 0 : +layer.visible,
               cursor: tool === 'hand' ? 'grab' : 'crosshair'
             }}
             onPointerDown={down}
             onPointerMove={(e) => {
               drag.current?.(e)
+              if (drag.current) renderStack()
               if (!coords.current) return
               const rect = e.currentTarget.getBoundingClientRect()
               const x = Math.floor(((e.clientX - rect.left) * picture.width) / rect.width)
@@ -427,6 +443,8 @@ export function Draw({
             }}
             onLostPointerCapture={finish}
           />
+          {s.stack && !preview && !selecting &&
+            <canvas className="mask" width={picture.width} height={picture.height} ref={merged} style={placement} />}
           <canvas
             key={s.cut}
             className="mask"
@@ -462,6 +480,8 @@ export function Draw({
             </div>
           )}
           {selectingPixels && layer.visible && !layer.locked && selection.overlay}
+          {(!layer.visible || layer.locked || 'opacity' in layer && !layer.opacity) &&
+            <span className="layerHint" role="status">{!layer.visible ? '숨긴 레이어입니다. 눈을 눌러 표시해 주세요.' : layer.locked ? '잠긴 레이어입니다. 자물쇠를 눌러 풀어 주세요.' : '불투명도가 0%여서 보이지 않습니다.'}</span>}
           <small className="canvasInfo">
             {cut}　{picture.width} × {picture.height} px
           </small>
@@ -471,7 +491,7 @@ export function Draw({
         {!selecting && !preview && (
           <>
             <Palette
-              picture={picture}
+              picture={s.picture}
               color={color}
               change={(c) => {
                 tint(c)
@@ -479,18 +499,6 @@ export function Draw({
                 if (tool !== 'fill' && !selection.active) pick('brush')
               }}
             />
-            <svg viewBox="0 0 220 96" className="sample">
-              <path
-                d="M32 57 Q66 20 110 48 T188 36"
-                strokeLinecap="round"
-                fill="none"
-                style={{ filter: softness ? 'blur(' + (size * softness) / 500 + 'px)' : undefined }}
-                strokeWidth={size}
-                stroke={color}
-                opacity={opacity / 100}
-              />
-            </svg>
-            <hr />
           </>
         )}
         {redraw.error && (
@@ -501,41 +509,14 @@ export function Draw({
         )}
         {selecting || preview ? (
           <>
+            {s.stack && <small>AI에는 맨 아래 그림만 보냅니다.</small>}
             {redraw.panel}
             {(!layer.visible || layer.locked) && <p>그림을 표시하고 잠금을 풀어 주세요.</p>}
           </>
         ) : (
           <>
             {redraw.busy && redraw.panel}
-            <h3>레이어</h3>
-            <div className="row hot" inert={selection.active}>
-              <button
-                disabled={redraw.busy}
-                title="그림 표시"
-                onClick={() => {
-                  layer.visible = !layer.visible
-                  s.changed()
-                }}
-              >
-                <ToolIcon name={layer.visible ? 'eye' : 'eye_off'} />
-              </button>
-              <Picture source={picture} />
-              {layer.visible ? '그림' : '숨긴 그림'}
-              <i />
-              <button
-                disabled={redraw.busy}
-                title="잠금"
-                style={{ opacity: layer.locked ? 1 : 0.4 }}
-                onClick={() => {
-                  layer.locked = !layer.locked
-                  s.changed()
-                }}
-              >
-                <ToolIcon name={layer.locked ? 'lock' : 'unlock'} />
-              </button>
-            </div>
-            {layer.locked && <p>잠금을 풀면 그릴 수 있습니다.</p>}
-            <hr />
+            <LayerPanel s={s} busy={selection.active || redraw.busy} />
           </>
         )}
         <details>
@@ -575,7 +556,7 @@ export function Draw({
                 className={doc.turn ? 'forest topFloor ' + (doc.game?.camera === 'quarter' ? 'diamond' : '') : 'forest'}
               >
                 <div style={{ height: (doc.outputHeight / h) * (picture.height / doc.height) * 100 + '%' }}>
-                  {layer.visible && <Picture source={preview?.next ?? picture} height={(108 * doc.outputHeight) / h} />}
+                  <Picture source={preview?.next ?? s.picture} height={(108 * doc.outputHeight) / h} />
                 </div>
               </div>
               <p>
@@ -605,7 +586,8 @@ export function Draw({
         {selection.active && !selection.sampling && <span>안쪽 이동　모서리 크기 조절　모서리 밖 회전　⌘C 복사　Delete 지우기　Enter 적용　Esc 취소</span>}
         {controls && !selection.active && <span>← →　컷 이동</span>}
         {latest && !selection.active && <span>사각 선택이나 올가미로 다른 컷에서 색을 바꿀 범위를 정할 수 있습니다.</span>}
-        {!latest && !preview && !selection.active && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
+        {tool === 'fill' && s.stack && !latest && <span>고른 레이어만 채웁니다. 빈 레이어는 전체가 칠해집니다.</span>}
+        {!(tool === 'fill' && s.stack) && !latest && !preview && !selection.active && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
         <i />
         {frame && <span>발 X {frame.foot[0]}　Y {frame.foot[1]}</span>}
         <output ref={coords}>X —　Y —</output>

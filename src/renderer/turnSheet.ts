@@ -135,7 +135,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
     !moving || kind === 'walk'
       ? cycleHeight(cuts.map((c) => c.mark))
       : actionHeight(
-          pixels(s.image(view.image)!),
+          pixels(s.bottom(view)),
           cuts.map((p) => pixels(p.c)),
           preparationHeight(cuts[0].mark.height, kind === 'defeat' ? undefined : cuts[5].mark.height)
         )
@@ -158,7 +158,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
     if (!body) throw Error('걷기 그림에 빈 칸이 있습니다.')
     // A rear paw can be far from the centre of a long body. Match the
     // standing silhouette when following that paw would crop the head.
-    const stand = pixels(s.image(view.image)!)
+    const stand = pixels(s.bottom(view))
     const ref = outline(stand.data, stand.width, stand.height)
     const offset = (ref.x * ref.dx - 0.5) * height * 1.5
     const centre = shapes.reduce((sum, shape, i) => sum + shape.x * shape.dx * width - body.x[i], 0) / shapes.length
@@ -211,11 +211,13 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
       const steps = cadence(motion.frames, motion.scale, fixed)
       motion.frames.forEach((f, i) => Object.assign(f, steps[i]))
     }
+    motion.frames.forEach((f, i) => s.replaceBottom(f, previous?.frames[i]))
     if (previous) view.motions[view.motions.indexOf(previous)] = motion
     else view.motions.push(motion)
     s.selected = motion.kind === 'attack' ? motion.strike : 0
   } else {
     view.image = s.add(images[0].picture)
+    s.replaceBottom(view)
     view.spots = images[0].spots
     if (view.dir === 's') s.doc.layers[0].image = view.image
     s.selected = -1
@@ -225,12 +227,12 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
 
 export async function requestView(s: Session, view: View, moving: boolean, text: string) {
   const views = s.doc.turn!
-  function reference(entries: { image: string }[], cols: number) {
+  function reference(entries: { id:string; image: string }[], cols: number) {
     const c = canvas(448 * cols, 896)
     const ctx = c.getContext('2d')!
     ctx.imageSmoothingQuality = 'high'
     entries.forEach((t, i) =>
-      ctx.drawImage(s.image(t.image)!, (i % cols) * 448, Math.floor(i / cols) * 448, 448, 448)
+      ctx.drawImage(s.bottom(t), (i % cols) * 448, Math.floor(i / cols) * 448, 448, 448)
     )
     return png(c)
   }

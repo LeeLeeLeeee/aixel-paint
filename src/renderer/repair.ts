@@ -11,7 +11,7 @@ export async function repair(
   archive?: ArtResult
 ): Promise<Sheet> {
   await s.flush()
-  const frames = s.frames,
+  const frames = s.bottomFrames,
     motion = structuredClone(s.motion!),
     cut = motion.frames[i]
   const frame = frames[i],

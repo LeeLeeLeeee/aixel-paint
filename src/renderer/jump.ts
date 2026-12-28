@@ -52,7 +52,7 @@ export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): P
     return [stance ?? foot[0], foot[1]]
   }
   const old = s.motion,
-    ground = s.doc.ground ?? standing(measure(s.base))
+    ground = s.doc.ground ?? standing(measure(s.bottomBase))
   const stands = kind === 'attack' || kind === 'hit'
   const walked = (cuts: HTMLCanvasElement[], prior?: MotionData) => {
     const marks = cuts.map((c, i) => {
@@ -83,7 +83,7 @@ export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): P
     if (!old) return
     let before: [number, number][]
     try {
-      before = walk ? walked(s.frames, old).map((f) => f.foot) : placed(s.frames, old)
+      before = walk ? walked(s.bottomFrames, old).map((f) => f.foot) : placed(s.bottomFrames, old)
     } catch {
       return // An erased cut has no foot to compare.
     }
@@ -137,7 +137,7 @@ export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): P
 export function walkRepair(s: Session, motion: MotionData) {
   if (motion.kind !== 'walk') return
   const d = s.doc
-  const shapes = motion.frames.map(f => outline(originalPixels(s.image(f.image)!, d, f.pad), d.width, d.height))
+  const shapes = motion.frames.map(f => outline(originalPixels(s.bottom(f), d, f.pad), d.width, d.height))
   const plan = balance(shapes, motion.frames, d.outputWidth, d.outputHeight, gait(d.name), motion.scale,
     s.view ? screenFront(s.view.dir, d.game?.camera === 'quarter') : 1, motion.frames.map(f => footLimit(d, f.pad)))
   if (!plan?.shaky) return

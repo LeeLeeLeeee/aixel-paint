@@ -73,9 +73,10 @@ export function useSelection(
   blocked: boolean,
   batch: (action: Paste | Fill) => void,
   fill: Fill | undefined,
-  replacement: Pick<Fill, 'color' | 'opacity' | 'tolerance'>
+  replacement: Pick<Fill, 'color' | 'opacity' | 'tolerance'>,
+  renderStack: () => void
 ) {
-  const picture = s.picture
+  const picture = s.ink
   const { width, height } = picture
   const [part, set] = useState<Patch & { base: HTMLCanvasElement; region?: FillArea }>()
   const [sampling, sample] = useState(false)
@@ -96,6 +97,7 @@ export function useSelection(
     ctx.clearRect(0, 0, width, height)
     ctx.drawImage(part.base, 0, 0)
     drawPatch(ctx, part.patch, box)
+    renderStack()
   }, [part, box])
   function end(apply: boolean) {
     drag.current = null
@@ -105,6 +107,7 @@ export function useSelection(
       const ctx = c.getContext('2d')!
       ctx.clearRect(0, 0, width, height)
       ctx.drawImage(picture, 0, 0)
+      renderStack()
     }
     sample(false)
     set(undefined)

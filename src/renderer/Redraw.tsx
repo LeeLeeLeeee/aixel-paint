@@ -43,7 +43,7 @@ type Answer = {
   wide?: boolean
 }
 export function useRedraw(s: Session, brush: () => void) {
-  const { picture } = s,
+  const picture = s.bottom(s.target),
     { width, height } = picture
   // Bars and buttons. The other pieces are 2:1 or closer to a square.
   const margin = s.selectedPiece && width > 2 * height ? (width - height) / 2 : 0
@@ -137,7 +137,8 @@ export function useRedraw(s: Session, brush: () => void) {
     brush()
   }
   const cut = answer?.cut
-  const blocked = s.doc.layers[0].locked || !s.doc.layers[0].visible
+  const item = s.stack?.[0] ?? s.doc.layers[0]
+  const blocked = item.locked || !item.visible || s.layer !== s.stack?.[0]
   const panel = (
     <div className="edit">
       <h3>칠한 곳만 다시 그리기</h3>
@@ -205,7 +206,7 @@ export function useRedraw(s: Session, brush: () => void) {
             disabled={blocked || !result.changed || (!!result.conflicts && !pick)}
             onClick={() => {
               if (answer?.cutId !== s.cut) return
-              s.edit(result.next)
+              s.edit(result.next, s.stack?.[0])
               dismiss()
             }}
           >
