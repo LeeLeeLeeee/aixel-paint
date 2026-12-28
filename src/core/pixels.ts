@@ -313,19 +313,24 @@ export function fillRegion(
   const queue = new Int32Array(data.length / 4)
   const seen = new Uint8Array(queue.length)
   const seed = data.slice(start * 4, start * 4 + 4)
+  const background = seed[3] <= tolerance
   let changed = false
   function accept(p: number) {
     if (seen[p]) return false
     seen[p] = 1
     const i = p * 4
-    if ((seed[3] === 0) !== (data[i + 3] === 0)) return false
-    if (seed[3]) {
+    if (background && data[i + 3] > tolerance) return false
+    if (!background && !data[i + 3]) return false
+    if (!background) {
       for (let j = 0; j < 4; j++) if (Math.abs(data[i + j] - seed[j]) > tolerance) return false
     }
-    const under = ((1 - opacity) * data[i + 3]) / 255
-    const alpha = opacity + under
+    // Paint behind faint matte residue so it does not punch holes in a new background.
+    const old = data[i + 3] / 255
+    const ink = background ? (1 - old) * opacity : opacity
+    const under = background ? old : (1 - opacity) * old
+    const alpha = ink + under
     for (let j = 0; j < 4; j++) {
-      const value = Math.round(j === 3 ? 255 * alpha : (color[j] * opacity + data[i + j] * under) / alpha)
+      const value = Math.round(j === 3 ? 255 * alpha : (color[j] * ink + data[i + j] * under) / alpha)
       if (value !== data[i + j]) changed = true
       data[i + j] = value
     }
