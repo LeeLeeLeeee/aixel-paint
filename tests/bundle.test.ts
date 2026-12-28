@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
-import { cutSize, picturePixels, platformThickness, stageArt } from '../src/core/stage'
+import { initialPropHeight } from '../src/core/resize'
+import { cutSize, initialStageSize, picturePixels, platformThickness, stageArt } from '../src/core/stage'
 import { filledStrip, joinStrip, standingRow } from '../src/core/landscape'
 import { heightWarnings } from '../src/core/standing'
 import { dropPlainStacks, firstSentence, part, type Painting } from '../src/shared/model'
@@ -441,6 +442,7 @@ it('keeps the id and last export of a platform omitted from a later batch', () =
   const variants = (): { size: number; id: string; version: number }[] =>
     JSON.parse(readFileSync(join(work.dir, 'platforms.json'), 'utf8'))
   const first = variants()
+  expect(JSON.parse(readFileSync(join(root, 'exports', first[0].id, 'prop.json'), 'utf8')).platform).toBe(true)
   expect(first.map((v) => v.size)).toEqual([3, 5, 8])
   expect(new Set(first.map((v) => v.id)).size).toBe(3)
   const file = join(root, 'exports', first[1].id, 'export.json')
@@ -498,11 +500,24 @@ it('keeps the requested item length and floating room in all twelve cuts', () =>
   }
 })
 
+it('starts new props, items and effects at the linked character scale only', () => {
+  expect(initialPropHeight(undefined, 1080)).toBe(384)
+  expect(initialPropHeight(48, 216)).toBe(80)
+  expect(initialStageSize('item')).toBe(112)
+  expect(picturePixels('item', initialStageSize('item', 48))).toBe(24)
+  expect(initialStageSize('platform', 48)).toBe(5)
+  for (const kind of ['spark', 'dust', 'attack'] as const) {
+    expect(initialStageSize(kind)).toBe(224)
+    expect(initialStageSize(kind, 48)).toBe(80)
+    expect(initialStageSize(kind, 400)).toBe(512)
+  }
+})
+
 it('aligns identical cells at odd effect sizes', () => {
   const source = new Uint8ClampedArray(96 * 64 * 4)
   for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++)
     if (Math.abs(x % 32 - 16) < 6 && Math.abs(y % 32 - 16) < 6) source[(y * 96 + x) * 4 + 3] = 255
-  for (const kind of ['spark', 'dust'] as const) {
+  for (const kind of ['spark', 'dust', 'attack'] as const) {
     const { frames } = stageArt({ kind, size: 173 }, 60, source, 96, 64)
     expect(frames).toHaveLength(6)
     expect(frames[0][(86 * 173 + 86) * 4 + 3]).toBe(255)

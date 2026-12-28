@@ -10,11 +10,11 @@ import { NewStage, Stage } from './Stage'
 import { Background, landscape } from './Background'
 import { Motion } from './Motion'
 import { clearDraftHaze } from '../core/pixels'
-import { characterHeight } from '../core/resize'
+import { characterHeight, initialPropHeight } from '../core/resize'
 import { Start } from './Start'
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { appName, motionKey, readyMotions, motionNames, stageNames, type StageKind, type Book } from '../shared/model'
+import { appName, motionKey, readyMotions, motionNames, isStageEffect, stageNames, type StageKind, type Book } from '../shared/model'
 import { Session, decode, message, canvas, png } from './session'
 import { Check } from './Check'
 import { ToolIcon as Icon } from './common/ToolIcon'
@@ -73,8 +73,10 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   const target = book?.games.find((p) => p.gameId === game)
   const top = character && (target?.camera === 'top-down' || target?.camera === 'quarter')
   const maxHeight = Math.min(top ? 900 : 4096, target?.screenHeight ?? 1080)
-  const height = customHeight ?? characterHeight(character ? target?.referenceHeight : undefined, top, maxHeight)
-  const label = stage ? (stage === 'spark' || stage === 'dust' ? '이펙트' : stageNames[stage]) : character ? '캐릭터' : '소품'
+  const height = customHeight ?? (character
+    ? characterHeight(target?.referenceHeight, top, maxHeight)
+    : initialPropHeight(target?.referenceHeight, maxHeight))
+  const label = stage ? (isStageEffect(stage) ? '이펙트' : stageNames[stage]) : character ? '캐릭터' : '소품'
   const draftKey = JSON.stringify([book?.libraryId, game, stage ?? label])
   useEffect(() => {
     if (!book || busy || drawing) return
@@ -196,7 +198,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                 <button
                   key={k}
                   disabled={drawing || (k === 'platform' && target?.view === 'top')}
-                  className={stage === k || (k === 'spark' && stage === 'dust') ? 'active' : ''}
+                  className={stage === k || (k === 'spark' && stage && isStageEffect(stage)) ? 'active' : ''}
                   onClick={() => selectKind(false, k)}
                 >
                   <Icon name={k === 'spark' ? 'wand' : k === 'platform' ? 'base' : 'shape'} />
@@ -519,7 +521,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
             </>
           ) : doc.stage ? (
             <>
-              <strong>{doc.stage.kind === 'spark' || doc.stage.kind === 'dust' ? '이펙트' : stageNames[doc.stage.kind]}</strong>
+              <strong>{isStageEffect(doc.stage.kind) ? '이펙트' : stageNames[doc.stage.kind]}</strong>
               {page === 'draw' && (
                 <button className="open-settings" onClick={() => tab('stage')}>
                   게임 보기
