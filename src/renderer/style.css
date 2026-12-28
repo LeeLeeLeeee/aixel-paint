@@ -91,10 +91,10 @@ fieldset{border:none;width:min(1100px,96vw);margin:20px auto;overflow:auto}
 .drafts button{display:block;position:relative;height:clamp(300px,47vh,490px);background:var(--panel);border-radius:6px;border:3px solid transparent}
 .drafts button[aria-pressed=true]{border-color:var(--accent)}
 .drafts strong{position:absolute;top:15px;left:15px;padding:6px 10px;color:var(--subtle);background:var(--panel)}
-.drafts [aria-pressed=true] strong,.decision button{background:var(--accent);color:var(--accent-text)}
+.drafts [aria-pressed=true] strong,.decision button.primary{background:var(--accent);color:var(--accent-text)}
 .drafts canvas{width:100%;height:100%;padding:22px;object-fit:contain}
 .decision b{font-size:14px}
-.decision button{padding:15px 26px;font-size:16px}
+.decision button.primary{padding:15px 26px;font-size:16px}
 .edit p{line-height:1.5;overflow-wrap:anywhere}
 .edit textarea{width:100%;height:102px;resize:none;border:1px solid var(--border);border-radius:8px;padding:10px}
 .conflict button{flex:1;background:var(--panel);border:1px solid var(--border);font-weight:bold;padding:11px}
@@ -137,7 +137,8 @@ fieldset{border:none;width:min(1100px,96vw);margin:20px auto;overflow:auto}
 .new-art .ruler>div { position:relative; height:100%; display:flex; justify-content:center; align-items:end }
 .new-art .ruler canvas { display:block; width:100%; height:auto }
 .new-art .whole { outline:1.5px dashed var(--muted) }
-.new-art .outline-size { display:grid; place-items:center; background:#fb794d0d; border:1.5px dashed var(--accent); color:var(--accent);font-size:16px }
+.new-art .thickness { position:absolute; inset:0 0 auto; background:#fb794d1c; border-bottom:1px dashed var(--accent) }
+.new-art .outline-size { position:relative; display:grid; place-items:center; background:#fb794d0d; border:1.5px dashed var(--accent); color:var(--accent);font-size:16px }
 .new-art .captions { z-index:1; align-items:center; background:var(--canvas); border-top:1px solid var(--muted) }
 .new-art .captions>div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:10px }
 .new-art aside { padding:8px 0 12px 22px; border:0; overflow:visible }

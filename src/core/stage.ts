@@ -43,11 +43,16 @@ function place(src: Pixels, w: number, h: number, width: number, height: number,
   return out
 }
 
+export function platformThickness(tile: number) {
+  return { min: Math.round(tile * 1.25), max: tile * 2 }
+}
+
 function platform(data: Pixels, tile: number, size: number, w: number, h: number) {
   if (tile < 8 || tile > 64) throw Error('발판은 한 칸이 8~64px인 게임에서 쓸 수 있습니다.')
   const width = tile * size,
     unit = tile * 6
-  const thick = Math.min(tile * 2, Math.max(Math.round(tile * 1.25), Math.round((h * unit) / w)))
+  const { min, max } = platformThickness(tile)
+  const thick = Math.min(max, Math.max(min, Math.round((h * unit) / w)))
   const slab = area(data, w, h, unit, thick)
   let surface = 0
   for (let y = 0; y < thick; y++) {

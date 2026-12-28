@@ -1,3 +1,4 @@
+import { propHeight } from '../core/resize'
 import { NewArt, useRequestText } from './NewArt'
 import { History } from './History'
 import { useState, useRef } from 'react'
@@ -11,6 +12,7 @@ export function Start({
   draftKey,
   works,
   height,
+  autoHeight,
   resize,
   maxHeight,
   create,
@@ -21,12 +23,13 @@ export function Start({
   draftKey: string
   works: Book['works']
   height: number
+  autoHeight: boolean
   maxHeight: number
   resize: (height: number) => void
   character: boolean
   busy: boolean
   wait: (v: boolean) => void
-  create: (name: string, c: HTMLCanvasElement, bytes: Uint8Array, draft: boolean) => void
+  create: (name: string, c: HTMLCanvasElement, bytes: Uint8Array, draftHeight: number) => void
   game?: Profile
 }) {
   const [description, write] = useRequestText(draftKey, ''),
@@ -79,6 +82,8 @@ export function Start({
     requestAnimationFrame(() => results.current?.scrollIntoView({ block: 'nearest' }))
   }
   const current = drawings[active]
+  const fit = current && !character ? propHeight(current.picture, height, game?.tileSize?.width ?? 64) : height
+  const outputHeight = autoHeight ? fit : height
   return (
     <>
       <NewArt game={game} works={works} label={character ? '캐릭터' : '소품'} busy={busy}
@@ -155,9 +160,12 @@ export function Start({
         <div className="row decision">
           <b>{top ? '네 방향 서기' : String.fromCharCode(65 + active)+' 선택'}</b>
           {current.picture.width} × {current.picture.height} px
+          {fit < height && (autoHeight
+            ? <span>폭 8칸에 맞춰 높이 {fit}px로 보냅니다.</span>
+            : <button disabled={!validHeight} onClick={() => resize(fit)}>폭 8칸에 맞추기 · 높이 {fit}px</button>)}
           {!top && drawings.length < 3 && <span>세 장 중 {drawings.length}장만 도착했습니다.</span>}
           <i />
-          <button className="primary" disabled={!validHeight} onClick={() => create(firstSentence(title), current.picture, current.bytes, true)}>
+          <button className="primary" disabled={!validHeight} onClick={() => create(firstSentence(title), current.picture, current.bytes, outputHeight)}>
             {top ? '네 방향으로 나누기' : '기준 그림으로 고르기'} →
           </button>
         </div>

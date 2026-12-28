@@ -84,7 +84,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
     gallery.current?.scrollTo(0, 0)
   }
   const start = (s: Session) => open(s, book?.works ?? [])
-  function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
+  function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draftHeight?: number) {
     if (top && target) {
       try {
         const turn = newTurn(name, c, target, height)
@@ -98,13 +98,14 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
     }
     const s = Session.create(name, c, target, bytes)
     if (character) s.doc.kind = 'character'
-    if (character || customHeight !== undefined || draft) {
-      const width = Math.max(1, Math.round((c.width * height) / c.height))
+    if (character || customHeight !== undefined || draftHeight !== undefined) {
+      const outputHeight = draftHeight ?? height
+      const width = Math.max(1, Math.round((c.width * outputHeight) / c.height))
       if (width > 4096) return fail('가로가 4096px을 넘습니다. 보낼 높이를 줄여 주세요.')
-      s.doc.outputHeight = height
+      s.doc.outputHeight = outputHeight
       s.doc.outputWidth = width
     }
-    if (draft) {
+    if (draftHeight !== undefined) {
       sessionStorage.removeItem(draftKey)
       const copy = canvas(c.width, c.height, c)
       const ctx = copy.getContext('2d')!
@@ -265,6 +266,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                     draftKey={draftKey}
                     works={works}
                     height={height}
+                    autoHeight={customHeight === undefined}
                     resize={resize}
                     maxHeight={maxHeight}
                     character={character}

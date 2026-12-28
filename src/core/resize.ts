@@ -1,3 +1,7 @@
+export function propHeight(picture: {width:number;height:number}, height:number, tile:number) {
+  return Math.max(1, Math.min(height, Math.floor(8 * tile * picture.height / picture.width)))
+}
+
 export type SamplingGrid={dx:number;dy:number;x:number;y:number;left:number;top:number}
 // Accumulate covered area in premultiplied alpha, then return straight RGBA.
 export function area(src:Uint8Array|Uint8ClampedArray, w:number,h:number,width:number,height:number,grid?:SamplingGrid){

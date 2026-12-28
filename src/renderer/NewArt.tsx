@@ -23,6 +23,7 @@ type Props = {
   height: number
   width?: number
   length?: number
+  minThickness?: number
   maxHeight?: number
   validate?: (ok: boolean) => void
   resize?: (n: number) => void
@@ -30,7 +31,7 @@ type Props = {
   children: ReactNode
 }
 
-export function NewArt({ game, works, busy, label, height, width, length, maxHeight, resize, validate, top, children }: Props) {
+export function NewArt({ game, works, busy, label, height, width, length, minThickness, maxHeight, resize, validate, top, children }: Props) {
   const heroes = works.filter(w => w.hero)
   const [id, choose] = useState(heroes[0]?.id ?? '')
   const chosen = heroes.find(w => w.id === id)
@@ -87,7 +88,8 @@ export function NewArt({ game, works, busy, label, height, width, length, maxHei
           </div>}
           <div>
             <div className="outline-size" style={{width: frameWidth * scale, height: boxHeight * scale}}>
-              {boxHeight * scale > 44 && frameWidth * scale > (width ? 142 : 70) && (width ? size : cells + '칸')}
+              {minThickness && <span className="thickness" style={{height: minThickness * scale}} />}
+              {boxHeight * scale > 44 && frameWidth * scale > (width ? 142 : 70) && (minThickness ? '두께 ' + minThickness + '~' + height + 'px' : width ? size : cells + '칸')}
             </div>
           </div>
         </div>
@@ -132,6 +134,7 @@ export function NewArt({ game, works, busy, label, height, width, length, maxHei
             <hr />
           </>
         )}
+        {minThickness && <small>그림에 따라 두께가 {minThickness}~{height}px로 달라집니다.</small>}
         {children}
       </aside>
     </div>

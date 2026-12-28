@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
-import { stageArt } from '../src/core/stage'
+import { platformThickness, stageArt } from '../src/core/stage'
 import { filledStrip, joinStrip, standingRow } from '../src/core/landscape'
 import { heightWarnings } from '../src/core/standing'
 import { dropPlainStacks, firstSentence, part, type Painting } from '../src/shared/model'
@@ -1115,4 +1115,11 @@ it('ignores crouches, strikes and linked first poses when checking heights', () 
   expect(check()).toMatchObject([{ current: 200 }])
   doc.motions = [{ ...attack, start: { motion: randomUUID(), cut: randomUUID() }, strike: 2 }]
   expect(check()).toEqual([])
+})
+
+it('shows the same platform thickness range before drawing as in the export', () => {
+  const bake = (h: number) => stageArt({ kind: 'platform', size: 5 }, 60, new Uint8ClampedArray(24 * h * 4).fill(255), 24, h)
+  const { min, max } = platformThickness(60)
+  expect([min, max]).toEqual([75, 120])
+  expect([bake(2).height, bake(6).height, bake(12).height]).toEqual([min, 90, max])
 })

@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { NewArt, useRequestText } from './NewArt'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { stageNames, type StageKind, type Book, type Profile, type StageData } from '../shared/model'
-import { stageArt } from '../core/stage'
+import { stageArt, platformThickness } from '../core/stage'
 import { Session, canvas, decode, message } from './session'
 import { Picture } from './Draw'
 import { History } from './History'
@@ -45,6 +45,7 @@ export function NewStage({
   )
   const size = redo?.doc.stage?.size ?? (kind === 'platform' ? 5 : kind === 'item' ? 112 : 224)
   const tile = game?.tileSize?.width ?? 64
+  const thickness = kind === 'platform' ? platformThickness(tile) : undefined
   // An item leaves room to float inside its cut. Compare the picture itself.
   const shown = kind === 'item' ? Math.round(size * 0.78) : size
   const selected = works.find((w) => w.id === key)
@@ -88,7 +89,7 @@ export function NewStage({
   return (
     <NewArt game={game} works={works} busy={busy} label={stageNames[kind]}
       length={kind === 'platform' ? size : undefined}
-      height={kind === 'platform' ? tile : shown} width={kind === 'platform' ? size * tile : shown}>
+      height={thickness?.max ?? shown} minThickness={thickness?.min} width={kind === 'platform' ? size * tile : shown}>
       <div className="row">
         <h3>
           {redo
