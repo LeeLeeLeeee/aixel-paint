@@ -1,0 +1,46 @@
+import { it, expect } from 'vitest'
+import { currentCut, landmarks, lengths, misalignment, timings } from '../src/core/jump'
+import type { Jump } from '../src/shared/model'
+
+function fixture(): Jump {
+  return {
+    id: 'jump',
+    ground: [50, 95],
+    scale: 100,
+    airMs: 780,
+    frames: timings.map((ms, i) => ({ id: String(i), image: String(i), foot: [50, i === 2 ? 65 : 95], ms }))
+  }
+}
+it('uses all five durations at the desk and only the landing duration for the game estimate', () => {
+  const j = fixture()
+  const game = lengths(j, true)
+  expect(game).toEqual([0, 260, 260, 260, 100])
+  expect([0, 259, 260, 519, 520, 779, 780, 879].map((t) => currentCut(game, t))).toEqual([
+    1, 1, 2, 2, 3, 3, 4, 4
+  ])
+  j.frames[1].ms = 60
+  j.frames[4].ms = 250
+  expect(lengths(j, true)).toEqual([0, 260, 260, 260, 250])
+  expect(lengths(j, false)).toEqual([110, 60, 180, 200, 250])
+  expect(currentCut(lengths(j, false), 0)).toBe(0)
+})
+it('distinguishes the boot from a long tail resting on the ground', () => {
+  const data = new Uint8ClampedArray(100 * 100 * 4)
+  expect(landmarks(data, 100, 100, 100, 100)).toBeNull()
+  for (let y = 10; y <= 95; y++)
+    for (let x = y >= 90 ? 0 : 55; x <= 65; x++) {
+      if (y === 95 && x > 21 && x < 55) continue
+      data[4 * (y * 100 + x) + 3] = 255
+    }
+  const m = landmarks(data, 100, 100, 100, 100)!
+  expect(m.foot).toEqual([60, 95])
+  expect(m.body).toBeGreaterThan(55)
+})
+it('ignores lifted feet and flags a shifted torso or mismatched ground contacts', () => {
+  const j = fixture()
+  const marks = j.frames.map((f) => ({ foot: [...f.foot] as [number, number], body: 50 }))
+  expect(misalignment(j, marks, 100, 100)).toEqual({ ground: false, air: [] })
+  j.frames[4].foot[1] -= 5
+  j.frames[2].foot[0] += 20
+  expect(misalignment(j, marks, 100, 100)).toEqual({ ground: true, air: [2] })
+})

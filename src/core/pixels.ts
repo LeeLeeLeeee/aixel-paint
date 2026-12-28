@@ -153,33 +153,43 @@ export function clippedChanges(
   if (expanded) return { mask: expanded, marks, added }
 }
 
-// At a solid matte boundary, recover coverage from the next solid foreground sample.
+// Recover only the first opaque pixel. Along a curve the next pixel in the
+// flood direction may itself contain white, so sample all touching ink.
 function removeMatte(data: Uint8ClampedArray, width: number, queue: Int32Array, end: number, bg: number[]) {
-  function edge(p: number, step: number) {
-    const i = (p + step) * 4,
-      k = i + step * 4
-    if (data[i + 3] !== 255 || data[k + 3] !== 255) return
-    let dot = 0,
-      length = 0
-    for (let c = 0; c < 3; c++) {
-      const d = data[k + c] - bg[c]
-      dot += (data[i + c] - bg[c]) * d
-      length += d * d
+  function edge(p: number) {
+    const i = p * 4
+    if (data[i + 3] !== 255) return
+    let best = 0.98,
+      ink = -1
+    const x = p % width
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = Math.max(-1, -x); dx <= Math.min(1, width - x - 1); dx++) {
+        const k = i + 4 * (dy * width + dx)
+        if (k === i || data[k + 3] !== 255) continue
+        let dot = 0,
+          length = 0
+        for (let c = 0; c < 3; c++) {
+          const d = data[k + c] - bg[c]
+          dot += (data[i + c] - bg[c]) * d
+          length += d * d
+        }
+        if (length < 80 * 80) continue
+        const coverage = dot / length
+        if (coverage <= 0 || coverage >= best) continue
+        if (bg.some((v, c) => Math.abs(data[i + c] - v - (data[k + c] - v) * coverage) > 10)) continue
+        best = coverage
+        ink = k
+      }
     }
-    if (length < 80 * 80) return
-    const coverage = dot / length
-    if (coverage <= 0 || coverage >= 0.98) return
-    for (let c = 0; c < 3; c++) {
-      if (Math.abs(data[i + c] - bg[c] - (data[k + c] - bg[c]) * coverage) > 10) return
-    }
-    data.set(data.subarray(k, k + 3), i)
-    data[i + 3] = 255 * coverage
+    if (ink < 0) return
+    data.set(data.subarray(ink, ink + 3), i)
+    data[i + 3] = 255 * best
   }
   for (let j = 0; j < end; j++) {
     const p = queue[j]
-    if (p % width >= 2) edge(p, -1)
-    if (p % width < width - 2) edge(p, 1)
-    edge(p, -width)
-    edge(p, width)
+    if (p % width) edge(p - 1)
+    if (p % width < width - 1) edge(p + 1)
+    edge(p - width)
+    edge(p + width)
   }
 }

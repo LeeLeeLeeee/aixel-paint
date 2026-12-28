@@ -1,3 +1,4 @@
+import { Motion } from './Motion'
 import { clearDraftHaze } from '../core/pixels'
 import { Start } from './Start'
 import { useState, useEffect, useSyncExternalStore } from 'react'
@@ -32,14 +33,21 @@ function Home({ start }: { start: (s: Session) => void }) {
       const b = await api.library(a)
       if (b) {
         set(b)
+        kind(false)
         choose(b.games[0]?.gameId ?? '')
       }
     })
   }
   useEffect(() => library('current'), [])
+  const [character, kind] = useState(false)
   const target = book?.games.find((p) => p.gameId === game)
   function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
     const s = Session.create(name, c, target, bytes)
+    if (character) {
+      s.doc.character = true
+      s.doc.outputHeight = Math.min(384, target?.screenHeight ?? 1080)
+      s.doc.outputWidth = Math.round((c.width * s.doc.outputHeight) / c.height)
+    }
     if (draft) {
       const copy = canvas(c.width, c.height, c)
       const ctx = copy.getContext('2d')!
@@ -69,7 +77,23 @@ function Home({ start }: { start: (s: Session) => void }) {
       <fieldset disabled={busy}>
         {error && <p role="alert">{error}</p>}
         <div className="row">
-          <h1>{book ? '어떤 소품을 그릴까요?' : '그림을 둘 보관함을 골라 주세요'}</h1>
+          {book ? (
+            <>
+              <button disabled={drawing} className={!character ? 'active' : ''} onClick={() => kind(false)}>
+                소품
+              </button>
+              <button
+                disabled={drawing || target?.view === 'top'}
+                title="옆모습 게임에서 쓸 수 있습니다"
+                className={character ? 'active' : ''}
+                onClick={() => kind(true)}
+              >
+                캐릭터
+              </button>
+            </>
+          ) : (
+            <h1>그림을 둘 보관함을 골라 주세요</h1>
+          )}
           <i />
           {!book && <small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>}
           {book && (
@@ -100,7 +124,14 @@ function Home({ start }: { start: (s: Session) => void }) {
               <button disabled={drawing} onClick={() => create('새 그림', canvas(1152, 1152))}>
                 빈 그림
               </button>
-              <select disabled={drawing} value={game} onChange={(e) => choose(e.target.value)}>
+              <select
+                disabled={drawing}
+                value={game}
+                onChange={(e) => {
+                  choose(e.target.value)
+                  if (book.games.find((g) => g.gameId === e.target.value)?.view === 'top') kind(false)
+                }}
+              >
                 <option value="">기본 1920 × 1080</option>
                 {book.games.map((g) => (
                   <option value={g.gameId} key={g.gameId}>
@@ -113,7 +144,14 @@ function Home({ start }: { start: (s: Session) => void }) {
         </div>
         {book && (
           <>
-            <Start key={book.name} create={create} game={target} busy={drawing} wait={mark} />
+            <Start
+              key={book.name + character}
+              character={character}
+              create={create}
+              game={target}
+              busy={drawing}
+              wait={mark}
+            />
             {!!book.works.length && <h2>내 그림</h2>}
             <div className="cards" inert={drawing}>
               {book.works.map((w) => (
@@ -141,9 +179,10 @@ function Thumb({ bytes }: { bytes: Uint8Array }) {
 function Editor({ s, back }: { s: Session; back: () => void }) {
   useSyncExternalStore(s.subscribe, s.get)
   const [busy, set] = useState(false)
-  const [check, tab] = useState(false),
+  const [page, tab] = useState('draw'),
     [pending, hold] = useState(false)
   const doc = s.doc
+  const check = page === 'check'
   async function leave(close = false) {
     set(true)
     try {
@@ -172,7 +211,7 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
         e.target instanceof HTMLTextAreaElement
       )
         return
-      if (e.key.toLowerCase() === 'z') {
+      if (!pending && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         s.undo(e.shiftKey)
       }
@@ -183,7 +222,7 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [s])
+  }, [s, pending])
   return (
     <main inert={busy}>
       <header>
@@ -207,23 +246,54 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
           }}
         />
         <i />
-        <button className={!check ? 'active' : ''} onClick={() => tab(false)}>
+        <button
+          disabled={pending}
+          className={page === 'draw' ? 'active' : ''}
+          onClick={() => {
+            s.select(-1)
+            tab('draw')
+          }}
+        >
           그리기
         </button>
-        <button className={check ? 'active' : ''} disabled={pending} onClick={() => tab(true)}>
+        {doc.character && (
+          <button
+            disabled={pending}
+            className={page === 'motion' ? 'active' : ''}
+            onClick={() => {
+              if (s.selected < 0 && doc.jump) s.select(2)
+              tab('motion')
+            }}
+          >
+            동작
+          </button>
+        )}
+        <button
+          className={check ? 'active' : ''}
+          disabled={pending || (doc.character && !doc.jump)}
+          onClick={() => tab('check')}
+        >
           게임에서 보기
         </button>
         <i />
-        <button title="되돌리기" disabled={!s.past.length} onClick={() => s.undo()}>
+        <button title="되돌리기" disabled={pending || !s.past.length} onClick={() => s.undo()}>
           <Icon name="undo" />
         </button>
-        <button title="다시 실행" disabled={!s.future.length} onClick={() => s.undo(true)}>
+        <button title="다시 실행" disabled={pending || !s.future.length} onClick={() => s.undo(true)}>
           <Icon name="redo" />
         </button>
         <span>{s.status}</span>
         {!check && (
-          <button className="primary" disabled={pending} onClick={() => tab(true)}>
-            확정 전 보기
+          <button
+            className="primary"
+            disabled={pending}
+            onClick={() => tab(doc.character && !doc.jump ? 'motion' : 'check')}
+          >
+            {doc.character && !doc.jump
+              ? '점프 만들기'
+              : doc.character
+                ? '게임 크기로 미리 보기'
+                : '기준점과 충돌 설정'}
           </button>
         )}
       </header>
@@ -242,7 +312,21 @@ function Editor({ s, back }: { s: Session; back: () => void }) {
           </button>
         </div>
       )}
-      {check ? <Check s={s} onBusy={set} /> : <Draw s={s} onBusy={hold} />}
+      {page === 'draw' ? (
+        <Draw key={s.cut} s={s} onBusy={hold} />
+      ) : doc.character ? (
+        <Motion
+          s={s}
+          check={check}
+          edit={() => {
+            if (s.selected < 0) s.select(0)
+            tab('draw')
+          }}
+          hold={hold}
+        />
+      ) : (
+        <Check s={s} onBusy={set} />
+      )}
     </main>
   )
 }

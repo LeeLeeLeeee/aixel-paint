@@ -3,6 +3,8 @@ import type {Studio} from '../shared/model'
 
 const studio: Studio = {
   generate:request=>ipc.invoke('generate',request),
+  list:(kind,cut)=>ipc.invoke("list",kind,cut),
+  recall:key=>ipc.invoke("recall",key),
   stop:()=>ipc.send('stop'),
   library: action => ipc.invoke('library', action),
   newWindow: () => ipc.invoke('newWindow'),

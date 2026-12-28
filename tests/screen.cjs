@@ -36,7 +36,7 @@ async function main() {
     await shot('01-draw')
     const assert = require('node:assert/strict')
     const dir = path.join(lib, 'paintings', fs.readdirSync(path.join(lib, 'paintings'))[0])
-    const doc = require(path.join(dir, 'work.json'))
+    const doc = require(path.join(dir, 'work.json')).drawing
     assert.deepEqual(
       fs.readFileSync(path.join(dir, doc.original + '.png')),
       fs.readFileSync(path.join(output, '우편배달부 보리.png'))
@@ -127,7 +127,7 @@ async function main() {
     fs.writeFileSync(work, saved)
     await p.getByText('다시 저장').click()
     await p.getByText('저장됨', { exact: true }).waitFor()
-    assert.equal(JSON.parse(fs.readFileSync(work, 'utf8')).name, '보리의 가방')
+    assert.equal(JSON.parse(fs.readFileSync(work, 'utf8')).drawing.name, '보리의 가방')
     assert.equal(fs.readdirSync(dir).filter((f) => f.endsWith('.png')).length, 3)
     await p.getByTitle('내 그림').click()
     await open('숲길')
@@ -135,7 +135,7 @@ async function main() {
     console.log(perf)
     fs.writeFileSync(path.join(output, 'perf.json'), JSON.stringify(perf, null, 2))
     await open('도토리 우체통')
-    await p.getByText('확정 전 보기').click()
+    await p.getByText('기준점과 충돌 설정').click()
     await p.getByText('2 : 1', { exact: true }).click()
     for (const [selector, dx, dy] of [
       ['.anchor', 1, 0],

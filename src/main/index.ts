@@ -3,7 +3,7 @@ import {app, BrowserWindow, dialog} from 'electron'
 import {join} from 'node:path'
 import {existsSync, readFileSync, writeFileSync} from 'node:fs'
 import {appName} from '../shared/model'
-import {Work, book, createLibrary} from './library'
+import {archive,list,recall,Work, book, createLibrary} from './library'
 
 app.setName(appName)
 if (process.env.PAINT_USER_DATA) app.setPath('userData', process.env.PAINT_USER_DATA)
@@ -17,10 +17,17 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
   wc.on('will-navigate', e=>e.preventDefault())
   let work: Work | undefined
   let run:AbortController|undefined
+  wc.ipc.handle('list',(_,kind,cut)=>list(work?.dir??root,kind,cut))
+  wc.ipc.handle('recall',(_,key)=>recall(work?.dir??root,key))
   wc.ipc.handle('generate',async(_,request)=>{
     if(run)throw Error('이미 그림을 그리고 있습니다.')
     run=new AbortController()
-    try{return await generate(request,run.signal)}finally{run=undefined}
+    const dest=work?.dir??root
+    try{
+      const images=await generate(request,run.signal)
+      archive(dest,request,images)
+      return images
+    }finally{run=undefined}
   })
   wc.ipc.on('stop',()=>run?.abort())
   function leave() { run?.abort(); work?.close(); work = undefined }
@@ -29,6 +36,8 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
   win.on('close',e=>{
     if (wc.isCrashed() || wc.isLoading()) return
     e.preventDefault()
+    if(run && dialog.showMessageBoxSync(win,{message:'그리는 중입니다. 멈추고 창을 닫을까요?',buttons:['계속 그리기','멈추고 닫기'],cancelId:0})===0)return
+    run?.abort()
     wc.send('flush')
   })
   wc.ipc.on('close',()=>win.destroy())

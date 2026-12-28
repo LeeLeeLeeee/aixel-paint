@@ -74,3 +74,8 @@ it('clears faint haze without entering a solid body of the same color', () => {
   expect(clearBackground(data, 4, 0, 26)).toBe(2)
   expect(data[2 * 4 + 3]).toBe(255)
 })
+it('uses diagonal ink to clear the outermost mixed white pixel', () => {
+  const data = Uint8ClampedArray.from([255, 255, 255, 255, 158, 138, 148, 255, 61, 21, 41, 255, 0, 0, 0, 0])
+  expect(clearBackground(data, 2, 0, 26)).toBe(1)
+  expect(Array.from(data.slice(4, 12))).toEqual([61, 21, 41, 128, 61, 21, 41, 255])
+})

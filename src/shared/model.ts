@@ -20,12 +20,21 @@ const placement=z.object({
 })
 export type Placement=z.infer<typeof placement>
 export type Edition={version:number;revision?:number}
+const foot = z.tuple([coord,coord])
+const jump=z.object({
+  id,ground:foot,scale:z.number().int().min(60).max(140),airMs:z.number().int().min(1).max(10000),
+  frames:z.array(z.object({id,image:id,foot,ms:z.number().int().min(20).max(2000)})).length(5)
+})
+export type Jump=z.infer<typeof jump>
 export const painting = z.object({
-  id, name: z.string().trim().min(1).max(80), width: size, height: size,
+  jump:jump.optional(),character:z.boolean().optional(), id, name: z.string().trim().min(1).max(80), width: size, height: size,
   outputWidth: size, outputHeight: size, game: profile.optional(), original: id,
   placement:placement.optional(), flat:z.boolean().optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
 })
 export type Painting = z.infer<typeof painting>
+export function imagesOf(doc:Painting){
+  return new Set([doc.original,doc.layers[0].image,...(doc.jump?.frames.map(f=>f.image)??[])])
+}
 export type Layer = z.infer<typeof layer>
 export type Pictures = Record<string, Uint8Array>
 export interface Book {
@@ -33,9 +42,11 @@ export interface Book {
   games: Profile[]
   works: {id: string; name: string; thumbnail?: Uint8Array}[]
 }
-export type RequestArt={text:string;edit?:{source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={text:string;jump?:{ref:Uint8Array};character?:boolean;edit?:{cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt):Promise<Uint8Array[]>
+  list(kind:ArtKind,cut?:string):Promise<Entry[]>
+  recall(id:string):Promise<ArtResult>
   stop():void
   library(action: 'current' | 'create' | 'open'): Promise<Book | null>
   newWindow(): Promise<void>
@@ -50,3 +61,9 @@ export interface Studio {
 declare global {
   interface Window { studio: Studio }
 }
+
+export const archiveKind=z.enum(['prop','character','sheet','edit'])
+export type ArtKind=z.infer<typeof archiveKind>
+export const entry=z.object({id,kind:archiveKind,cut:id.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
+export type Entry=z.infer<typeof entry>
+export type ArtResult={pictures:Uint8Array[];edit?:{source:Uint8Array;mask:Uint8Array}}

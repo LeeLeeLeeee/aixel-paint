@@ -1,3 +1,4 @@
+import { History } from './History'
 import { useMemo, useRef, useState } from 'react'
 import { canvas, decode, message, png, type Session } from './session'
 import { selectedChanges, clearEditHaze, clippedChanges } from '../core/pixels'
@@ -7,6 +8,7 @@ function read(c: HTMLCanvasElement) {
   return c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
 }
 type Answer = {
+  cutId: string
   base: Uint8ClampedArray
   proposal: Uint8ClampedArray
   mask: Uint8ClampedArray
@@ -54,25 +56,36 @@ export function useRedraw(s: Session, brush: () => void) {
     slide(50)
     brush()
     try {
+      const cut = s.cut
+      await s.flush()
       const [source, stencil] = await Promise.all([png(picture), png(selection)])
       if (cancelled.current) throw Error('그리기를 멈췄습니다.')
-      const [bytes] = await window.studio.generate({ text, edit: { source, mask: stencil } })
-      const generated = await decode(bytes)
-      if (cancelled.current) throw Error('그리기를 멈췄습니다.')
-      if (Math.abs((generated.width * height) / (generated.height * width) - 1) > 0.01)
-        throw Error('받은 그림의 가로세로 비율이 달라 겹칠 수 없습니다. 다시 부탁해 주세요.')
-      const base = read(picture),
-        proposal = read(canvas(width, height, generated))
-      clearEditHaze(base, proposal)
-      set({ base, proposal, mask, cut: clippedChanges(base, proposal, mask, width) })
+      const [bytes] = await window.studio.generate({ text, edit: { cut, source, mask: stencil } })
+      await present(cut, bytes, picture, mask)
     } catch (e) {
       fail(message(e))
     } finally {
       wait(false)
     }
   }
+  async function present(
+    cut: string,
+    bytes: Uint8Array,
+    picture: HTMLCanvasElement,
+    mask: Uint8ClampedArray
+  ) {
+    const generated = await decode(bytes)
+    if (cancelled.current) throw Error('그리기를 멈췄습니다.')
+    if (Math.abs((generated.width * height) / (generated.height * width) - 1) > 0.01)
+      throw Error('받은 그림의 가로세로 비율이 달라 겹칠 수 없습니다. 다시 부탁해 주세요.')
+    const base = read(picture),
+      proposal = read(canvas(width, height, generated))
+    clearEditHaze(base, proposal)
+    if (s.cut !== cut) throw Error('원래 컷에서 제안을 확인해 주세요.')
+    set({ cutId: cut, base, proposal, mask, cut: clippedChanges(base, proposal, mask, width) })
+  }
   const result = useMemo(() => {
-    if (!answer) return
+    if (!answer || answer.cutId !== s.cut) return
     const merged = selectedChanges(
       new Uint32Array(answer.base.buffer),
       new Uint32Array(read(picture).buffer),
@@ -85,7 +98,7 @@ export function useRedraw(s: Session, brush: () => void) {
       .getContext('2d')!
       .putImageData(new ImageData(new Uint8ClampedArray(merged.pixels.buffer), width, height), 0, 0)
     return { changed: merged.changed, conflicts: merged.conflicts, next }
-  }, [answer, picture, pick, width, height])
+  }, [answer, picture, pick, width, height, s.cut])
   function dismiss() {
     clear()
     set(undefined)
@@ -134,7 +147,9 @@ export function useRedraw(s: Session, brush: () => void) {
                   slide(0)
                 }}
               >
-                {answer.wide ? '칠한 범위로 되돌리기' : `잘린 곳까지 넓히기 (+${cut.added.toLocaleString()}픽셀)`}
+                {answer.wide
+                  ? '칠한 범위로 되돌리기'
+                  : `잘린 곳까지 넓히기 (+${cut.added.toLocaleString()}픽셀)`}
               </button>
             </>
           )}
@@ -158,6 +173,7 @@ export function useRedraw(s: Session, brush: () => void) {
             className="primary"
             disabled={blocked || !result.changed || (!!result.conflicts && !pick)}
             onClick={() => {
+              if (answer?.cutId !== s.cut) return
               s.edit(result.next)
               dismiss()
             }}
@@ -168,6 +184,23 @@ export function useRedraw(s: Session, brush: () => void) {
         </>
       ) : (
         <>
+          <History
+            kind="edit"
+            cut={s.cut}
+            busy={busy}
+            fail={fail}
+            load={async (m, res) => {
+              if (!res.edit || m.cut !== s.cut) return
+              cancelled.current = false
+              const binary = read(await decode(res.edit.mask))
+              for (let i = 0; i < binary.length; i += 4) binary[i + 3] = binary[i]
+              fail('')
+              choose(undefined)
+              slide(50)
+              write(m.text)
+              await present(m.cut, res.pictures[0], await decode(res.edit.source), binary)
+            }}
+          />
           <p>바꿀 곳만 칠하세요. 보라색은 그림에 남지 않습니다.</p>
           <p>
             붓 크기
@@ -201,5 +234,15 @@ export function useRedraw(s: Session, brush: () => void) {
       )}
     </div>
   )
-  return { layer, marks: answer?.wide ? undefined : cut?.marks, busy, result, panel, error, size, mark, split }
+  return {
+    layer,
+    marks: answer?.wide ? undefined : cut?.marks,
+    busy,
+    result,
+    panel,
+    error,
+    size,
+    mark,
+    split
+  }
 }

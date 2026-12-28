@@ -15,7 +15,18 @@ import {
 import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
-import { id, painting, profile, type Book, type Painting, type Pictures } from '../shared/model'
+import {
+  entry,
+  type RequestArt,
+  type ArtKind,
+  imagesOf,
+  id,
+  painting,
+  profile,
+  type Book,
+  type Painting,
+  type Pictures
+} from '../shared/model'
 
 const info = z.object({ schemaVersion: z.literal(1), libraryId: id, name: z.string(), createdAt: z.string() })
 function read(path: string): unknown {
@@ -58,6 +69,67 @@ export function libraryInfo(root: string) {
   return info.parse(read(join(root, 'library.json')))
 }
 
+// Keep the document nested so a versionless app cannot silently strip animation data.
+export function readWork(raw: unknown) {
+  if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
+    if (raw.schemaVersion !== 2 || !('drawing' in raw))
+      throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
+    return painting.parse(raw.drawing)
+  }
+  return painting.parse(raw)
+}
+
+function folder(parent: string, name: string) {
+  const path = join(parent, name)
+  if (!existsSync(path)) mkdirSync(path, { recursive: true })
+  if (!lstatSync(path).isDirectory()) throw Error('AI 그림 폴더를 확인해 주세요.')
+  return path
+}
+export function archive(root: string, request: RequestArt, pictures: Uint8Array[]) {
+  const { edit, text } = request
+  const meta = entry.parse({
+    id: randomUUID(),
+    kind: edit ? 'edit' : request.jump ? 'sheet' : request.character ? 'character' : 'prop',
+    cut: edit?.cut,
+    text,
+    count: pictures.length,
+    at: Date.now()
+  })
+  const dir = folder(folder(root, 'answers'), meta.id)
+  pictures.forEach((bytes, i) => atomic(join(dir, i + '.png'), bytes))
+  if (edit) {
+    atomic(join(dir, 'source.png'), edit.source)
+    atomic(join(dir, 'mask.png'), edit.mask)
+  }
+  atomic(join(dir, 'answer.json'), JSON.stringify(meta))
+}
+export function list(root: string, kind: ArtKind, cut?: string) {
+  const dir = folder(root, 'answers')
+  return readdirSync(dir, { withFileTypes: true })
+    .flatMap((d) => {
+      if (!d.isDirectory() || !id.safeParse(d.name).success) return []
+      const file = join(dir, d.name, 'answer.json')
+      if (!existsSync(file)) return []
+      const meta = entry.parse(read(file))
+      return meta.kind === kind && meta.cut === cut ? [meta] : []
+    })
+    .sort((a, b) => b.at - a.at)
+}
+export function recall(root: string, key: string) {
+  const dir = join(folder(root, 'answers'), id.parse(key))
+  if (!lstatSync(dir).isDirectory()) throw Error('AI 그림을 찾지 못했습니다.')
+  const meta = entry.parse(read(join(dir, 'answer.json')))
+  function image(name: string) {
+    const path = join(dir, name + '.png')
+    if (!lstatSync(path).isFile()) throw Error('AI 그림을 확인해 주세요.')
+    return readFileSync(path)
+  }
+  return {
+    pictures: Array.from({ length: meta.count }, (_, i) => image(String(i))),
+    edit: meta.kind === 'edit' ? { source: image('source'), mask: image('mask') } : undefined
+  }
+}
+
 export function book(root: string): Book {
   const { name } = libraryInfo(root)
   const games = readdirSync(join(root, 'profiles'))
@@ -70,7 +142,7 @@ export function book(root: string): Book {
     if (!existsSync(join(dir, 'work.json'))) continue
     let name = '열지 못한 그림'
     try {
-      name = painting.parse(read(join(dir, 'work.json'))).name
+      name = readWork(read(join(dir, 'work.json'))).name
     } catch {
       // One damaged picture must not hide the others. Opening it shows the reason.
     }
@@ -118,10 +190,10 @@ export class Work {
     const path = join(this.dir, 'work.json')
     if (!lstatSync(path).isFile()) throw Error('그림 정보를 확인해 주세요.')
     this.last = readFileSync(path, 'utf8')
-    const doc = painting.parse(JSON.parse(this.last))
+    const doc = readWork(JSON.parse(this.last))
     if (doc.id !== this.key) throw Error('그림의 번호가 폴더와 다릅니다.')
     const pictures: Pictures = {}
-    for (const key of [doc.original, ...doc.layers.map((l) => l.image)]) {
+    for (const key of imagesOf(doc)) {
       const file = join(this.dir, key + '.png')
       if (!lstatSync(file).isFile()) throw Error('그림 파일이 없습니다.')
       pictures[key] = readFileSync(file)
@@ -152,12 +224,22 @@ export class Work {
   }
 
   send(revision: number) {
-    const doc = painting.parse(JSON.parse(this.last))
+    const doc = readWork(JSON.parse(this.last))
     if (doc.revision !== revision || readFileSync(join(this.dir, 'work.json'), 'utf8') !== this.last)
       throw Error('저장된 그림이 바뀌었습니다. 다시 열어 주세요.')
-    const file = join(this.dir, doc.layers[0].image + '.png')
-    if (!lstatSync(file).isFile()) throw Error('그림 파일을 확인해 주세요.')
-    const result = publish(this.root, libraryInfo(this.root).libraryId, doc, readFileSync(file), this.sentVersion())
+    const read = (image: string) => {
+      const file = join(this.dir, image + '.png')
+      if (!lstatSync(file).isFile()) throw Error('그림 파일을 확인해 주세요.')
+      return readFileSync(file)
+    }
+    const result = publish(
+      this.root,
+      libraryInfo(this.root).libraryId,
+      doc,
+      read(doc.layers[0].image),
+      this.sentVersion(),
+      doc.jump?.frames.map((f) => read(f.image))
+    )
     atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
     return result
   }
@@ -167,10 +249,10 @@ export class Work {
     const path = join(this.dir, 'work.json')
     if (doc.id !== this.key || (existsSync(path) ? readFileSync(path, 'utf8') : '') !== this.last)
       throw Error('밖에서 바뀐 그림입니다. 저장하지 않았습니다.')
-    const prev: Painting | null = this.last ? JSON.parse(this.last) : null
+    const prev: Painting | null = this.last ? readWork(JSON.parse(this.last)) : null
     if (doc.revision !== (prev?.revision ?? 0) || (prev && doc.original !== prev.original))
       throw Error('원본이나 저장 순서가 달라졌습니다.')
-    for (const key of [doc.original, ...doc.layers.map((l) => l.image)]) {
+    for (const key of imagesOf(doc)) {
       if (this.known.has(key)) continue
       const data = Buffer.from(pictures[key])
       if (
@@ -183,13 +265,15 @@ export class Work {
       this.known.add(key)
     }
     doc.revision++
-    const next = JSON.stringify(doc)
+    const next = JSON.stringify({ schemaVersion: 2, drawing: doc })
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next
     // work.json already points to the new image. Undo snapshots live in the editor.
-    const old = prev?.layers[0].image
-    if (old && old !== doc.original && old !== doc.layers[0].image && this.known.delete(old)) {
+    const retained = imagesOf(doc)
+    for (const old of this.known) {
+      if (retained.has(old)) continue
+      this.known.delete(old)
       try {
         unlinkSync(join(this.dir, old + '.png'))
       } catch {

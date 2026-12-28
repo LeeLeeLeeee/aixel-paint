@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
-import { book, createLibrary, Work } from '../src/main/library'
+import { archive, list, recall, book, createLibrary, Work } from '../src/main/library'
 import type { Painting } from '../src/shared/model'
 
 function fixture(alpha = 255) {
@@ -93,7 +93,11 @@ it('lists the other pictures when one is damaged', () => {
   const broken = join(root, 'paintings', randomUUID())
   mkdirSync(broken)
   writeFileSync(join(broken, 'work.json'), '{')
-  expect(book(root).works.map((w) => w.name).sort()).toEqual(['열지 못한 그림', '우체통'])
+  expect(
+    book(root)
+      .works.map((w) => w.name)
+      .sort()
+  ).toEqual(['열지 못한 그림', '우체통'])
   work.close()
 })
 
@@ -111,4 +115,65 @@ it('marks new libraries and leaves a pre-existing library file untouched on save
   reopened.save(doc, {}, bytes)
   reopened.close()
   expect(readFileSync(file, 'utf8')).toEqual(content)
+})
+it('opens a versionless work and checks the version before reading a newer drawing', () => {
+  const { doc, work, root, bytes } = fixture()
+  const file = join(work.dir, 'work.json')
+  work.close()
+  writeFileSync(file, JSON.stringify(doc))
+  const old = new Work(root, doc.id)
+  expect(old.open().doc).toEqual(doc)
+  old.save(doc, {}, bytes)
+  old.close()
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 2, drawing: { id: doc.id } })
+  writeFileSync(file, JSON.stringify({ schemaVersion: 3, drawing: doc }))
+  const future = new Work(root, doc.id)
+  expect(() => future.open()).toThrow('형식')
+  future.close()
+})
+it('archives a response before applying it and filters edit results by cut', () => {
+  const { work, bytes } = fixture()
+  const cut = randomUUID()
+  archive(work.dir, { text: '꼬리', edit: { cut, mask: bytes, source: bytes } }, [bytes])
+  work.close()
+  expect(list(work.dir, 'edit', randomUUID())).toEqual([])
+  const entries = list(work.dir, 'edit', cut)
+  expect(entries).toHaveLength(1)
+  expect(recall(work.dir, entries[0].id)).toEqual({ pictures: [bytes], edit: { mask: bytes, source: bytes } })
+})
+it('sends five grounded jump cuts and keeps their ids on the next edition', () => {
+  const { work, doc, bytes, dir } = fixture()
+  doc.character = true
+  doc.placement = undefined
+  const frames = [110, 190, 180, 200, 100].map((ms) => ({
+    id: randomUUID(),
+    image: randomUUID(),
+    foot: [1, 2] as [number, number],
+    ms
+  }))
+  doc.jump = { id: randomUUID(), scale: 100, ground: [1, 2], airMs: 780, frames }
+  doc.revision = work.save(doc, Object.fromEntries(frames.map((f) => [f.image, bytes])), bytes)
+  work.send(doc.revision)
+  const read = (name: string) => JSON.parse(readFileSync(join(dir, name + '.json'), 'utf8'))
+  expect(read('asset')).toMatchObject({
+    kind: 'character',
+    display: 'smooth',
+    motions: {
+      점프: {
+        frameWidth: 2,
+        frameHeight: 3,
+        frameCount: 5,
+        grounded: [true, false, false, false, true],
+        durations: [110, 190, 180, 200, 100]
+      }
+    }
+  })
+  const first = read('export')
+  frames[2].image = randomUUID()
+  frames[4].ms = 250
+  doc.revision = work.save(doc, { [frames[2].image]: bytes }, bytes)
+  expect(work.send(doc.revision).version).toEqual(2)
+  expect(read('export').motions).toEqual(first.motions)
+  expect(read('asset').motions.점프.durations[4]).toBe(250)
+  work.close()
 })

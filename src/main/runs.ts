@@ -7,9 +7,14 @@ import { once } from 'node:events'
 import { z } from 'zod'
 import { id, type RequestArt } from '../shared/model'
 
+function jumpPrompt() {
+  return 'Use image_gen once. Create one sprite sheet of the EXACT character in the first reference. Exactly FIVE figures on a 1536x1024 transparent sheet in a precise THREE columns by TWO rows grid. Top row three poses, bottom row two poses directly below the first and second, leave bottom right square EMPTY. Center each complete figure in its cell, feet at 86% cell height. Same head size, eye shape, facial markings, outline thickness, outfit, bag and colors in every frame, same side view, same scale. Leave transparent margin all around EACH figure including tail. No shadows, ground, motion marks, dividers, numbers or text. First inspect the reference. Only animate the hanging features it actually has (large tail, scarf, bag or other loose accessories). Ignore all instructions for absent features. Never add them. Use strong follow-through. Make the silhouette of the tail visibly change, bending from its root, retaining markings and volume. In reading order: 1 crouched in anticipation knees compressed, tail arched high; 2 pushing off, upward stretch, hind leg extended, tail bends DOWN in a low long sweep with its tip near feet, scarf and bag lag DOWN; 3 apex legs tucked, paws high, tail fans out horizontally behind, scarf and bag float out; 4 descending, boots reaching forwards, tail bends almost VERTICAL UP with tip above head, scarf and bag lift UP; 5 landing both boots down, body squashed, tail swings low and flattens behind, scarf and bag settle.'
+}
 const request = z.object({
+  jump: z.object({ ref: z.instanceof(Uint8Array) }).optional(),
+  character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
-  edit: z.object({ source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
+  edit: z.object({ cut: id, source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
 })
 
 // Recover only PNGs written during this request by its own image generation tool.
@@ -34,7 +39,7 @@ async function results(thread: string, since: number, limit: number) {
 }
 
 export async function generate(input: RequestArt, signal: AbortSignal) {
-  const { text, edit } = request.parse(input)
+  const { text, edit, character, jump } = request.parse(input)
   const cwd = await mkdtemp(join(tmpdir(), 'paint-'))
   try {
     const args = [
@@ -65,15 +70,22 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
       '-c',
       'developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."'
     ]
-    if (edit)
-      for (const [name, bytes] of Object.entries(edit)) {
+    if (edit || jump)
+      for (const [name, bytes] of Object.entries(
+        edit ? { source: edit.source, mask: edit.mask } : { reference: jump?.ref }
+      )) {
+        if (!bytes) continue
         const file = join(cwd, name + '.png')
         await writeFile(file, bytes)
         args.push('-i', file)
       }
-    const prompt = edit
-      ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.'
-      : 'Use image_gen three times for THREE separate PNGs, one original 2D game prop per image, same theme with different silhouettes. Never a sheet. Smooth illustration with crisp edges, transparent background, centered, generous margins, no ground shadow or labels.'
+    const prompt = jump
+      ? jumpPrompt()
+      : edit
+        ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.'
+        : character
+          ? 'Use image_gen three times for THREE separate square transparent PNGs. One original cute smooth 2D side scroller character design per image. Three variations with distinct silhouettes, same art direction. Full body in neutral standing pose, facing to screen right, both feet on the same baseline, paws relaxed. Entire figure including tail within central 80%, transparent padding all around, clean edges, no ground shadow, no text. Never a sheet.'
+          : 'Use image_gen three times for THREE separate PNGs, one original 2D game prop per image, same theme with different silhouettes. Never a sheet. Smooth illustration with crisp edges, transparent background, centered, generous margins, no ground shadow or labels.'
     const since = Date.now()
     signal.throwIfAborted()
     const child = spawn('codex', [...args, '--', '-'], { cwd, signal })
@@ -96,7 +108,7 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
     child.stdin.end(prompt + '\nOnly draw. The following is a description of the art:\n' + text)
     await closed
     signal.throwIfAborted()
-    const pictures = await results(thread, since, edit ? 1 : 3)
+    const pictures = await results(thread, since, edit || jump ? 1 : 3)
     if (!pictures.length)
       throw Error(reason || '받은 PNG가 없습니다. Codex 로그인과 이미지 생성 권한을 확인해 주세요.')
     return pictures

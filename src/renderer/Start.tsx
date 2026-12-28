@@ -1,3 +1,4 @@
+import { History } from './History'
 import { useState } from 'react'
 import { decode, message } from './session'
 import { Picture, Icon } from './Draw'
@@ -5,11 +6,13 @@ import type { Profile } from '../shared/model'
 import { Running } from './Running'
 type Draft = { bytes: Uint8Array; picture: HTMLCanvasElement }
 export function Start({
+  character,
   create,
   game,
   busy,
   wait
 }: {
+  character: boolean
   busy: boolean
   wait: (v: boolean) => void
   create: (name: string, c: HTMLCanvasElement, bytes: Uint8Array, draft: boolean) => void
@@ -25,29 +28,51 @@ export function Start({
     fail('')
     try {
       const view = game?.camera || game?.view || 'side'
-      const bytes = await window.studio.generate({ text: view + ' view. ' + description.trim() })
-      const drafts = await Promise.allSettled(
-        bytes.map(async (bytes) => ({ bytes, picture: await decode(bytes) }))
-      )
-      const valid = drafts.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
-      if (!valid.length) throw Error('받은 그림을 열 수 없습니다.')
-      name(description.trim().slice(0, 80))
-      pick(0)
-      set(valid)
+      const bytes = await window.studio.generate({ character, text: view + ' view. ' + description.trim() })
+      await show(bytes, description.trim())
     } catch (e) {
       fail(message(e))
     } finally {
       wait(false)
     }
   }
+  async function show(bytes: Uint8Array[], caption: string) {
+    const drafts = await Promise.allSettled(
+      bytes.map(async (bytes) => ({ bytes, picture: await decode(bytes) }))
+    )
+    const valid = drafts.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
+    if (!valid.length) throw Error('받은 그림을 열 수 없습니다.')
+    name(caption.slice(0, 80))
+    pick(0)
+    set(valid)
+  }
   const current = drawings[active]
   return (
     <>
+      <div className="row" style={{ margin: '12px 0 16px', height: 36 }}>
+        <h1 style={{ fontSize: 24 }}>어떤 {character ? '캐릭터를' : '소품을'} 그릴까요?</h1>
+        <i />
+        <History
+          kind={character ? 'character' : 'prop'}
+          busy={busy}
+          fail={fail}
+          load={async (m, data) => {
+            const title = m.text.replace(/^.*? view[.] /, '')
+            write(title)
+            fail('')
+            await show(data.pictures, title)
+          }}
+        />
+      </div>
       <div className="prompt">
         <Icon name="spark" />
         <input
-          placeholder="예) 참나무 잎과 빨간 지붕이 달린 도토리 우체통"
-          aria-label="그릴 소품"
+          placeholder={
+            character
+              ? '예) 빨간 베레모를 쓴 다람쥐 우편배달부'
+              : '예) 참나무 잎과 빨간 지붕이 달린 도토리 우체통'
+          }
+          aria-label={character ? '그릴 캐릭터' : '그릴 소품'}
           maxLength={1100}
           value={description}
           disabled={busy}

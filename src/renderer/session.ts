@@ -1,4 +1,4 @@
-import type { Painting, Profile, Edition } from '../shared/model'
+import type { Painting, Profile, Edition, Jump } from '../shared/model'
 
 export function canvas(width: number, height: number, source?: CanvasImageSource) {
   const c = document.createElement('canvas')
@@ -22,10 +22,17 @@ export async function decode(bytes: Uint8Array) {
   return c
 }
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
+type Snapshot = {
+  base: HTMLCanvasElement
+  image: string
+  jump?: Jump
+  frames: HTMLCanvasElement[]
+  cut: string
+}
 export class Session {
   sent: Edition | null = null
-  past: HTMLCanvasElement[] = []
-  future: HTMLCanvasElement[] = []
+  past: Snapshot[] = []
+  future: Snapshot[] = []
   status = '저장됨'
   error = ''
   private pending = false
@@ -48,9 +55,31 @@ export class Session {
   constructor(
     public doc: Painting,
     readonly original: HTMLCanvasElement,
-    public picture: HTMLCanvasElement,
+    public base: HTMLCanvasElement,
     private bytes?: Uint8Array
   ) {}
+  frames: HTMLCanvasElement[] = []
+  selected = -1
+  get cut() {
+    return this.doc.jump?.frames[this.selected]?.id ?? this.doc.id
+  }
+  get picture() {
+    return this.frames[this.selected] ?? this.base
+  }
+  select(index: number) {
+    if (this.selected === index) return
+    this.selected = index
+
+    this.notify()
+  }
+  setJump(jump: Jump, frames: HTMLCanvasElement[]) {
+    this.remember()
+    this.doc.jump = jump
+    this.frames = frames
+    this.select(2)
+    this.changed()
+  }
+  private saved = new Set<string>()
   static async open(id: string) {
     const { doc, pictures, sent } = await window.studio.open(id)
     try {
@@ -59,6 +88,8 @@ export class Session {
         await decode(pictures[doc.original]),
         await decode(pictures[doc.layers[0].image])
       )
+      session.frames = await Promise.all((doc.jump?.frames ?? []).map((f) => decode(pictures[f.image])))
+      session.saved = new Set(Object.keys(pictures))
       session.sent = sent
       return session
     } catch (e) {
@@ -91,22 +122,42 @@ export class Session {
       bytes
     )
   }
-  edit(c: HTMLCanvasElement) {
-    this.past.push(this.picture)
-    if (this.past.length > Math.min(30, Math.max(2, Math.floor(24000000 / c.width / c.height))))
-      this.past.shift()
+  private snapshot(): Snapshot {
+    return {
+      base: this.base,
+      image: this.doc.layers[0].image,
+      jump: structuredClone(this.doc.jump),
+      frames: this.frames.slice(),
+      cut: this.cut
+    }
+  }
+  remember() {
+    this.past.push(this.snapshot())
     this.future = []
-    this.replace(c)
+    const max = Math.min(30, Math.max(2, Math.floor(24000000 / this.doc.width / this.doc.height)))
+    if (this.past.length > max) this.past.shift()
+  }
+  edit(c: HTMLCanvasElement) {
+    this.remember()
+    const frame = this.doc.jump?.frames[this.selected]
+    if (frame) {
+      this.frames = this.frames.with(this.selected, c)
+      frame.image = crypto.randomUUID()
+    } else {
+      this.base = c
+      this.doc.layers[0].image = crypto.randomUUID()
+    }
+    this.changed()
   }
   undo(redo = false) {
-    const c = (redo ? this.future : this.past).pop()
-    if (!c) return
-    ;(redo ? this.past : this.future).push(this.picture)
-    this.replace(c)
-  }
-  private replace(c: HTMLCanvasElement) {
-    this.picture = c
-    this.doc.layers[0].image = crypto.randomUUID()
+    const snapshot = (redo ? this.future : this.past).pop()
+    if (!snapshot) return
+    ;(redo ? this.past : this.future).push(this.snapshot())
+    this.doc.jump = snapshot.jump
+    this.doc.layers[0].image = snapshot.image
+    this.frames = snapshot.frames
+    this.base = snapshot.base
+    this.selected = snapshot.jump?.frames.findIndex((f) => f.id === snapshot.cut) ?? -1
     this.changed()
   }
   changed() {
@@ -139,15 +190,20 @@ export class Session {
       while (this.pending) {
         this.pending = false
         const doc = structuredClone(this.doc),
-          c = this.picture
+          c = this.base,
+          frames = this.frames.slice()
         if (!doc.name.trim()) throw Error('그림 이름을 적어 주세요.')
         const scale = Math.min(96 / c.width, 96 / c.height)
         const pictures: Record<string, Uint8Array> = {}
         if (!doc.revision) pictures[doc.original] = this.bytes ?? (await png(this.original))
         const key = doc.layers[0].image
-        if (key !== doc.original) pictures[key] = await png(c)
+        if (key !== doc.original && !this.saved.has(key)) pictures[key] = await png(c)
+        for (const [i, f] of (doc.jump?.frames ?? []).entries()) {
+          if (!this.saved.has(f.image)) pictures[f.image] = await png(frames[i])
+        }
         const thumb = await png(canvas(Math.max(1, c.width * scale), Math.max(1, c.height * scale), c))
         this.doc.revision = await window.studio.save(doc, pictures, thumb)
+        this.saved = new Set([key, ...(doc.jump?.frames ?? []).map((f) => f.image)])
         this.bytes = undefined
       }
       this.status = '저장됨'
