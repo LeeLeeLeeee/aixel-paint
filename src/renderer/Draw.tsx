@@ -1,3 +1,4 @@
+import { turnHeight } from '../core/turn'
 import { motionNames } from '../shared/model'
 import { useRedraw } from './Redraw'
 import { clearBackground } from '../core/pixels'
@@ -55,6 +56,7 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
   const { doc, picture } = s,
     layer = doc.layers[0],
     h = doc.game?.screenHeight ?? 1080
+  const shownHeight = doc.turn ? Math.round(turnHeight(doc.outputHeight)) : doc.outputHeight
   const [tool, pick] = useState<Tool>(eraseAt ? 'erase' : doc.ui || doc.stage || doc.turn ? 'spark' : 'brush'),
     [size, resize] = useState(eraseAt ? 4 : 14),
     [opacity, fade] = useState(100)
@@ -191,9 +193,9 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
           </div>
         </div>
         <p>
-          높이 {doc.outputHeight} px
+          {doc.turn ? '키 약' : '높이'} {shownHeight} px
           <i />
-          <b>화면의 {Math.round((doc.outputHeight / h) * (picture.height / doc.height) * 100)}%</b>
+          <b>화면의 {Math.round((shownHeight / h) * (doc.turn ? 1 : picture.height / doc.height) * 100)}%</b>
         </p>
         <button className="green" onClick={() => zoomTo(doc.outputHeight / doc.height / devicePixelRatio)}>
           출력 크기로 보기 1 : 1

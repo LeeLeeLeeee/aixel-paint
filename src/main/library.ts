@@ -25,7 +25,7 @@ import {
   motionFrames,
   imagesOf,
   id,
-  painting,
+  painting, migrateViews,
   profile,
   type Book,
   type Painting,
@@ -77,10 +77,11 @@ export function libraryInfo(root: string) {
 export function readWork(raw: unknown) {
   if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
     if (
-      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6 && raw.schemaVersion !== 7 && raw.schemaVersion !== 8 && raw.schemaVersion !== 9) ||
+      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6 && raw.schemaVersion !== 7 && raw.schemaVersion !== 8 && raw.schemaVersion !== 9 && raw.schemaVersion !== 10) ||
       !('drawing' in raw)
     )
       throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
+    if (raw.schemaVersion === 9) return migrateViews(raw.drawing)
     return raw.schemaVersion === 2 ? migrate(raw.drawing) : painting.parse(raw.drawing)
   }
   return migrate(raw)
@@ -111,7 +112,7 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
             : request.character
               ? 'character'
               : 'prop'),
-    motion: request.turn?.walk ? 'walk' : request.motion?.kind,
+    motion: request.turn?.action ?? (request.turn?.walk ? 'walk' : request.motion?.kind),
     repair: edit?.repair,
     crops: edit?.crops,
     cut: edit?.part ? undefined : edit?.cut,
@@ -362,7 +363,7 @@ export class Work {
         return read(p.image)
       }) : doc.scene
         ? doc.scene.planes.flatMap((p) => (p.image ? [read(p.image)] : []))
-        : views ? [...views.slice(1), ...views.flatMap(t=>t.walk?.frames??[])].map(f=>read(f.image))
+        : views ? [...views.slice(1), ...views.flatMap(t=>t.motions.flatMap(m=>m.frames.map(f=>f)))].map(f=>read(f.image))
         : motionFrames(doc).map((f) => read(f.image))
     )
     atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
@@ -395,7 +396,7 @@ export class Work {
     }
     doc.revision++
     const stretch = doc.ui && Object.values(doc.ui.parts).some(p => p?.stretch)
-    const next = JSON.stringify({ schemaVersion: doc.turn ? 9 : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: doc.turn ? 10 : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next

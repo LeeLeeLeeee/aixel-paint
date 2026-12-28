@@ -1,13 +1,13 @@
 import { clearDraftHaze, clearSheetHaze } from '../core/pixels'
-import { turnMark, cycleHeight } from '../core/turn'
-import { facing, type Profile, type View } from '../shared/model'
+import { turnMark, turnSeam, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
+import { facing, type Profile, type MotionData, type View } from '../shared/model'
 import { Session, canvas, png } from './session'
 
 const order = ['s', 'n', 'w', 'e'] as const
 const id = () => crypto.randomUUID()
 type Point = [number, number]
 
-function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 4) {
+function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = false) {
   const { width, height } = sheet
   const spots: number[] = []
   const ctx = sheet.getContext('2d')!
@@ -17,14 +17,16 @@ function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 4) {
   clean.getContext('2d')!.putImageData(pixels, 0, 0)
   const rows = cols === 1 ? 1 : 2
   return Array.from({ length: cols * rows }, (_, i) => {
-    const x = Math.round(((i % cols) * width) / cols)
     const y = Math.round((Math.floor(i / cols) * height) / rows)
-    const w = Math.round((((i % cols) + 1) * width) / cols) - x
     const h = Math.round(((Math.floor(i / cols) + 1) * height) / rows) - y
+    const edge = (n: number) =>
+      cols === 3 && n > 0 && n < cols ? turnSeam(pixels.data, width, y, h, n) : Math.round((n * width) / cols)
+    const x = edge(i % cols)
+    const w = edge((i % cols) + 1) - x
     const c = canvas(w, h)
     const context = c.getContext('2d')!
     context.drawImage(clean, -x, -y)
-    const mark = turnMark(context.getImageData(0, 0, w, h).data, w)
+    const mark = turnMark(context.getImageData(0, 0, w, h).data, w, frontAttack)
     const points = spots
       .map((p) => [(p % width) - x, Math.floor(p / width) - y])
       .filter(([a, b]) => a >= 0 && b >= 0 && a < w && b < h)
@@ -34,7 +36,7 @@ function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 4) {
 
 // Keep the same sampling scale for a whole stride. Direction sheets can have different resolutions.
 function fit({ c, mark, points }: ReturnType<typeof pieces>[number], size: number, height = mark.height) {
-  const scale = (size * 2) / 3 / height
+  const scale = turnHeight(size) / height
   const x = size / 2 - mark.x * scale
   const y = (size * 5) / 6 - mark.y * scale
   const picture = canvas(size, size)
@@ -61,6 +63,7 @@ export function newTurn(name: string, sheet: HTMLCanvasElement, game: Profile) {
     const { picture, spots } = images[order.indexOf(dir)]
     return {
       dir,
+      motions: [],
       id: id(),
       spots,
       image: dir === 's' ? s.doc.layers[0].image : s.add(picture),
@@ -71,26 +74,60 @@ export function newTurn(name: string, sheet: HTMLCanvasElement, game: Profile) {
   return s
 }
 
-export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, walk: boolean) {
-  const cuts = pieces(sheet, walk ? 4 : 1)
-  const height = cycleHeight(cuts.map((c) => c.mark))
+const times = {
+  attack: [70, 110, 50, 140, 70, 80],
+  hit: [80, 60, 60, 70, 60, 70],
+  defeat: [100, 100, 100, 80, 110, 240]
+}
+
+export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, moving: boolean) {
+  const kind = s.active
+  if (kind === 'jump') throw Error('이 방향에 쓸 수 없는 동작입니다.')
+  const cuts = pieces(
+    sheet,
+    !moving ? 1 : kind === 'walk' ? 4 : 3,
+    moving && kind === 'attack' && view.dir === 's'
+  )
+  const height =
+    !moving || kind === 'walk'
+      ? cycleHeight(cuts.map((c) => c.mark))
+      : preparationHeight(cuts[0].mark.height, kind === 'defeat' ? undefined : cuts[5].mark.height)
   const images = cuts.map((p) => fit(p, s.doc.width, height))
   s.remember()
   s.dir = view.dir
-  if (walk) {
+  if (moving) {
+    const previous = view.motions.find((m) => m.kind === kind)
+    const shared = s.doc.turn?.flatMap((v) => v.motions).find((m) => m.kind === kind)
     const frames = images.map(({ picture, spots }, i) => {
-      const old = view.walk?.frames[i]
+      const old = previous?.frames[i]
       return {
         id: old?.id ?? id(),
         image: s.add(picture),
         spots,
-        ms: old?.ms ?? 120,
-        foot: old?.foot ?? ([...view.foot] as Point),
-        stride: old?.stride ?? Math.max(1, Math.round(s.doc.outputHeight / 16))
+        ms: kind === 'walk' ? (old?.ms ?? 120) : (shared?.frames[i].ms ?? times[kind][i]),
+        foot: old?.foot ?? ([...view.foot] as Point)
       }
     })
-    view.walk = { id: view.walk?.id ?? id(), kind: 'walk', scale: 100, frames }
-    s.selected = 0
+    const core = { id: previous?.id ?? id(), scale: previous?.scale ?? 100 }
+    const motion: MotionData =
+      kind === 'walk'
+        ? {
+            ...core,
+            kind,
+            frames: frames.map((frame, i) => ({
+              ...frame,
+              stride:
+                previous?.kind === 'walk'
+                  ? previous.frames[i].stride
+                  : Math.max(1, Math.round(s.doc.outputHeight / 16))
+            }))
+          }
+        : kind === 'attack'
+          ? { ...core, kind, frames, strike: shared?.kind === 'attack' ? shared.strike : 3 }
+          : { ...core, kind, frames }
+    if (previous) view.motions[view.motions.indexOf(previous)] = motion
+    else view.motions.push(motion)
+    s.selected = motion.kind === 'attack' ? motion.strike : 0
   } else {
     view.image = s.add(images[0].picture)
     view.spots = images[0].spots
@@ -100,7 +137,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, walk
   s.changed()
 }
 
-export async function requestView(s: Session, view: View, walk: boolean, text: string) {
+export async function requestView(s: Session, view: View, moving: boolean, text: string) {
   const views = s.doc.turn!
   function reference(entries: { image: string }[], cols: number) {
     const c = canvas(448 * cols, 896)
@@ -115,7 +152,12 @@ export async function requestView(s: Session, view: View, walk: boolean, text: s
     order.map((dir) => views.find((v) => v.dir === dir)!),
     2
   )
-  const front = views[0].walk
-  const beat = walk && view.dir !== 's' && front ? await reference(front.frames, 4) : undefined
-  return window.studio.generate({ text: text.trim() || s.doc.name, turn: { dir: view.dir, walk, ref, beat } })
+  const walk = moving && s.active === 'walk'
+  const action = moving && s.active !== 'walk' && s.active !== 'jump' ? s.active : undefined
+  const front = views[0].motions.find((m) => m.kind === s.active)
+  const beat = moving && view.dir !== 's' && front ? await reference(front.frames, walk ? 4 : 3) : undefined
+  return window.studio.generate({
+    text: text.trim() || s.doc.name,
+    turn: { dir: view.dir, walk, action, ref, beat }
+  })
 }

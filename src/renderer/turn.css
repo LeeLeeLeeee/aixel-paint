@@ -35,3 +35,7 @@
   radial-gradient(ellipse at 50% 20%,#abc266 31%,transparent 35%) 5px 8px/19px 12px,#92af5c;
 }
 .forest.topFloor div{bottom:50%;translate:0 50%}
+.strikeChoices{display:flex;gap:4px}
+.strikeChoices button{flex:1;padding:8px 0}
+.turn aside p input[type=number]{width:74px;padding:6px 8px}
+.turnStage{overflow:hidden}.turnBoard input[type=range]{width:96px;padding:0;vertical-align:middle}

@@ -131,7 +131,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 10, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 11, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -640,7 +640,7 @@ it('keeps the other three views intact when replacing a walk and mirrors only by
     id: randomUUID(),
     image: i ? randomUUID() : doc.original,
     foot: [1, 2],
-    walk: {
+    motions: [{
       id: randomUUID(),
       kind: 'walk',
       scale: 100,
@@ -651,12 +651,13 @@ it('keeps the other three views intact when replacing a walk and mirrors only by
         stride: 10,
         ms: 120
       }))
-    }
+    }]
   }))
-  const images = doc.turn.flatMap(v => [v.image, ...v.walk!.frames.map(f => f.image)])
+  const images = doc.turn.flatMap(v => [v.image, ...v.motions[0].frames.map(f => f.image)])
   const pictures = Object.fromEntries(images.slice(1).map(id => [id, bytes]))
   doc.revision = work.save(doc, pictures, bytes)
-  expect(readWork({ schemaVersion: 9, drawing: doc }).turn).toEqual(doc.turn)
+  const old = doc.turn.map(({motions,...view})=>({...view,walk:motions[0]}))
+  expect(readWork({ schemaVersion: 9, drawing: {...doc,turn:old} }).turn).toEqual(doc.turn)
   const directions = () => JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8')).directions
   const png = (name: string) => readFileSync(join(dir, name + '.png'))
   work.send(doc.revision)
@@ -664,13 +665,31 @@ it('keeps the other three views intact when replacing a walk and mirrors only by
   const others = ['기준그림', '기준그림-e', '기준그림-n', '기준그림-w', '걷기', '걷기-e', '걷기-w']
   const before = others.map(png)
   const back = png('걷기-n')
-  const cut = doc.turn[2].walk!.frames[7]
+  const cut = doc.turn[2].motions[0].frames[7]
   cut.image = randomUUID()
   const picture = PNG.sync.read(bytes)
   picture.data.fill(120)
   doc.revision = work.save(doc, { [cut.image]: PNG.sync.write(picture) }, bytes)
   work.send(doc.revision)
   expect(png('걷기-n')).not.toEqual(back)
+  expect(others.map(png)).toEqual(before)
+  const attacks: Record<string, Buffer> = {}
+  for (const view of doc.turn) {
+    const frames = [70,110,50,140,70,80].map(ms=>{
+      const image = randomUUID()
+      attacks[image] = bytes
+      return {id:randomUUID(),image,foot:view.foot,ms}
+    })
+    view.motions.push({kind:'attack',id:randomUUID(),frames,scale:100,strike:3})
+  }
+  doc.revision = work.save(doc,attacks,bytes)
+  work.send(doc.revision)
+  const sent = JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8')).motions
+  for (const name of ['공격','공격-e','공격-n','공격-w']) {
+    expect(sent[name].durations[3]).toBe(140)
+    expect(sent[name].frameIntents[3].intent).toBe('타격')
+  }
+  expect(sent['공격-w']).toMatchObject({of:'공격',dir:'w'})
   expect(others.map(png)).toEqual(before)
   doc.turn[3].flip = true
   doc.revision = work.save(doc, {}, bytes)

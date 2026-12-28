@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import type { View } from '../shared/model'
+import { headSpan, turnHeight } from '../core/turn'
+import { useEffect, useMemo, useState } from 'react'
+import { motionNames, type View } from '../shared/model'
 import { Picture } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
@@ -12,13 +13,13 @@ const beats = ['디딤', '낮춤', '모음', '들기', '반대 디딤', '낮춤'
 
 export function Turn({
   s,
-  walk,
+  moving,
   hold,
   tab,
   focus
 }: {
   s: Session
-  walk: boolean
+  moving: boolean
   hold: (value: boolean) => void
   tab: (page: string) => void
   focus: (point?: [number, number]) => void
@@ -36,24 +37,58 @@ export function Turn({
   const side = view.dir === 'w' || view.dir === 'e'
   const mirror = !!view.flip,
     source = mirror ? other : view
-  const frames = walk ? source.walk?.frames : undefined
+  const kind = moving ? s.active : 'walk'
+  const walking = kind === 'walk'
+  const title = moving ? motionNames[kind] : '서기'
+  const find = (v: View) => v.motions.find((m) => m.kind === kind)
+  const motion = moving ? find(source) : undefined
+  const frames = motion?.frames
   const index = Math.max(0, s.selected)
-  const item = frames?.[index] ?? source
+  const frame = frames?.[index]
+  const item = frame ?? source
   const image = s.image(item.image)!
-  const missing = views.filter((v) => !v.flip && !v.walk)
+  const missing = views.filter((v) => !v.flip && !find(v))
+  function timing(i: number, ms?: number) {
+    animate(false)
+    s.remember()
+    for (const v of views) {
+      const m = find(v)
+      if (!m) continue
+      if (ms !== undefined) m.frames[i].ms = ms
+      else if (m.kind === 'attack') m.strike = i
+    }
+    s.select(i)
+    s.changed()
+  }
   const screen = doc.game?.screenHeight ?? 1080
   const sent = s.sent?.revision === doc.revision && s.status === '저장됨'
-  const split = !walk && side && compare
-  const height = Math.round((doc.outputHeight * 2) / 3)
+  const split = !moving && side && compare
+  const scale = (motion?.scale ?? 100) / 100
+  const height = Math.round(turnHeight(doc.outputHeight) * scale)
+  const heads = useMemo(
+    () =>
+      !moving || walking
+        ? []
+        : views.flatMap((v) => {
+            const action = find(v)
+            if (!action || v.flip) return []
+            const c = s.image(action.frames[0].image)!
+            const pixels = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
+            const span = headSpan(pixels.data, c.width)
+            return span ? [Math.round((((span * action.scale) / 100) * doc.outputWidth) / c.width)] : []
+          }),
+    [s.pictureRevision, moving, kind]
+  )
+  const different = heads.length > 1 && Math.max(...heads) > Math.min(...heads) * 1.22
   const busy = !!job
   useEffect(() => {
-    if (!play || !frames || busy) return
-    const timer = window.setInterval(() => s.select((s.selected + 1) % 8), 120)
-    return () => clearInterval(timer)
-  }, [s, play, frames, busy])
+    if (!play || !frames || !frame || busy) return
+    const timer = window.setTimeout(() => s.select((index + 1) % frames.length), frame.ms)
+    return () => clearTimeout(timer)
+  }, [s, play, frames, busy, index, frame])
   function choose(v: View) {
     s.dir = v.dir
-    s.selected = walk && (v.walk || v.flip) ? index : -1
+    s.selected = moving && (find(v) || v.flip) ? index : -1
     animate(false)
     fail('')
     s.notify()
@@ -70,8 +105,8 @@ export function Turn({
     try {
       for (const target of list) {
         running(labels[target.dir])
-        const data = answer ?? (await requestView(s, target, walk, text))[0]
-        applyTurn(s, target, await decode(data), walk)
+        const data = answer ?? (await requestView(s, target, moving, text))[0]
+        applyTurn(s, target, await decode(data), moving)
         await s.flush()
       }
       write('')
@@ -101,7 +136,16 @@ export function Turn({
     return (
       <div className="turnArt">
         {label && <span>{label}</span>}
-        <div className="turnCell" style={{ transform: flipped ? 'scaleX(-1)' : undefined }}>
+        <div
+          className="turnCell"
+          style={{
+            transformOrigin: flipped
+              ? 'center'
+              : (x / doc.outputWidth) * 100 + '% ' + (y / doc.outputHeight) * 100 + '%',
+            transform: flipped ? 'scaleX(-1)' : undefined,
+            scale
+          }}
+        >
           <Picture source={s.image(v.image)!} />
           {!play &&
             !flipped &&
@@ -171,9 +215,12 @@ export function Turn({
           </h3>
           <div className="forest topFloor">
             <div
-              style={{ scale: mirror ? '-1 1' : undefined, height: (doc.outputHeight / screen) * 100 + '%' }}
+              style={{
+                scale: mirror ? '-1 1' : undefined,
+                height: ((doc.outputHeight * scale) / screen) * 100 + '%'
+              }}
             >
-              <Picture source={image} height={Math.round((doc.outputHeight / screen) * 216)} />
+              <Picture source={image} height={Math.round(((doc.outputHeight * scale) / screen) * 216)} />
             </div>
           </div>
           <p>
@@ -197,12 +244,12 @@ export function Turn({
                   onChange={(e) => write(e.target.value)}
                 />
                 <button className="hot" onClick={() => run([view])}>
-                  {labels[view.dir]} {walk ? '걷기' : '서기'} {walk && !frames ? '' : '다시 '}그리기
+                  {labels[view.dir]} {title} {moving && !frames ? '' : '다시 '}그리기
                 </button>
                 <History
                   kind="turn"
                   dir={view.dir}
-                  motion={walk ? 'walk' : undefined}
+                  motion={moving ? kind : undefined}
                   fail={fail}
                   busy={busy}
                   load={async (_, result) => run([view], result.pictures[0])}
@@ -214,15 +261,15 @@ export function Turn({
         </aside>
         <section className={'turnBoard' + (dark ? ' night' : '')} inert={busy}>
           <div className="row">
-            <h3>{walk ? '걷기' : '서기'}</h3>
-            {walk &&
+            <h3>{title}</h3>
+            {moving &&
               views.map((v) => (
                 <button key={v.dir} className={v === view ? 'green' : ''} onClick={() => choose(v)}>
                   {labels[v.dir]}
                 </button>
               ))}
             <i />
-            {!walk && side && (
+            {!moving && side && (
               <button className={split ? 'green' : ''} onClick={() => show(!compare)}>
                 뒤집은 그림과 비교
               </button>
@@ -242,22 +289,50 @@ export function Turn({
           <div className="row">
             {frames ? (
               <button className="soft" onClick={() => animate(!play)}>
-                {play ? 'Ⅱ 멈추기' : '▶ 걸어 보기'}
+                {play ? 'Ⅱ 멈추기' : walking ? '▶ 걸어 보기' : '▶ 재생'}
               </button>
             ) : (
-              <small>{walk ? '걸음을 그리기 전 서기 모습입니다.' : '발 표시를 끌어 옮길 수 있습니다.'}</small>
+              <small>{moving ? '그리기 전 서기 모습입니다.' : '발 표시를 끌어 옮길 수 있습니다.'}</small>
             )}
             <i />
+            {motion && !walking && !mirror && (
+              <>
+                {different && (
+                  <small>
+                    방향별 머리 폭 약 {Math.min(...heads)}~{Math.max(...heads)} px
+                  </small>
+                )}
+                <label>
+                  크기{' '}
+                  <input
+                    type="range"
+                    min={60}
+                    max={140}
+                    value={motion.scale}
+                    disabled={busy}
+                    onPointerDown={() => s.remember()}
+                    onKeyDown={(e) => {
+                      if (!e.repeat) s.remember()
+                    }}
+                    onChange={(e) => {
+                      motion.scale = e.target.valueAsNumber
+                      s.changed()
+                    }}
+                  />{' '}
+                  {motion.scale}%
+                </label>
+              </>
+            )}
             {mirror ? '뒤집어 사용 중' : '발 위치　' + item.foot.join(' , ')}
           </div>
         </section>
         <aside inert={busy}>
           <h3>
-            {labels[view.dir]} {walk ? '걷기' : '서기'}
+            {labels[view.dir]} {title}
             <i />
-            <small>{walk ? 4 - missing.length : 4} / 4</small>
+            <small>{moving ? 4 - missing.length : 4} / 4</small>
           </h3>
-          {frames && (
+          {walking && frames && (
             <>
               <div className={mirror ? 'beats mirror' : 'beats'}>
                 {[0, 4].map((i) => (
@@ -277,9 +352,56 @@ export function Turn({
               <hr />
             </>
           )}
-          {!walk && side && (
+          {!walking && motion && frame && (
             <>
-              <p>뒤집으면 물건을 든 손도 바뀝니다. 서기와 걷기에 함께 적용됩니다.</p>
+              {motion.kind === 'attack' && (
+                <>
+                  <h3>
+                    타격 컷<i />
+                    <small>네 방향 공통</small>
+                  </h3>
+                  <div className="strikeChoices">
+                    {motion.frames.map((f, i) => (
+                      <button
+                        key={f.id}
+                        className={motion.strike === i ? 'green' : 'soft'}
+                        onClick={() => timing(i)}
+                      >
+                        {i + 1}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              <p>
+                {index + 1}컷 길이
+                <i />
+                <input
+                  key={frame.id}
+                  type="number"
+                  min={20}
+                  max={2000}
+                  step={10}
+                  defaultValue={frame.ms}
+                  onFocus={() => animate(false)}
+                  onBlur={(e) => {
+                    const ms = Math.round(e.currentTarget.valueAsNumber)
+                    if (ms >= 20 && ms <= 2000 && ms !== frame.ms) timing(index, ms)
+                    else e.currentTarget.value = String(frame.ms)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur()
+                  }}
+                />{' '}
+                ms
+              </p>
+              <small>네 방향 공통 · 전체 {motion.frames.reduce((a, f) => a + f.ms, 0)} ms</small>
+              <hr />
+            </>
+          )}
+          {!moving && side && (
+            <>
+              <p>뒤집으면 물건을 든 손도 바뀝니다. 모든 동작에 함께 적용됩니다.</p>
               <button className={!mirror ? 'green' : 'soft'} disabled={!mirror} onClick={() => flip(false)}>
                 직접 그린 {labels[view.dir].slice(2)} 쓰기
               </button>
@@ -293,8 +415,12 @@ export function Turn({
               <hr />
             </>
           )}
-          {mirror && walk && <p>{labels[other.dir]} 걷기를 뒤집어 씁니다. 방향에서 바꿀 수 있습니다.</p>}
-          {!mirror && (!walk || frames) && (
+          {mirror && moving && (
+            <p>
+              {labels[other.dir]} {title} 그림을 뒤집어 씁니다. 방향에서 바꿀 수 있습니다.
+            </p>
+          )}
+          {!mirror && (!moving || frames) && (
             <>
               {!!item.spots?.length && (
                 <button className="turnHint" onClick={() => edit(item.spots?.[0])}>
@@ -308,19 +434,19 @@ export function Turn({
           )}
           <i />
           <small>{doc.game?.name ?? doc.game?.folderName}</small>
-          {!walk ? (
+          {!moving ? (
             <button
               className="primary"
               onClick={() => {
-                s.select(view.walk ? 0 : -1)
-                tab('walk')
+                s.choose('walk')
+                tab('move')
               }}
             >
               걷기 {missing.length ? '그리기' : '보기'} →
             </button>
           ) : missing.length ? (
             <button className="primary" onClick={() => run(missing)}>
-              {missing.length === 4 ? '네 방향' : '남은 ' + missing.length + '방향'} 걷기 그리기
+              {missing.length === 4 ? '네 방향' : '남은 ' + missing.length + '방향'} {title} 그리기
             </button>
           ) : (
             <button className="primary" disabled={sent} onClick={send}>
@@ -329,8 +455,8 @@ export function Turn({
           )}
         </aside>
       </div>
-      <div className={walk && mirror ? 'turnStrip mirror' : 'turnStrip'} inert={busy}>
-        {walk
+      <div className={moving && mirror ? 'turnStrip mirror' : 'turnStrip'} inert={busy}>
+        {moving
           ? (frames?.map((f, i) => (
               <button
                 key={f.id}
@@ -341,11 +467,17 @@ export function Turn({
                 }}
               >
                 <Picture source={s.image(f.image)!} height={180} />
-                {i + 1}　{beats[i]}
+                {i + 1}　
+                {walking
+                  ? beats[i]
+                  : motion?.kind === 'attack' && i === motion.strike
+                    ? '타격 · ' + f.ms + ' ms'
+                    : f.ms + ' ms'}
               </button>
             )) ?? (
               <small>
-                방향마다 여덟 컷을 그립니다. 앞 방향을 먼저 그리면 나머지 걸음의 박자 기준이 됩니다.
+                방향마다 {walking ? '여덟' : '여섯'} 컷을 그립니다. 앞 방향을 먼저 그리면 나머지 방향의 박자
+                기준이 됩니다.
               </small>
             ))
           : views.map((v) => (

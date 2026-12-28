@@ -11,7 +11,7 @@ import { clearDraftHaze } from '../core/pixels'
 import { Start } from './Start'
 import { useState, useEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { appName, stageNames, type StageKind, type Book } from '../shared/model'
+import { appName, motionNames, stageNames, type StageKind, type Book } from '../shared/model'
 import { Session, decode, message, canvas, png } from './session'
 import { Check } from './Check'
 import { Draw, Icon, Picture } from './Draw'
@@ -361,8 +361,16 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         ) : doc.turn ? (
           <>
             <button disabled={s.view?.flip} className={page === 'draw' ? 'active' : ''} onClick={()=>{focus(undefined);tab('draw')}}>그리기</button>
-            <button className={page === 'turn' ? 'active' : ''} onClick={()=>{s.select(-1);tab('turn')}}>방향</button>
-            <button className={page === 'walk' ? 'active' : ''} onClick={()=>{s.select(s.view?.walk ? Math.max(0,s.selected) : -1);tab('walk')}}>걷기</button>
+            <button className={page === 'turn' ? 'active' : ''} onClick={()=>{s.select(-1);tab('turn')}}>서기</button>
+            {(['walk','attack','hit','defeat'] as const).map(kind=>
+              <button key={kind} className={page==='move' && s.active===kind?'active':''} onClick={()=>{
+                if(s.active!==kind || s.selected<0) {
+                  s.choose(kind)
+                  if(s.motion?.kind==='attack') s.select(s.motion.strike)
+                }
+                tab('move')
+              }}>{motionNames[kind]}</button>
+            )}
           </>
         ) : doc.stage ? (
           <>
@@ -454,7 +462,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           {page === 'draw' && s.selectedPiece && <Draw key={s.cut} s={s} onBusy={hold} />}
         </>
       ) : doc.turn && page !== 'draw' ? (
-        <Turn s={s} walk={page==='walk'} hold={hold} tab={tab} focus={focus}/>
+        <Turn key={page+s.active} s={s} moving={page==='move'} hold={hold} tab={tab} focus={focus}/>
       ) : doc.stage && page !== 'draw' ? (
         <Stage
           works={works.filter((w) => w.kind && w.kind !== 'ui' && w.gameId === doc.game?.gameId && w.id !== doc.id)}

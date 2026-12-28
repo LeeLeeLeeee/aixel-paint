@@ -66,12 +66,14 @@ export const stageNames={platform:'발판',item:'아이템',spark:'줍기 반짝
 const stage=z.object({kind:stageKind,lengths:z.array(z.number().int().min(3).max(8)).max(6).optional(),prompt:z.string().max(1200).optional(),size:z.number().int().min(3).max(512),reference:z.string().max(80).optional()})
   .refine(p=>p.kind==='platform'?p.size<=8:p.size>=16)
 export type StageData=z.infer<typeof stage>
-const view=z.object({dir:facing,id,image:id,foot,spots,walk:walk.optional(),flip:z.boolean().optional()})
+const motions=z.array(motion).refine(ms=>new Set(ms.map(m=>m.kind)).size===ms.length)
+const view=z.object({dir:facing,id,image:id,foot,spots,motions,flip:z.boolean().optional()})
+const view9=view.omit({motions:true}).extend({walk:walk.optional()})
 export type View=z.infer<typeof view>
 const documentShape = z.object({
   turn:z.array(view).length(4).optional(),
   kind:z.enum(['prop','character','background','stage','ui']),ui:ui.optional(),stage:stage.optional(),scene:scene.optional(),ground:foot.optional(),
-  motions:z.array(motion).refine(ms=>new Set(ms.map(m=>m.kind)).size===ms.length), id, name: z.string().trim().min(1).max(80), width: size, height: size,
+  motions, id, name: z.string().trim().min(1).max(80), width: size, height: size,
   outputWidth: size, outputHeight: size, game: profile.optional(), original: id,
   placement:placement.optional(), flat:z.boolean().optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
 })
@@ -83,6 +85,10 @@ export const painting=documentShape.refine(({turn,kind,layers,motions})=>{
 const oldPainting=documentShape.omit({turn:true,ui:true,stage:true,scene:true,kind:true,ground:true,motions:true}).extend({
   character:z.boolean().optional(),jump:jump.omit({kind:true}).extend({ground:foot}).optional()
 })
+export function migrateViews(raw:unknown){
+  const doc=documentShape.extend({turn:z.array(view9).length(4)}).parse(raw)
+  return painting.parse({...doc,turn:doc.turn.map(({walk,...rest})=>({...rest,motions:walk?[walk]:[]}))})
+}
 export function migrate(raw:unknown):Painting{
   const {character,jump:old,...doc}=oldPainting.parse(raw)
   const kind=character?'character':'prop'
@@ -92,7 +98,7 @@ export function migrate(raw:unknown):Painting{
 }
 export type Painting = z.infer<typeof painting>
 export function motionFrames(doc:Painting){
-  if(doc.turn)return doc.turn.flatMap(t=>t.walk?.frames??[])
+  if(doc.turn)return doc.turn.flatMap(t=>t.motions.flatMap(m=>m.frames.map(f=>f)))
   return doc.motions.flatMap(m=>m.frames.map(f=>f))
 }
 export function imagesOf(doc:Painting){
@@ -107,7 +113,7 @@ export interface Book {
 }
 export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:coord})).min(1).max(8)
 export type Crop=z.infer<typeof crops>[number]
-export type RequestArt={turn?:{dir?:Facing;walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={turn?:{dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>

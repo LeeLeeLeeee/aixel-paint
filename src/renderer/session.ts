@@ -87,8 +87,7 @@ export class Session {
   dir: Facing = 's'
   get view() { return this.doc.turn?.find(t => t.dir === this.dir) }
   get motion() {
-    if (this.view) return this.view.walk
-    return this.doc.motions.find((m) => m.kind === this.active)
+    return (this.view?.motions ?? this.doc.motions).find((m) => m.kind === this.active)
   }
   get frames() {
     return this.motion?.frames.map((f) => this.images[f.image]) ?? []
@@ -223,7 +222,9 @@ export class Session {
     this.selected = this.motion?.frames.findIndex((f) => f.id === snapshot.cut) ?? -1
     this.changed()
   }
+  pictureRevision = 0
   changed() {
+    this.pictureRevision++
     const used = imagesOf(this.doc)
     // A save may still be encoding the old table, so leave that one whole.
     this.images = Object.fromEntries(Object.entries(this.images).filter(([key]) => used.has(key)))

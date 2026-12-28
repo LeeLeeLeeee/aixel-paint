@@ -94,10 +94,15 @@ function propFiles(doc: Painting, src: Buffer) {
 function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   const { outputWidth: w, outputHeight: h } = doc
   const views = doc.turn?.filter(t => !t.flip)
-  const actions = views?.map(t => {
-    if (!t.walk) throw Error('보낼 방향의 걷기를 모두 그려 주세요.')
-    return t.walk
-  }) ?? doc.motions
+  const kinds = new Set(views?.flatMap(v=>v.motions.map(m=>m.kind)))
+  for (const view of views ?? []) {
+    if (!view.motions.some(m=>m.kind==='walk')) throw Error('보낼 방향의 걷기를 모두 그려 주세요.')
+    for (const kind of kinds) {
+      if (!view.motions.some(m=>m.kind===kind)) throw Error(motionNames[kind]+'의 남은 방향을 그려 주세요.')
+    }
+  }
+  const actions = views?.flatMap(v=>v.motions) ?? doc.motions
+  const dirs = views?.flatMap(v=>v.motions.map(()=>v.dir))
   if (
     !doc.ground ||
     !actions.length ||
@@ -157,13 +162,13 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   }
   views?.slice(1).forEach((t,i) => strip('기준그림-'+t.dir, [stands[i+1]], stands))
   for (const [i, action] of actions.entries()) {
-    const dir = views && i ? views[i].dir : undefined
+    const dir = dirs?.[i] === 's' ? undefined : dirs?.[i]
     const name = motionNames[action.kind] + (dir ? '-'+dir : '')
     const cells = action.frames.map((f) => cell(f.foot, action.scale / 100, f.pad))
     motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }
     specs[name] = {
       ...strip(name, cells),
-      ...(dir && {of: '걷기', dir}),
+      ...(dir && {of: motionNames[action.kind], dir}),
       loop: action.kind === 'walk',
       durations: action.frames.map((f) => f.ms),
       ...(action.kind === 'jump' && { grounded: [true, false, false, false, true] }),

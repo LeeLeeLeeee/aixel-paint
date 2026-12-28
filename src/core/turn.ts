@@ -1,5 +1,5 @@
 // Centre on the upper body, away from the swinging arms, tail and alternating boots.
-export function turnMark(data: Uint8ClampedArray, width: number) {
+export function turnMark(data: Uint8ClampedArray, width: number, frontAttack = false) {
   const height = data.length / (width * 4)
   let top = height,
     bottom = -1
@@ -22,11 +22,72 @@ export function turnMark(data: Uint8ClampedArray, width: number) {
   const body = centres
     .slice(top + Math.floor(size * 0.32), top + Math.ceil(size * 0.53))
     .sort((a, b) => a - b)
-  return { x: Math.round(body[Math.floor(body.length / 2)] ?? centres[bottom]), y: bottom, height: size }
+  const x = Math.round(body[Math.floor(body.length / 2)] ?? centres[bottom])
+  // A weapon extended towards the viewer may reach below both feet.
+  if (frontAttack) {
+    const span = Math.round(size * 0.16)
+    for (let y = bottom; y > bottom - size * 0.2; y--) {
+      let count = 0
+      for (let i = Math.max(0, x - span); i <= Math.min(x + span, width - 1); i++) {
+        if (data[4 * (y * width + i) + 3] >= 128) count++
+      }
+      if (count >= 2) return { x, y, height: size }
+    }
+  }
+  return { x, y: bottom, height: size }
 }
 
 // One scale per cycle so the body still rises and falls naturally.
 export function cycleHeight(marks: ReturnType<typeof turnMark>[]) {
   const sizes = marks.map((m) => m.height).sort((a, b) => a - b)
   return (sizes[Math.floor(sizes.length / 2)] + sizes[Math.floor((sizes.length - 1) / 2)]) / 2
+}
+
+export const turnHeight = (size: number) => (size * 2) / 3
+
+// A swing can cross the nominal column boundary. Split inside the nearest clear gutter.
+export function turnSeam(data: Uint8ClampedArray, width: number, y: number, h: number, column: number) {
+  const center = Math.round((column * width) / 3)
+  const radius = Math.floor(width / 15)
+  const margin = Math.max(1, Math.round(width / 200))
+  let run = 0,
+    best = center,
+    distance = radius
+  for (let x = center - radius; x <= center + radius; x++) {
+    let row = y
+    while (row < y + h && data[4 * (row * width + x) + 3] < 20) row++
+    run = row === y + h ? run + 1 : 0
+    const offset = Math.abs(x - margin - center)
+    if (run <= 2 * margin || offset >= distance) continue
+    best = x - margin
+    distance = offset
+  }
+  return best
+}
+
+// A raised prop can make even the first pose too tall. Only use a standing recovery as fallback.
+export function preparationHeight(first: number, recovery?: number) {
+  return recovery && first > recovery * 1.18 ? recovery : first
+}
+
+// Longest opaque span across the upper part of a standing pose. Ignore detached props.
+export function headSpan(data: Uint8ClampedArray, width: number) {
+  let top = 0,
+    bottom = data.length / 4 - 1
+  while (top <= bottom && data[top * 4 + 3] < 128) top++
+  while (bottom > top && data[bottom * 4 + 3] < 128) bottom--
+  if (top > bottom) return 0
+  const y = Math.floor(bottom / width),
+    height = y - Math.floor(top / width) + 1
+  const spans: number[] = []
+  for (let row = y - Math.round(height * 0.84); row <= y - Math.round(height * 0.71); row++) {
+    let run = 0,
+      widest = 0
+    for (let col = 0; col < width; col++) {
+      run = data[4 * (row * width + col) + 3] >= 128 ? run + 1 : 0
+      widest = Math.max(widest, run)
+    }
+    spans.push(widest)
+  }
+  return spans.sort((a, b) => a - b)[Math.floor(spans.length / 2)]
 }
