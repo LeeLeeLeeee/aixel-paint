@@ -99,7 +99,6 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   const views = doc.turn?.filter(t => !t.flip).map(t => ({...t,dir:quarter ? diagonals[t.dir] : t.dir}))
   const kinds = new Set(views?.flatMap(v=>v.motions.map(m=>m.kind)))
   for (const view of views ?? []) {
-    if (!view.motions.some(m=>m.kind==='walk')) throw Error('보낼 방향의 걷기를 모두 그려 주세요.')
     for (const kind of kinds) {
       if (!view.motions.some(m=>m.kind===kind)) throw Error(motionNames[kind]+'의 남은 방향을 그려 주세요.')
     }

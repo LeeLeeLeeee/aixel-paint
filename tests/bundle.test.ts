@@ -709,8 +709,23 @@ it('keeps the other three views intact when replacing a walk and mirrors only by
   }
   expect(sent['공격-w']).toMatchObject({of:'공격',dir:'w'})
   expect(others.map(png)).toEqual(before)
+  doc.turn[3].motions.pop()
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  const exported = () => JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8')).motions
+  expect(Object.keys(exported()).filter(k => k.startsWith('공격'))).toEqual([])
+  expect(others.map(png)).toEqual(before)
   doc.turn[3].flip = true
   doc.revision = work.save(doc, {}, bytes)
   work.send(doc.revision)
   expect(directions()).toMatchObject({ drawn: ['s', 'e', 'n'], flip: { w: 'e' } })
+  expect(exported()['공격-n']).toMatchObject({of:'공격',dir:'n'})
+  for (const v of doc.turn) v.motions = v.motions.filter(m => m.kind === 'attack')
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  expect(exported()['공격']).toBeDefined()
+  expect(exported()['걷기']).toBeUndefined()
+  doc.turn[2].motions = []
+  doc.revision = work.save(doc, {}, bytes)
+  expect(() => work.send(doc.revision)).toThrow('동작 하나를 네 방향 모두 그려 주세요.')
 })

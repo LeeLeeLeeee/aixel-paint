@@ -1,6 +1,6 @@
 import { headSpan, turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { motionNames, type View } from '../shared/model'
+import { motionNames, readyMotions, type View } from '../shared/model'
 import { Picture } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
@@ -51,6 +51,7 @@ export function Turn({
   const item = frame ?? source
   const image = s.image(item.image)!
   const missing = views.filter((v) => !v.flip && !find(v))
+  const { ready, omitted } = readyMotions(views)
   function timing(i: number, ms?: number) {
     animate(false)
     if (ms === undefined && motion?.kind === 'attack' && motion.strike === i) return s.select(i)
@@ -461,7 +462,11 @@ export function Turn({
             <button className="primary" onClick={() => run(missing)}>
               {missing.length === 4 ? '네 방향' : '남은 ' + missing.length + '방향'} {title} 그리기
             </button>
-          ) : (
+          ) : null}
+          {moving && ready && [...omitted].map(([action, count]) => (
+            <small key={action}>{motionNames[action]}{action === 'attack' ? '은' : '는'} {['', '한', '두', '세'][count]} 방향만 그려 이번에 빠집니다.</small>
+          ))}
+          {moving && ready && (
             <button className="primary" disabled={sent} onClick={send}>
               {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '게임으로 보내기'}
             </button>

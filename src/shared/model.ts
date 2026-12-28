@@ -70,6 +70,17 @@ const motions=z.array(motion).refine(ms=>new Set(ms.map(m=>m.kind)).size===ms.le
 const view=z.object({dir:facing,id,image:id,foot,spots,motions,flip:z.boolean().optional()})
 const view9=view.omit({motions:true}).extend({walk:walk.optional()})
 export type View=z.infer<typeof view>
+// A mirrored direction uses its partner's motions, even if old drawings are still stored.
+export function readyMotions(turn: View[]) {
+  const drawn = turn.filter(v => !v.flip)
+  const kinds = new Set(drawn.flatMap(v => v.motions.map(m => m.kind)))
+  const omitted = new Map<MotionData['kind'], number>()
+  for (const kind of kinds) {
+    const count = drawn.filter(v => v.motions.some(m => m.kind === kind)).length
+    if (count < drawn.length) omitted.set(kind, count)
+  }
+  return { omitted, ready: kinds.size > omitted.size }
+}
 const documentShape = z.object({
   turn:z.array(view).length(4).optional(),
   kind:z.enum(['prop','character','background','stage','ui']),ui:ui.optional(),stage:stage.optional(),scene:scene.optional(),ground:foot.optional(),

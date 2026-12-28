@@ -23,6 +23,7 @@ import {
   type RequestArt,
   type ArtKind,
   motionFrames,
+  readyMotions,
   imagesOf,
   id,
   painting, migrateViews,
@@ -351,11 +352,14 @@ export class Work {
         changed
       }
     }
-    const views = doc.turn?.filter(t => !t.flip)
+    const omitted = doc.turn && readyMotions(doc.turn).omitted
+    const turn = doc.turn?.map(v => ({ ...v, motions: v.motions.filter(m => !omitted?.has(m.kind)) }))
+    const views = turn?.filter(t => !t.flip)
+    if (views && !views[0].motions.length) throw Error('동작 하나를 네 방향 모두 그려 주세요.')
     const result = publish(
       this.root,
       libraryInfo(this.root).libraryId,
-      doc,
+      turn ? { ...doc, turn } : doc,
       read(doc.layers[0].image),
       this.sentVersion(),
       doc.ui ? piece.options.map(k=>{
