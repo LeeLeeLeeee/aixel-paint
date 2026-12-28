@@ -332,8 +332,9 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   }
   function preview() {
     if (doc.kind === 'character' && !s.motion) {
-      if (!doc.motions.length) return tab('motion')
-      s.choose(doc.motions[0].kind)
+      const first = doc.motions.find(m => m.frames.length)
+      if (!first) return tab('motion')
+      s.choose(first.kind, first.kind === 'attack' ? first.id : undefined)
     }
     tab('check')
   }
@@ -480,7 +481,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
               )}
               <button
                 className={check ? 'active' : ''}
-                disabled={pending || (doc.kind === 'character' && !doc.motions.length)}
+                disabled={pending || (doc.kind === 'character' && !doc.motions.some(m => m.frames.length))}
                 onClick={() => preview()}
               >
                 게임 보기
@@ -512,7 +513,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         )}
         {!doc.turn && !doc.ui && !doc.stage && !doc.scene && !check && (
           <button className="primary" disabled={pending} onClick={() => preview()}>
-            {doc.kind === 'character' && !doc.motions.length ? '동작 만들기' : '보내기 설정'}
+            {doc.kind === 'character' && !doc.motions.some(m => m.frames.length) ? '동작 만들기' : '보내기 설정'}
           </button>
         )}
       </header>

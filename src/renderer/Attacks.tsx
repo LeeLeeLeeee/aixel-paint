@@ -1,0 +1,292 @@
+import { useState, type ReactNode } from 'react'
+import { attackName, motionName, type Attack } from '../shared/model'
+import { Picture } from './Draw'
+import type { Session } from './session'
+
+export function addAttack(s: Session) {
+  let n = 1
+  while (s.attacks.some((m) => motionName(m) === '공격 ' + n)) n++
+  const id = crypto.randomUUID()
+  s.remember()
+  s.doc.motions.push({ kind: 'attack', id, name: '공격 ' + n, scale: 100, planned: 6, strike: 3, frames: [] })
+  s.choose('attack', id)
+  s.changed()
+}
+
+function discard(s: Session, ids: string[]) {
+  for (const id of ids) {
+    if (s.doc.stacks) delete s.doc.stacks[id]
+    delete s.picked[id]
+  }
+  for (const m of s.attacks) if (m.start && ids.includes(m.start.cut)) delete m.start
+}
+
+export function Attacks({ s, request, check = false }: { s: Session; request?: ReactNode; check?: boolean }) {
+  const [remove, setRemove] = useState<number[]>([])
+  const [size, resize] = useState(0)
+  const [replacement, replace] = useState('')
+  const [error, fail] = useState('')
+  const a = s.attack!
+  const list = s.attacks
+  const count = a.planned ?? a.frames.length
+  const choices = list.filter((m) => m !== a && m.frames.length)
+  const source = choices.find((m) => m.id === a.start?.motion)
+  function change(run: () => void) {
+    s.remember()
+    a.name ??= motionName(a)
+    run()
+    s.changed()
+    fail('')
+  }
+  function resizeTo(n: number) {
+    if (a.planned)
+      return change(() => {
+        a.planned = n
+        a.strike = Math.min(a.strike, n - 1)
+      })
+    if (n < count) {
+      setRemove([])
+      replace('')
+      resize(n)
+      return
+    }
+    change(() => {
+      const last = a.frames[count - 1]
+      for (let i = count; i < n; i++) {
+        const id = crypto.randomUUID()
+        a.frames.push({ ...structuredClone(last), id })
+        const layers = s.doc.stacks?.[last.id]
+        if (layers && s.doc.stacks) s.doc.stacks[id] = layers.map((l) => ({ ...l, id: crypto.randomUUID() }))
+      }
+      s.selected = n - 1
+    })
+  }
+  function shorten() {
+    const target = remove.includes(a.strike) ? replacement : a.frames[a.strike].id
+    change(() => {
+      discard(
+        s,
+        remove.map((i) => a.frames[i].id)
+      )
+      a.frames = a.frames.filter((_, i) => !remove.includes(i))
+      a.strike = a.frames.findIndex((f) => f.id === target)
+      s.selected = a.strike
+      resize(0)
+    })
+  }
+  function link(m?: Attack, cut = m?.frames.at(-1)) {
+    change(() => {
+      a.start = m && cut ? { motion: m.id, cut: cut.id } : undefined
+      if (a.planned && m) a.scale = m.scale
+    })
+  }
+  const first = s.startingCut
+  const thumb = (image?: string) => (image ? <Picture source={s.image(image)!} height={100} /> : <span>···</span>)
+  return (
+    <div className="attacks">
+      <h3>
+        공격 {list.length}개<i />
+        {!check && <button onClick={() => addAttack(s)}>＋ 공격 추가</button>}
+      </h3>
+      <div className="attackList">
+        {list.map((m, i) => (
+          <button
+            key={m.id}
+            aria-pressed={a === m}
+            disabled={check && !m.frames.length}
+            onClick={() => {
+              s.choose('attack', m.id)
+              if (m.frames.length) s.select(m.strike)
+            }}
+          >
+            <small>{String(i + 1).padStart(2, '0')}</small>
+            {thumb(m.frames[m.strike]?.image)}
+            <b>{motionName(m)}</b>
+            <small>{m.planned ? '그리기 전' : m.frames.length + '컷 · ' + (m.strike + 1) + '번째 타격'}</small>
+          </button>
+        ))}
+      </div>
+      {!check && (
+        <>
+          <div className="row">
+            이름
+            <i />
+            <input
+              key={motionName(a)}
+              aria-label="공격 이름"
+              maxLength={24}
+              defaultValue={motionName(a)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+              }}
+              onBlur={(e) => {
+                const name = e.target.value.trim().normalize('NFC')
+                e.target.value = motionName(a)
+                if (name === motionName(a)) return
+                if (!attackName.safeParse(name).success)
+                  return fail('한글, 영문, 숫자로 시작하는 다른 이름을 써 주세요.')
+                if (list.some((m) => m !== a && motionName(m).toLowerCase() === name.toLowerCase()))
+                  return fail('이미 쓴 이름입니다.')
+                change(() => {
+                  a.name = name
+                })
+              }}
+            />
+            <button
+              title="공격 삭제"
+              onClick={() => {
+                if (
+                  !confirm(
+                    motionName(a) +
+                      ' 공격을 지울까요? 이전 묶음에서 빼면 게임에서도 지워질 수 있어 이미 보낸 공격은 묶음에 남겨 둡니다.'
+                  )
+                )
+                  return
+                change(() => {
+                  discard(
+                    s,
+                    a.frames.map((f) => f.id)
+                  )
+                  s.doc.motions = s.doc.motions.filter((m) => m !== a)
+                  s.attackId = s.attacks[0]?.id
+                  s.selected = s.motion ? 0 : -1
+                })
+              }}
+            >
+              삭제
+            </button>
+          </div>
+          {error && <small role="alert">{error}</small>}
+          <div className="row">
+            컷 수
+            <select
+              title="늘리면 마지막 컷을 복제합니다."
+              aria-label="공격 컷 수"
+              value={count}
+              onChange={(e) => resizeTo(+e.target.value)}
+            >
+              {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                <option key={n} value={n}>
+                  {n}컷
+                </option>
+              ))}
+            </select>
+            <i />
+            타격 컷
+            <select
+              aria-label="타격 컷"
+              value={a.strike}
+              onChange={(e) =>
+                change(() => {
+                  a.strike = +e.target.value
+                  if (a.frames.length) s.selected = a.strike
+                })
+              }
+            >
+              {Array.from({ length: count }, (_, i) => (
+                <option key={i} value={i}>
+                  {i + 1}번째
+                </option>
+              ))}
+            </select>
+          </div>
+          {!!size && (
+            <dialog
+              ref={(el) => {
+                if (el && !el.open) el.showModal()
+              }}
+              onCancel={() => resize(0)}
+            >
+              <h3>뺄 컷 {count - size}개를 고르세요</h3>
+              <div className="trimCuts">
+                {a.frames.map((f, i) => (
+                  <button
+                    key={f.id}
+                    aria-pressed={remove.includes(i)}
+                    onClick={() => {
+                      if (replacement === f.id) replace('')
+                      setRemove(remove.includes(i) ? remove.filter((n) => n !== i) : [...remove, i])
+                    }}
+                  >
+                    {thumb(f.image)}
+                    {i + 1} {i === a.strike ? '타격' : ''} {remove.includes(i) ? '제외' : ''}
+                  </button>
+                ))}
+              </div>
+              {remove.includes(a.strike) && (
+                <label>
+                  새 타격 컷{' '}
+                  <select value={replacement} onChange={(e) => replace(e.target.value)}>
+                    <option value="">선택</option>
+                    {a.frames.map((f, i) =>
+                      remove.includes(i) ? null : (
+                        <option key={f.id} value={f.id}>
+                          {i + 1}번째
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+              )}
+              <div className="row">
+                <i />
+                <button onClick={() => resize(0)}>취소</button>
+                <button
+                  className="primary"
+                  disabled={remove.length !== count - size || (remove.includes(a.strike) && !replacement)}
+                  onClick={shorten}
+                >
+                  선택한 컷 빼기
+                </button>
+              </div>
+            </dialog>
+          )}
+          {!!choices.length && (
+            <div className="row">
+              첫 자세
+              <i />
+              <select
+                aria-label="이어서 그릴 공격"
+                value={source?.id ?? ''}
+                onChange={(e) => link(choices.find((m) => m.id === e.target.value))}
+              >
+                <option value="">기준 그림</option>
+                {choices.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {motionName(m)}에서 이어서
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {source && first && (
+            <div className="row linked">
+              {thumb(first.image)}
+              <select
+                aria-label="이어 그릴 시작 컷"
+                value={first.id}
+                onChange={(e) =>
+                  link(
+                    source,
+                    source.frames.find((f) => f.id === e.target.value)
+                  )
+                }
+              >
+                {source.frames.map((f, i) => (
+                  <option key={f.id} value={f.id}>
+                    {i + 1}컷 {i === source.strike ? '타격' : i === source.frames.length - 1 ? '마지막' : ''}
+                  </option>
+                ))}
+              </select>
+              → {thumb(a.frames[0]?.image ?? first.image)}1컷
+            </div>
+          )}
+          {request}
+          {!s.doc.motions.some((m) => m.kind === 'attack' && m.frames.length) && (
+            <small>이름을 붙인 공격은 옛 앱에서 열 수 없습니다.</small>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

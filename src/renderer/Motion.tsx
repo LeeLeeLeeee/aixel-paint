@@ -1,3 +1,5 @@
+import { Attacks, addAttack } from './Attacks'
+import { motionName } from '../shared/model'
 import { confirmHeights } from './heightCheck'
 import { useCutPaint } from './CutPaint'
 import { scaledStride, walkTimes } from '../core/walk'
@@ -14,7 +16,7 @@ import { canvas, message, png, type Session } from './session'
 import { footLimit, motionKind, motionNames } from '../shared/model'
 import { originalPixels, readSheet, walkRepair, type Sheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
-import { silhouette, standingHeight, alignment as align, upright } from '../core/standing'
+import { silhouette, standingHeight, alignment as align, standingCuts } from '../core/standing'
 import './motion.css'
 
 const Image = memo(Picture)
@@ -93,13 +95,12 @@ export function Motion({ s, check, hold }: Props) {
   const [busy, wait] = useState(false),
     [error, fail] = useState('')
   const [movement, setMovement] = useState('')
-  const [weapon, setWeapon] = useState(s.weapon)
   const [proposal, propose] = useState<Sheet>()
   const stopped = useRef(false)
   const prompts = {
     walk: movement.trim() || 'Move to the right in the way natural to this character.',
     jump: 'Side view, jump to the right.',
-    attack: weapon.trim() || 'Attack using the existing equipment or natural anatomy of this character.',
+    attack: s.attack?.text?.trim() || 'Attack using the existing equipment or natural anatomy of this character.',
     hit: '오른쪽을 향한 채 앞에서 툭 맞아 움찔한다.',
     defeat: '맥없이 풀썩 쓰러진다.'
   }
@@ -115,7 +116,12 @@ export function Motion({ s, check, hold }: Props) {
       if (!sheet) {
         const ref = await png(s.bottomBase)
         if (stopped.current) throw Error('그리기를 멈췄습니다.')
-        const motion = { kind: s.active, ref }
+        const a = s.attack
+        const start = s.startingCut
+        const motion = { kind: s.active, ref, ...(a && {
+          count: a.planned ?? a.frames.length, strike: a.strike,
+          start: start ? await png(s.image(start.image)!) : undefined
+        }) }
         sheet = (await window.studio.generate({ text: prompts[s.active], motion }))[0]
       }
       const next = await readSheet(s, sheet, movement)
@@ -140,15 +146,18 @@ export function Motion({ s, check, hold }: Props) {
           onChange={(e) => setMovement(e.target.value)}
         />
       )}
-      {s.active === 'attack' && !busy && (
+      {s.attack && !busy && (
         <input
           aria-label="공격 방법"
           placeholder="예) 가방을 휘두르기"
           maxLength={180}
-          value={weapon}
+          value={s.attack?.text ?? ''}
           onChange={(e) => {
-            s.weapon = e.target.value
-            setWeapon(s.weapon)
+            const a = s.attack
+            if (!a) return
+            a.text = e.target.value
+            a.name ??= motionName(a)
+            s.changed()
           }}
         />
       )}
@@ -161,8 +170,8 @@ export function Motion({ s, check, hold }: Props) {
       ) : (
         <button className={j ? 'hot' : 'primary'} onClick={() => void draw()}>
           <ToolIcon name="wand" />
-          {label}
-          {j ? ' 다시 그리기' : walk ? ' 여덟 컷 그리기' : s.active === 'jump' ? ' 다섯 컷 그리기' : ' 여섯 컷 그리기'}
+          {s.attack ? s.startingCut ? '이어서 그리기' : j ? '공격 다시 그리기' : '공격 그리기'
+            : label + (j ? ' 다시 그리기' : walk ? ' 여덟 컷 그리기' : s.active === 'jump' ? ' 다섯 컷 그리기' : ' 여섯 컷 그리기')}
         </button>
       )}
       <History
@@ -179,10 +188,14 @@ export function Motion({ s, check, hold }: Props) {
   const actions = (
     <div className="actions">
       {motionKind.options.map((key) =>
-        check && !d.motions.some((m) => m.kind === key) ? null : (
-          <button key={key} disabled={busy} aria-pressed={s.active === key} onClick={() => s.choose(key)}>
+        check && !d.motions.some((m) => m.kind === key && m.frames.length) ? null : (
+          <button key={key} disabled={busy} aria-pressed={s.active === key} onClick={() => {
+            if (key !== 'attack') return s.choose(key)
+            if (!s.attacks.length) return addAttack(s)
+            s.choose(key, check ? s.attacks.find(m => m.frames.length)?.id : undefined)
+          }}>
             {!d.motions.some((m) => m.kind === key) && s.active !== key ? '＋ ' : ''}
-            {motionNames[key]}
+            {motionNames[key]}{key === 'attack' && s.attacks.length > 1 && ' ' + s.attacks.length}
           </button>
         )
       )}
@@ -196,6 +209,8 @@ export function Motion({ s, check, hold }: Props) {
         </div>
         <div>
           {actions}
+          {s.attack ? <div className="draftAttack">{busy ? request : <Attacks key={s.attack.id} s={s} request={request}/>}</div> : <>
+          {s.active === 'attack' ? <button className="primary" onClick={() => addAttack(s)}>＋ 공격 추가</button> : <>
           <h1>
             {walk || s.active === 'jump' ? '오른쪽으로 ' : ''}
             {label}
@@ -205,13 +220,13 @@ export function Motion({ s, check, hold }: Props) {
               ? '이동 방법을 비워 두면 몸에 맞춰 여덟 자세를 그립니다.'
               : s.active === 'jump'
                 ? '기준 그림을 보고 준비부터 착지까지 다섯 자세를 그립니다.'
-                : s.active === 'attack'
-                  ? '어떻게 공격할지 적어 주세요. 그림을 받은 뒤 타격 컷을 고릅니다.'
-                  : s.active === 'hit'
+                : s.active === 'hit'
                     ? '앞에서 맞고 움찔한 뒤 제자리로 돌아옵니다.'
                     : '비틀거리다가 옆으로 쓰러집니다.'}
           </p>
           {request}
+          </>}
+          </>}
         </div>
       </div>
     )
@@ -265,7 +280,7 @@ function Timeline({
           : j.kind === 'hit'
             ? ['움찔', '밀림', '반동', '버팀', '회복', '복귀']
             : ['움찔', '휘청', '주저앉기', '기울기', '넘어짐', '끝'],
-    label = motionNames[j.kind],
+    label = motionName(j),
     w = d.outputWidth,
     h = d.outputHeight
   const [tool, setTool] = useState<'cut' | 'ref' | 'ask'>('cut')
@@ -343,14 +358,19 @@ function Timeline({
     fn()
     s.changed()
   }
-  async function send() {
+  const missing = useMemo(() => check ? s.attacks.filter(m => !m.frames.length || m.frames.some(f => {
+    const c = s.image(f.image)!
+    return !c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 2)
+  })) : [], [s, check, s.pictureRevision])
+  const included = d.motions.filter(m => m.kind !== 'attack' || !missing.includes(m))
+  async function send(only?: string) {
     if (!confirmHeights(s)) return
     hold(true)
     wait(true)
     fail('')
     try {
       await s.flush()
-      s.sent = await window.studio.send(d.revision)
+      s.sent = await window.studio.send(d.revision, only)
       s.notify()
     } catch (e) {
       fail(message(e))
@@ -461,16 +481,16 @@ function Timeline({
     }
     return {
       base: measure(s.bottomBase),
-      poses: images.map((_, i) => (upright[j.kind].includes(i) ? measure(s.bottom(j.frames[i]), i) : undefined))
+      poses: images.map((_, i) => (standingCuts(j).includes(i) ? measure(s.bottom(j.frames[i]), i) : undefined))
     }
   }, [check, proposal, j.kind, imageIds, s.bottomBase, h, w])
   const fit =
-    measurements && standingHeight(j.kind, j.scale, measurements.base.shape, (i) => measurements.poses[i]!.shape)
+    measurements && standingHeight(j.kind, j.scale, measurements.base.shape, (i) => measurements.poses[i]!.shape, standingCuts(j))
   const alignment =
     measurements?.base.mark &&
     d.ground &&
-    align(d.motions, j, w, measurements.base.shape.height, d.ground[0], measurements.base.mark, (m, i) => {
-      if (m.kind === j.kind) return measurements.poses[i]?.mark?.body
+    align(d.motions.filter(m=>m.frames.length), j, w, measurements.base.shape.height, d.ground[0], measurements.base.mark, (m, i) => {
+      if (m.id === j.id) return measurements.poses[i]?.mark?.body
       const c = s.bottom(m.frames[i])
       if (!bodies.has(c)) {
         const data = originalPixels(c, d, m.frames[i].pad)
@@ -574,31 +594,7 @@ function Timeline({
   const clock =
     j.kind !== 'jump' && j.kind !== 'walk' ? (
       <>
-        {j.kind === 'attack' && (
-          <div className="row strike">
-            <b>타격 컷</b>
-            <i />
-            {check ? (
-              <strong>{j.strike + 1}번째</strong>
-            ) : (
-              <select
-                aria-label="타격 컷"
-                value={j.strike}
-                onChange={(e) => {
-                  const next = Number(e.target.value)
-                  change(() => (j.strike = next))
-                  pick(next)
-                }}
-              >
-                {frames.map((f, i) => (
-                  <option key={f.id} value={i}>
-                    {i + 1}번째
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        )}
+        {check && j.kind === 'attack' && <b>타격 컷 · {j.strike + 1}번째</b>}
         <p>
           그림 전체 <b>{total} ms</b>
         </p>
@@ -735,7 +731,7 @@ function Timeline({
         </aside>
         <aside hidden={side !== 'ask'} inert={playing}>
           <h3>{label} 부탁</h3>
-          {request}
+          {(!s.attack || side === 'ask') && request}
         </aside>
         {batch.center ??
           (proposal && !playing ? (
@@ -847,14 +843,18 @@ function Timeline({
                 <b>{target}</b>
                 <p>
                   캐릭터 · 기준 그림
-                  {d.motions.map((m) => ' · ' + motionNames[m.kind] + ' ' + m.frames.length + '컷')}
+                  {included.map((m) => ' · ' + motionName(m) + ' ' + m.frames.length + '컷')}
                 </p>
+                {s.attack && <Attacks s={s} check/>}
+                {!!missing.length && <p className="warn">이번에 빠짐 · {missing.map(motionName).join(', ')} (빈 컷 있음)</p>}
+                {s.sent && <p>이번에 빠진 공격은 전에 보낸 판에 있으면 그대로 남습니다.</p>}
                 <hr />
                 {fixes}
                 {clock}
-                <button className="primary" onClick={send} disabled={!d.layers[0].visible}>
+                <button className="primary" onClick={()=>send()} disabled={!d.layers[0].visible || !included.length}>
                   {s.sent ? '고쳐 보내기' : '확정하고 보내기'}
                 </button>
+                {s.sent && s.attack && included.includes(j) && <button disabled={!d.layers[0].visible} onClick={()=>send(j.id)}>{label}만 보내기</button>}
                 {!d.layers[0].visible && <p>그리기에서 그림을 표시해 주세요.</p>}
                 {error && <p role="alert">{error}</p>}
                 {s.sent && (
@@ -865,12 +865,13 @@ function Timeline({
               </>
             ) : (
               <>
+                {s.attack && side !== 'ask' && <div inert={playing}>{drawing ? request : <Attacks key={j.id} s={s} request={request}/>}<hr/></div>}
                 <h3>
                   {index + 1}번째 그림 · {namesForMotion[index]}
                   <i />
                   <small>{Math.round(durations[index])} ms</small>
                 </h3>
-                <div className="neighbors">
+                {!s.attack && <div className="neighbors">
                   {[index - 1, index + 1]
                     .map((n) => (walk ? (n + 8) % 8 : n))
                     .map((n, i) => (
@@ -879,7 +880,7 @@ function Timeline({
                         <small>{i ? '다음' : '이전'}</small>
                       </button>
                     ))}
-                </div>
+                </div>}
                 <div inert={playing}>
                   {walk && (
                     <div className="row">

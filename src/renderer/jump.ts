@@ -13,24 +13,26 @@ export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): P
   const source = await decode(bytes)
   const kind = s.active,
     walk = kind === 'walk',
-    cols = walk ? 4 : 3
+    attack = s.attack,
+    count = attack?.planned ?? attack?.frames.length ?? (walk ? 8 : kind === 'jump' ? 5 : 6),
+    cols = count > 6 ? 4 : 3
   const sw = source.width / cols,
     sh = source.height / 2
   if (Math.abs(sw / sh - 1) > 0.04)
     throw Error(
-      walk
-        ? '가로 네 칸, 세로 두 칸인 걷기 그림이 필요합니다.'
+      cols === 4
+        ? '가로 네 칸, 세로 두 칸인 동작 그림이 필요합니다.'
         : '가로 세 칸, 세로 두 칸인 동작 그림이 필요합니다.'
     )
   const ctx = source.getContext('2d')!
   const all = ctx.getImageData(0, 0, source.width, source.height)
   clearDraftHaze(all.data, source.width)
-  if (kind === 'attack') fitSwings(all.data, source.width)
+  if (kind === 'attack') fitSwings(all.data, source.width, cols)
   clearNeighbours(all.data, source.width, cols)
   ctx.putImageData(all, 0, 0)
   const { width: w, height: h, outputWidth, outputHeight } = s.doc
   const span = Math.min(w, h)
-  const frames = Array.from({ length: walk ? 8 : kind === 'jump' ? 5 : 6 }, (_, i) => {
+  const frames = Array.from({ length: count }, (_, i) => {
     const c = canvas(w, h)
     const pen = c.getContext('2d')!
     pen.imageSmoothingQuality = 'high'
@@ -111,15 +113,15 @@ export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): P
   }
   const times = {
     jump: timings,
-    attack: [60, 140, 30, 100, 60, 70],
+    attack: [60, 140, 30, 100, 60, 70, 70, 70],
     hit: [30, 40, 50, 40, 40, 40],
     defeat: [70, 80, 90, 90, 110, 160]
   }
   const feet = placed(frames)
   carry(feet)
   const common = {
-    id: old?.id ?? crypto.randomUUID(),
-    scale: old?.scale ?? 100,
+    id: attack?.id ?? old?.id ?? crypto.randomUUID(),
+    scale: attack?.scale ?? old?.scale ?? 100,
     frames: feet.map((foot, i) => ({
       id: old?.frames[i].id ?? crypto.randomUUID(),
       image: crypto.randomUUID(),
@@ -129,8 +131,14 @@ export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): P
   }
   if (kind === 'jump')
     return { motion: { ...common, kind, airMs: old?.kind === 'jump' ? old.airMs : 780 }, frames, ground }
-  if (kind === 'attack')
-    return { motion: { ...common, kind, strike: old?.kind === 'attack' ? old.strike : 3 }, frames, ground }
+  if (kind === 'attack') {
+    const start = s.startingCut
+    if (start) {
+      frames[0] = s.image(start.image)!
+      common.frames[0] = { ...structuredClone(start), id: common.frames[0].id, image: common.frames[0].image }
+    }
+    return { motion: { ...attack, ...common, kind, planned: undefined, strike: attack?.strike ?? 3 }, frames, ground }
+  }
   return { motion: { ...common, kind }, frames, ground }
 }
 

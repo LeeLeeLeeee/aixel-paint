@@ -133,7 +133,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 14, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 15, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -557,6 +557,44 @@ it('keeps combat cut ids when moving the strike, and exports only attack intents
   expect(read('asset').공격.durations[2]).toBe(40)
   attack.strike = 6
   expect(() => work.save(doc, {}, bytes)).toThrow()
+  work.close()
+})
+
+it('publishes named attacks separately, ignoring drafts and keeping prior attacks by id', () => {
+  const { work, doc, dir, bytes } = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 2]
+  doc.placement = undefined
+  const attack = (name: string, count: number) => ({
+    name, kind: 'attack' as const, id: randomUUID(), scale: 100, strike: 1,
+    frames: Array.from({length:count}, () => ({
+      id: randomUUID(), image: randomUUID(), foot: [1,2] as [number,number], ms: 60
+    }))
+  })
+  const weak = attack('약한 주먹', 4)
+  const strong = attack('센 주먹', 8)
+  const draft = { ...attack('이어치기', 0), planned: 5 }
+  doc.motions.push(weak, strong, draft)
+  const images = Object.fromEntries(doc.motions.flatMap(m => m.frames.map(f => [f.image,bytes])))
+  const read = (name: string) => JSON.parse(readFileSync(join(dir, name + '.json'), 'utf8')).motions
+  doc.revision = work.save(doc, images, bytes)
+  expect(JSON.parse(readFileSync(join(work.dir, 'work.json'), 'utf8')).schemaVersion).toBe(14)
+  work.send(doc.revision)
+  expect(Object.keys(read('export'))).toEqual(['기준그림','약한 주먹','센 주먹'])
+  const original = read('export')['센 주먹']
+  weak.frames[0].ms = 130
+  strong.name = '올려치기'
+  strong.strike = 5
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision, strong.id)
+  expect(read('asset')['약한 주먹'].durations[0]).toBe(60)
+  expect(read('asset').올려치기.frameIntents[5].intent).toBe('타격')
+  expect(read('export').올려치기).toEqual(original)
+  doc.motions = [weak]
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  expect(read('asset')['약한 주먹'].durations[0]).toBe(130)
+  expect(read('export').올려치기).toEqual(original)
   work.close()
 })
 

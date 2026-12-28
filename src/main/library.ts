@@ -1,3 +1,4 @@
+import { PNG } from 'pngjs'
 import { piece, dimensions } from '../shared/ui'
 import { edition, publish } from '../core/bundle'
 import { randomUUID } from 'node:crypto'
@@ -78,7 +79,7 @@ export function libraryInfo(root: string) {
 export function readWork(raw: unknown) {
   if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
     if (
-      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6 && raw.schemaVersion !== 7 && raw.schemaVersion !== 8 && raw.schemaVersion !== 9 && raw.schemaVersion !== 10 && raw.schemaVersion !== 11 && raw.schemaVersion !== 12 && raw.schemaVersion !== 13) ||
+      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6 && raw.schemaVersion !== 7 && raw.schemaVersion !== 8 && raw.schemaVersion !== 9 && raw.schemaVersion !== 10 && raw.schemaVersion !== 11 && raw.schemaVersion !== 12 && raw.schemaVersion !== 13 && raw.schemaVersion !== 14) ||
       !('drawing' in raw)
     )
       throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
@@ -332,7 +333,7 @@ export class Work {
     }
   }
 
-  send(revision: number) {
+  send(revision: number, only?: string) {
     const { doc, read } = this.savedDrawing(revision)
     const spec = doc.stage
     if (spec?.kind === 'platform') {
@@ -375,6 +376,14 @@ export class Work {
         changed
       }
     }
+    // The exported images are the flattened PNGs. Stacks may refer to omitted cuts.
+    delete doc.stacks
+    doc.motions = doc.motions.filter(m => {
+      if (only && m.id !== only) return false
+      if (m.kind !== 'attack') return true
+      return m.frames.length && m.frames.every(f =>
+        PNG.sync.read(read(f.image)).data.some((v, i) => i % 4 === 3 && v > 2))
+    })
     const omitted = doc.turn && readyMotions(doc.turn).omitted
     const turn = doc.turn?.map(v => ({ ...v, motions: v.motions.filter(m => !omitted?.has(m.kind)) }))
     const views = turn?.filter(t => !t.flip)
@@ -392,7 +401,8 @@ export class Work {
       }) : doc.scene
         ? doc.scene.planes.flatMap((p) => (p.image ? [read(p.image)] : []))
         : views ? [...views.slice(1), ...views.flatMap(t=>t.motions.flatMap(m=>m.frames.map(f=>f)))].map(f=>read(f.image))
-        : motionFrames(doc).map((f) => read(f.image))
+        : motionFrames(doc).map((f) => read(f.image)),
+      only
     )
     atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
     return result
@@ -429,7 +439,7 @@ export class Work {
     }
     doc.revision++
     const stretch = doc.ui && Object.values(doc.ui.parts).some(p => p?.stretch)
-    const next = JSON.stringify({ schemaVersion: doc.guide ? 13 : doc.stacks ? 12 : doc.turn ? (doc.game?.camera === 'quarter' ? 11 : 10) : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: doc.motions.some(m => m.kind === 'attack' && m.name) ? 14 : doc.guide ? 13 : doc.stacks ? 12 : doc.turn ? (doc.game?.camera === 'quarter' ? 11 : 10) : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
     if (thumb) atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next

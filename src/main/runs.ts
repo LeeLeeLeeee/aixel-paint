@@ -31,7 +31,16 @@ function movementCases(two: string, diagonal: string) {
     'CASE other legless body such as a fish, ghost or slime: swim, glide or bounce with its own anatomy, keeping the underside legless. Keep the body centre steady and the silhouette close to rest for repeated movement. 1 start gently compressing, 2 reach 85–90% of resting height, 3–4 ease back to rest, 5–6 stretch slightly to at most 105%, 7–8 ease back. For swimmers show propulsion mainly through a wave in existing fins and tail: sweep back, flex, then fan forward, with the tail tip following slightly late. Only exaggerate the bounce and stretch when explicitly requested, for example 통통 튀게, 쫀득하게 or 세게. ' +
     'Read left to right. Lag loose features behind the main motion. Pose eight leads into one without repeating it. No borders, text, effects, scenery, shadows or floor.'
 }
-function combatPrompt(kind: 'attack' | 'hit' | 'defeat') {
+function combatPrompt(kind: 'attack' | 'hit' | 'defeat', count = 6, strike = 3, linked = false) {
+  if (kind === 'attack' && (linked || count !== 6 || strike !== 3)) {
+    const columns = count > 6 ? 4 : 3
+    return 'Use image_gen once. Transparent ' + columns * 512 + 'x1024 sheet, ' + columns +
+      ' columns by TWO rows of equally sized square cells, reading left to right. ' + anatomy +
+      'Same right-facing profile and scale as reference 1. No effects, ground, symbols or text. ' +
+      (linked ? 'Copy the exact pose of reference 2 in cell 1. Continue smoothly from there. ' : '') +
+      'Show one attack across cells 1 through ' + count + '. Wind up, strike at maximum extension in cell ' +
+      (strike + 1) + ', then recover. Keep both gloves or limbs attached. Fill any extra cells with the resting pose.'
+  }
   const poses = {
     attack: 'A single attack. Follow the requested path, striking part, direction and height exactly. 1 ready, 2 strong anticipation: sink low, visibly compress the body and coil opposite the strike, 3 accelerate out of that crouch, 4 IMPACT (bottom left): extend to the requested endpoint with the striking limb still visibly joined to the body, 5 hold the impact pose for a beat while loose features catch up, 6 return to ready. Match the force with weight shift and expression. Use a forward strike only when no direction was specified.',
     hit: 'One flinch: brace, recoil, peak recoil, stagger, straighten, recover.',
@@ -80,7 +89,7 @@ const request = z.object({
   ui: z.object({ key:batch, ref:z.instanceof(Uint8Array).optional() }).optional(),
   stage: z.object({ kind: stageKind, ref: z.instanceof(Uint8Array).optional() }).optional(),
   background: z.object({ part, ref: z.instanceof(Uint8Array).optional() }).optional(),
-  motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array) }).optional(),
+  motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array), start: z.instanceof(Uint8Array).optional(), count:z.number().int().min(2).max(8).optional(), strike:z.number().int().min(0).max(7).optional() }).optional(),
   turn: z.object({quarter:z.boolean().optional(),dir:facing.optional(), walk:z.boolean().optional(), action:z.enum(['attack','hit','defeat']).optional(), ref:z.instanceof(Uint8Array).optional(), beat:z.instanceof(Uint8Array).optional()}).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
@@ -146,7 +155,7 @@ export async function generate(input: RequestArt, signal: AbortSignal, preview?:
       for (const [name, bytes] of Object.entries(
         edit
           ? { source: edit.source, mask: edit.mask }
-          : { reference: turn?.ref ?? ui?.ref ?? stage?.ref ?? motion?.ref ?? background?.ref, beat: turn?.beat }
+          : { reference: turn?.ref ?? ui?.ref ?? stage?.ref ?? motion?.ref ?? background?.ref, beat: turn?.beat ?? motion?.start }
       )) {
         if (!bytes) continue
         const file = join(cwd, name + '.png')
@@ -162,7 +171,7 @@ export async function generate(input: RequestArt, signal: AbortSignal, preview?:
           : motion
             ? motion.kind === 'jump'
               ? jumpPrompt()
-              : combatPrompt(motion.kind)
+              : combatPrompt(motion.kind, motion.count, motion.strike, !!motion.start)
             : edit
               ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.'
               : character

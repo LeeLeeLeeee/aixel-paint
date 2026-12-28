@@ -91,3 +91,18 @@
 .motion aside:has(.alignBody,.fitHeight) .neighbors{display:none}
 .motion aside:has(.alignBody):has(.fitHeight) p{margin:6px 0}
 }
+.draftAttack{width:360px;max-height:70vh;overflow:auto;margin-top:20px}
+.attacks h3,.attacks .row{display:flex;align-items:center;gap:6px;margin:8px 0}
+.attacks i{flex:1}
+.attacks .attackList{max-height:124px;overflow:auto;border-block:1px solid var(--line);margin-bottom:10px}
+.attackList button{display:grid;grid-template-columns:16px 36px minmax(0,1fr) auto;gap:6px;align-items:center;width:100%;padding:2px 5px;text-align:left}
+.attackList b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.attackList button[aria-pressed=true],.trimCuts button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+.attacks canvas{height:36px;width:36px;object-fit:contain}
+.attacks .row input{width:58%;text-align:left}
+.attacks select{max-width:75%}
+.attacks .linked canvas{width:48px;height:48px}
+.attacks .makeJump{margin-top:10px}
+.trimCuts{display:flex;gap:6px;margin:16px 0}
+.trimCuts button{display:grid;gap:5px}
+.trimCuts canvas{width:88px;height:88px}

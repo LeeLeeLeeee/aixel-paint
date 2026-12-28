@@ -37,6 +37,7 @@ export async function decode(bytes: Uint8Array) {
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
 type Action = MotionData['kind']
 type Snapshot = {
+  attackId?: string
   guideOpacity?: number
   guide: Painting['guide']
   stacks: Painting['stacks']
@@ -99,8 +100,18 @@ export class Session {
     return id
   }
   active: Action = 'jump'
-  // Survives a visit to the drawing page so a redraw asks for the same attack.
-  weapon = ''
+  attackId?: string
+  get attacks() {
+    return this.doc.motions.filter(m => m.kind === 'attack')
+  }
+  get attack() {
+    if (this.active !== 'attack' || this.view) return
+    return this.attacks.find(m => m.id === this.attackId) ?? this.attacks[0]
+  }
+  get startingCut() {
+    const start = this.attack?.start
+    return this.attacks.find(m => m.id === start?.motion)?.frames.find(f => f.id === start?.cut)
+  }
   showGuide = false
   guideOpacity = 80
   // The guide for the other body, two feet or four. Not saved.
@@ -112,12 +123,14 @@ export class Session {
   notes: Partial<Record<Facing | 'sheet', string>> = {}
   get view() { return this.doc.turn?.find(t => t.dir === this.dir) }
   get motion() {
+    if (this.attack) return this.attack.frames.length ? this.attack : undefined
     return (this.view?.motions ?? this.doc.motions).find((m) => m.kind === this.active)
   }
   get frames() {
     return this.motion?.frames.map((f) => this.images[f.image]) ?? []
   }
-  choose(action: Action) {
+  choose(action: Action, attackId?: string) {
+    if (attackId) this.attackId = attackId
     this.active = action
     this.selected = this.motion ? 0 : -1
     this.notify()
@@ -196,8 +209,9 @@ export class Session {
   setSheet(motion: MotionData, frames: HTMLCanvasElement[], ground: [number, number]) {
     this.remember()
     this.doc.ground = ground
-    const index = this.doc.motions.findIndex((m) => m.kind === motion.kind)
+    const index = this.doc.motions.findIndex((m) => m.id === motion.id)
     const old = this.doc.motions[index]
+    if (motion.kind === 'attack') this.attackId = motion.id
     if (index < 0) this.doc.motions.push(motion)
     else this.doc.motions[index] = motion
     motion.frames.forEach((f, i) => {
@@ -267,6 +281,7 @@ export class Session {
       motions: structuredClone(this.doc.motions),
       ground: this.doc.ground,
       active: this.active,
+      attackId: this.attackId,
       cut: this.cut
     }
   }
@@ -335,6 +350,7 @@ export class Session {
     this.doc.layers[0].image = snapshot.image
     this.doc.layers[0].visible = snapshot.visible
     this.active = snapshot.active
+    this.attackId = snapshot.attackId
     this.doc.ground = snapshot.ground
     this.selected = this.motion?.frames.findIndex((f) => f.id === snapshot.cut) ?? -1
     this.changed()

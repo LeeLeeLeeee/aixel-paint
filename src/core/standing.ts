@@ -8,6 +8,9 @@ export const upright: Record<MotionData['kind'], number[]> = {
   defeat: [0],
   jump: []
 }
+export function standingCuts(m: MotionData) {
+  return m.kind === 'attack' ? [0, m.frames.length - 1] : upright[m.kind]
+}
 export function silhouette(data: Uint8ClampedArray, width: number, outputHeight: number) {
   const height = data.length / 4 / width
   let top = height,
@@ -28,9 +31,9 @@ export function standingHeight(
   kind: MotionData['kind'],
   scale: number,
   base: Shape,
-  read: (i: number) => Shape
+  read: (i: number) => Shape, indices = upright[kind]
 ) {
-  const poses = upright[kind].map(read)
+  const poses = indices.map(read)
   if (!base.height || !poses.length) return
   const h = poses[0].height
   // A crouch shortens the outline without shrinking its area in proportion.
@@ -53,7 +56,7 @@ export function standingHeight(
     current,
     target,
     after: Math.round((height * target) / 100),
-    cuts: upright[kind].map((i) => i + 1)
+    cuts: indices.map((i) => i + 1)
   }
 }
 
@@ -65,7 +68,7 @@ export function bodyShift(
   base: { body: number; stance?: number },
   body: (i: number) => number | undefined
 ) {
-  const offsets = upright[motion.kind].map((i) => {
+  const offsets = standingCuts(motion).map((i) => {
     const torso = body(i)
     if (torso === undefined) return NaN
     return ((torso - motion.frames[i].foot[0]) * motion.scale) / 100 - (base.body - groundX)
@@ -124,15 +127,16 @@ export function heightWarnings(doc: Painting, measure: (image: string) => number
   return views.flatMap(view => {
     const base = measure(view.image)
     if (!base) return []
-    return view.motions.flatMap(({ kind, frames, scale }) => {
-      if (omitted?.has(kind)) return []
-      const poses = kind === 'jump' ? frames : upright[kind].map(i => frames[i])
+    return view.motions.flatMap(m => {
+      const { kind, frames, scale } = m
+      if (!frames.length || omitted?.has(kind)) return []
+      const poses = kind === 'jump' ? frames : standingCuts(m).map(i => frames[i])
       const heights = poses.map(f => measure(f.image) * scale / 100)
       // Jump has no upright pose. Don't flag an isolated tuck or stretch.
       if (kind === 'jump' && Math.min(...heights) <= base * 1.1 && Math.max(...heights) >= base * 0.9) return []
       const current = Math.round(heights.reduce((a, b) => a + b, 0) / heights.length)
       if (!current || Math.abs(current - base) * 10 <= base) return []
-      return [{ dir: view.dir, kind, base, current }]
+      return [{ dir: view.dir, kind, base, current, ...(m.kind === 'attack' && m.name ? {name:m.name} : {}) }]
     })
   })
 }

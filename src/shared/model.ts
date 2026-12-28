@@ -58,7 +58,20 @@ const walk=jump.omit({airMs:true}).extend({
   kind:z.literal("walk"),frames:z.array(cut.extend({stride:z.number().int().min(1).max(4096)})).length(8)
 })
 const six=jump.omit({airMs:true}).extend({frames:z.array(cut).length(6)})
-const attack=six.extend({kind:z.literal('attack'),strike:z.number().int().min(0).max(5)})
+export const attackName = z.string().trim().min(1).max(24)
+  .regex(/^[가-힣A-Za-z0-9][가-힣A-Za-z0-9 _-]*$/)
+  .refine(n => !/^(기준그림|걷기|점프|맞기|쓰러지기|constructor)$|_(n|albedo)$|-(n|s|e|w|nw|ne|sw|se)$/i.test(n))
+const attack=six.extend({
+  kind:z.literal('attack'), strike:z.number().int().min(0).max(7),
+  name:attackName.optional(), text:z.string().max(180).optional(),
+  start:z.object({motion:id,cut:id}).optional(),
+  planned:z.number().int().min(2).max(8).optional(), frames:z.array(cut).max(8)
+}).refine(a => {
+  if (!a.name) return a.frames.length === 6 && !a.planned && a.strike < 6
+  if (a.planned) return !a.frames.length && a.strike < a.planned
+  return a.frames.length >= 2 && a.strike < a.frames.length
+})
+export type Attack = z.infer<typeof attack>
 const reaction=six.extend({kind:z.enum(['hit','defeat'])})
 const motion=z.discriminatedUnion('kind',[jump,walk,attack,reaction])
 export const motionKind=z.enum(['jump','walk','attack','hit','defeat'])
@@ -77,7 +90,12 @@ export const stageNames={platform:'발판',item:'아이템',spark:'줍기 반짝
 const stage=z.object({kind:stageKind,lengths:z.array(z.number().int().min(3).max(8)).max(6).optional(),prompt:z.string().max(1200).optional(),size:z.number().int().min(3).max(512),reference:z.string().max(80).optional()})
   .refine(p=>p.kind==='platform'?p.size<=8:p.size>=16)
 export type StageData=z.infer<typeof stage>
-const motions=z.array(motion).refine(ms=>new Set(ms.map(m=>m.kind)).size===ms.length)
+export function motionName(m: MotionData) {
+  return m.kind === 'attack' && m.name ? m.name : motionNames[m.kind]
+}
+const motions=z.array(motion).refine(ms =>
+  new Set(ms.map(m => motionName(m).toLowerCase())).size === ms.length &&
+  new Set(ms.map(m => m.id)).size === ms.length)
 const view=z.object({dir:facing,id,image:id,foot,spots,motions,flip:z.boolean().optional()})
 const view9=view.omit({motions:true}).extend({walk:walk.optional()})
 export type View=z.infer<typeof view>
@@ -170,7 +188,7 @@ export interface Book {
 }
 export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:coord})).min(1).max(8)
 export type Crop=z.infer<typeof crops>[number]
-export type RequestArt={turn?:{quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={turn?:{quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array;start?:Uint8Array;count?:number;strike?:number};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt, preview?:(bytes:Uint8Array)=>void):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
@@ -181,7 +199,7 @@ export interface Studio {
   newWindow(): Promise<void>
   open(id: string): Promise<{doc: Painting; pictures: Pictures;sent:Edition|null}>
   flatten(revision:number):Promise<string>
-  send(revision:number):Promise<Edition>
+  send(revision:number,only?:string):Promise<Edition>
   save(doc: Painting, pictures: Pictures, thumbnail?: Uint8Array): Promise<number>
   leave(): Promise<void>
   onClose(callback: () => void): () => void

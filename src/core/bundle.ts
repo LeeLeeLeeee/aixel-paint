@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
-import { id, names, motionNames, painting, padded, footLimit, type Padding, type Painting } from '../shared/model'
+import { id, names, motionNames, motionName, attackName, painting, padded, footLimit, type Padding, type Painting } from '../shared/model'
 import { wash } from './landscape'
 import { clearDraftHaze } from './pixels'
 import { area, type SamplingGrid } from './resize'
@@ -171,13 +171,13 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   views?.slice(1).forEach((t,i) => strip('기준그림-'+t.dir, [stands[i+1]], stands))
   for (const [i, action] of actions.entries()) {
     const dir = dirs?.[i] === directions?.base ? undefined : dirs?.[i]
-    const name = motionNames[action.kind] + (dir ? '-'+dir : '')
+    const name = motionName(action) + (dir ? '-'+dir : '')
     const cells = action.frames.map((f) => cell(f.foot, action.scale / 100, f.pad))
     motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }
     const strides = action.kind === 'walk' ? action.frames.map(f => scaledStride(f.stride, action.scale)) : undefined
     specs[name] = {
       ...strip(name, cells),
-      ...(dir && {of: motionNames[action.kind], dir}),
+      ...(dir && {of: motionName(action), dir}),
       loop: action.kind === 'walk',
       durations: action.frames.map((f) => f.ms),
       ...(action.kind === 'jump' && { grounded: [true, false, false, false, true] }),
@@ -317,13 +317,50 @@ function uiFiles(kit: Kit, pictures: Buffer[]) {
   return { files, kind: 'ui', motions: {} }
 }
 
+// A partial send is still a complete edition. Missing attacks must not delete a skill in the game.
+function keepPublished(
+  dir: string, files: Record<string, Buffer>,
+  motions: Record<string, { motionId: string; cutIds: string[] }>, only?: string
+) {
+  const manifest = z.object({
+    files: z.record(z.string(), z.string()),
+    motions: z.record(z.string(), z.object({motionId:id, cutIds:z.array(id)}))
+  }).parse(JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8')))
+  function verified(file: string) {
+    const path = join(dir, file)
+    if (lstatSync(path).isFile()) {
+      const bytes = readFileSync(path)
+      if (createHash('sha256').update(bytes).digest('hex') === manifest.files[file]) return bytes
+    }
+    throw Error('이전 묶음의 ' + file + ' 파일이 바뀌었습니다.')
+  }
+  const old = z.object({motions:z.record(z.string(),z.looseObject({frameIntents:z.array(z.unknown()).optional()}))})
+    .parse(JSON.parse(verified('asset.json').toString()))
+  const next = JSON.parse(files['asset.json'].toString())
+  if (only && !files['기준그림.png'].equals(verified('기준그림.png')))
+    throw Error('기준 그림이 바뀌었습니다. 전체를 보내 주세요.')
+  const included = new Set(Object.values(motions).map(m => m.motionId))
+  for (const [name, m] of Object.entries(manifest.motions)) {
+    if (included.has(m.motionId) || (!only && !old.motions[name]?.frameIntents)) continue
+    if (!Object.values(motionNames).includes(name) && !attackName.safeParse(name).success)
+      throw Error('이전 동작 이름을 확인해 주세요.')
+    if (Object.keys(motions).some(n => n.toLowerCase() === name.toLowerCase()))
+      throw Error('이미 게임에 보낸 동작 이름입니다. 다른 이름을 써 주세요. · ' + name)
+    files[name + '.png'] = verified(name + '.png')
+    motions[name] = m
+    next.motions[name] = old.motions[name]
+  }
+  files['asset.json'] = json(next)
+}
+
 export function publish(
   root: string,
   libraryId: string,
   value: Painting,
   src: Buffer,
   sent = 0,
-  pictures: Buffer[] = []
+  pictures: Buffer[] = [],
+  only?: string
 ) {
   const doc = painting.parse(value),
     { id: key, game } = doc
@@ -335,6 +372,10 @@ export function publish(
         ? characterFiles(doc, src, pictures)
         : propFiles(doc, src)
   const prior = edition(root, libraryId, key)
+  if (only && (!prior || doc.turn || !doc.motions.some(m => m.kind === 'attack' && m.id === only)))
+    throw Error('먼저 캐릭터 전체를 보내 주세요.')
+  if (prior && doc.kind === 'character' && !doc.turn)
+    keepPublished(join(root, 'exports', key), files, details.motions, only)
   const version = Math.max(prior?.version ?? 0, sent) + 1
   const manifest = {
     version: 2,

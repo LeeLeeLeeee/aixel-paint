@@ -29,9 +29,9 @@ export function BackgroundNotice({ s, open, pending }: { s: Session; open: () =>
   ]
   const cuts = views
     .flatMap((v) => [
-      { dir: v.dir, id: v.id, image: v.image, kind: undefined, index: -1 },
+      { dir: v.dir, id: v.id, image: v.image, motion: undefined, kind: undefined, index: -1 },
       ...v.motions.flatMap((m) =>
-        m.frames.map((f, index) => ({ dir: v.dir, id: f.id, image: f.image, kind: m.kind, index }))
+        m.frames.map((f, index) => ({ dir: v.dir, id: f.id, image: f.image, motion: m, kind: m.kind, index }))
       )
     ])
     .filter((c) => painted(s.image(c.image)!))
@@ -41,6 +41,7 @@ export function BackgroundNotice({ s, open, pending }: { s: Session; open: () =>
   const undo = last?.cut === cut.id && !last.images[cut.image] && backgroundFills.has(s.image(cut.image)!)
   function locate() {
     s.dir = cut.dir
+    if (cut.motion?.kind === 'attack') s.attackId = cut.motion.id
     if (cut.kind) s.active = cut.kind
     s.selected = cut.index
     s.notify()

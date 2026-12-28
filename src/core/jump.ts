@@ -107,8 +107,7 @@ export function misalignment(jump: Jump, marks: ReturnType<typeof landmarks>[], 
 
 // A swing may reach a few pixels past the cut. Slide a whole run of ink only
 // if it fits between two clear columns inside its own cell.
-export function fitSwings(data: Uint8ClampedArray, width: number) {
-  const columns = 3
+export function fitSwings(data: Uint8ClampedArray, width: number, columns = 3) {
   const pixels = new Uint32Array(data.buffer, data.byteOffset, data.length / 4)
   const span = Math.floor(width / columns),
     inset = Math.ceil(span / 100)
