@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { hex, rgb } from '../core/color'
-import { fillRegion } from '../core/pixels'
+import { fillRegion, limitFill, type FillArea } from '../core/pixels'
 import { motionNames, type MotionData } from '../shared/model'
 import { canvas, type Session } from './session'
 import { facingLabels } from './turnSheet'
@@ -12,11 +12,12 @@ export type Fill = {
   tolerance: number
   color: string
   opacity: number
+  region?: FillArea
 }
 
 export type Paste = { draw: (ctx: CanvasRenderingContext2D) => void; original?: HTMLCanvasElement }
 type Cut = MotionData['frames'][number]
-function prepare(current: HTMLCanvasElement, action: Fill | Paste) {
+function prepare(current: HTMLCanvasElement, action: Fill | Paste, pad: Cut['pad']) {
   const { width, height } = current
   if ('draw' in action && action.original === current) return
   const result = canvas(width, height)
@@ -30,6 +31,14 @@ function prepare(current: HTMLCanvasElement, action: Fill | Paste) {
     const source = current === action.after ? action.before : current
     const image = source.getContext('2d')!.getImageData(0, 0, width, height)
     if (!fillRegion(image.data, width, action.source, action.tolerance, rgb(action.color), action.opacity)) return
+    if (action.region) {
+      const area = action.region
+      limitFill(new Uint32Array(image.data.buffer), before, width, {
+        ...area,
+        x: area.x + (pad?.left ?? 0),
+        y: area.y + (pad?.top ?? 0)
+      })
+    }
     ctx.putImageData(image, 0, 0)
   }
   const image = ctx.getImageData(0, 0, width, height)
@@ -73,7 +82,7 @@ export function BatchCuts({
   close: (applied: boolean) => void
 }) {
   const fill = 'draw' in action ? undefined : action
-  const title = fill ? '같은 색 바꾸기' : '모든 컷에 붙이기'
+  const title = fill?.region ? '선택 안 색 바꾸기' : fill ? '같은 색 바꾸기' : '모든 컷에 붙이기'
 
   const dialog = useRef<HTMLDialogElement>(null)
   const [all, scope] = useState(false)
@@ -98,7 +107,7 @@ export function BatchCuts({
     const next = left[0]
     if (!next) return
     const timer = setTimeout(() => {
-      const choice = prepare(s.image(next.image)!, action)
+      const choice = prepare(s.image(next.image)!, action, next.pad)
       update(new Map(ready).set(next, choice))
     }, 0)
     return () => clearTimeout(timer)
@@ -139,7 +148,7 @@ export function BatchCuts({
         ))}
       </div>
       <p>
-        {fill ? '다른 부분도 같은 색이면 함께 바뀝니다.' : '같은 자리에 복사한 그림을 붙입니다.'} 뺄 컷은 체크를 풀어
+        {fill?.region ? '각 컷에서 선택한 위치 안의 같은 색만 바뀝니다.' : fill ? '다른 부분도 같은 색이면 함께 바뀝니다.' : '같은 자리에 복사한 그림을 붙입니다.'} 뺄 컷은 체크를 풀어
         주세요. {turn?.some((v) => v.flip) && '좌우 반전한 방향은 원래 방향을 따릅니다.'}
       </p>
       <div className="batchCuts">
@@ -181,7 +190,7 @@ export function BatchCuts({
         ))}
       </div>
       <div className="row">
-        <small>{fill ? '처음 채운 부분은 그대로 남습니다.' : '선택한 컷은 한 번에 되돌릴 수 있습니다.'}</small>
+        <small>{fill && fill.before !== fill.after ? '처음 채운 부분은 그대로 남습니다.' : '선택한 컷은 한 번에 되돌릴 수 있습니다.'}</small>
         <i />
         <button onClick={() => close(false)}>취소</button>
         <button className="primary" disabled={!!left.length || !selected.length} onClick={apply}>

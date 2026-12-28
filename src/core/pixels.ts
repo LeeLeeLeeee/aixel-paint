@@ -413,3 +413,15 @@ export function fillRegion(
   }
   return true
 }
+
+// Keep the original pixels outside the selection, including antialiased edges
+// and any earlier single-cut fill. The mask is cropped to the selection bounds.
+export type FillArea = { x: number; y: number; w: number; h: number; mask: Uint8ClampedArray }
+export function limitFill(pixels: Uint32Array, before: Uint32Array, width: number, area: FillArea) {
+  const { x, y, w, h, mask } = area
+  for (let p = 0; p < pixels.length; p++) {
+    const u = (p % width) - x
+    const v = Math.floor(p / width) - y
+    if (u < 0 || u >= w || v < 0 || v >= h || mask[4 * (v * w + u) + 3] < 128) pixels[p] = before[p]
+  }
+}

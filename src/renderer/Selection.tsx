@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
-import type { Paste } from './BatchFill'
+import type { FillArea } from '../core/pixels'
+import type { Fill, Paste } from './BatchFill'
 import { ToolIcon } from './common/ToolIcon'
 import { canvas, type Session } from './session'
 
 type Point = { x: number; y: number }
 type Box = Point & { w: number; h: number; angle: number }
-type Copy = { source: Omit<ReturnType<typeof lift>, 'base'>; box: Box; original?: HTMLCanvasElement }
+type Patch = { patch: HTMLCanvasElement; box: Box; path: string }
+type Copy = { source: Patch; box: Box; original?: HTMLCanvasElement }
 const clipboard = new WeakMap<Session, Copy>()
 function sameBox(a: Box, b: Box) {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.angle === b.angle
@@ -39,7 +41,7 @@ function lift(image: HTMLCanvasElement, box: Box, path: string, lasso: boolean) 
   }
   ink.putImageData(pixels, 0, 0)
   ctx.putImageData(rest, x, y)
-  return { base, patch, box, path: lasso ? path : '' }
+  return { base, patch, box, path: lasso ? path : '', region: { x, y, w, h, mask } }
 }
 
 function drawPatch(ctx: CanvasRenderingContext2D, patch: HTMLCanvasElement, box: Box) {
@@ -60,16 +62,25 @@ export function useSelection(
   placement: CSSProperties,
   startPaste: () => void,
   blocked: boolean,
-  pasteMany: (action: Paste) => void
+  batch: (action: Paste | Fill) => void,
+  fill: Fill | undefined,
+  replacement: Pick<Fill, 'color' | 'opacity' | 'tolerance'>
 ) {
   const picture = s.picture
   const { width, height } = picture
-  const [part, set] = useState<ReturnType<typeof lift>>()
+  const [part, set] = useState<Patch & { base: HTMLCanvasElement; region?: FillArea }>()
+  const [sampling, sample] = useState(false)
   const [box, place] = useState<Box>()
   const [outline, trace] = useState('')
   const drag = useRef<((p: Point, done: boolean) => void) | null>(null)
   const pasted = part?.base === picture
+  const frame = s.motion?.frames[s.selected]
   const changed = part && box && (pasted || !sameBox(part.box, box))
+  const region = frame && !changed && part?.region ? {
+    ...part.region,
+    x: part.region.x - (frame.pad?.left ?? 0),
+    y: part.region.y - (frame.pad?.top ?? 0)
+  } : undefined
   useLayoutEffect(() => {
     if (!part || !box) return
     const ctx = ref.current!.getContext('2d')!
@@ -86,6 +97,7 @@ export function useSelection(
       ctx.clearRect(0, 0, width, height)
       ctx.drawImage(picture, 0, 0)
     }
+    sample(false)
     set(undefined)
     place(undefined)
     trace('')
@@ -122,6 +134,7 @@ export function useSelection(
       )
         return
       if (e.key === 'Escape') return end(false)
+      if (sampling) return
       if (!drag.current && (e.metaKey || e.ctrlKey)) {
         if (e.code === 'KeyC' && box) {
           e.preventDefault()
@@ -169,6 +182,15 @@ export function useSelection(
   function down(e: PointerEvent<SVGSVGElement>) {
     if (e.button !== 0 || drag.current) return
     const start = point(e)
+    if (sampling && region && part?.region) {
+      const x = start.x - part.region.x
+      const y = start.y - part.region.y
+      if (x < 0 || y < 0 || x >= region.w || y >= region.h || region.mask[(y * region.w + x) * 4 + 3] < 128) return
+      const source = picture.getContext('2d')!.getImageData(start.x, start.y, 1, 1).data
+      if (source[3] <= replacement.tolerance) return
+      batch({ before: picture, after: picture, source, region, ...replacement })
+      return
+    }
     const handle = (e.target as SVGElement).dataset.handle
     if (box && !handle) return
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -230,7 +252,7 @@ export function useSelection(
     >
       {outline && <path d={outline} />}
       {box && part && (
-        <g transform={`rotate(${(box.angle * 180) / Math.PI} ${center(box).x} ${center(box).y})`}>
+        <g pointerEvents={sampling ? 'none' : undefined} transform={`rotate(${(box.angle * 180) / Math.PI} ${center(box).x} ${center(box).y})`}>
           {part.path && (
             <path
               d={part.path}
@@ -270,7 +292,7 @@ export function useSelection(
       className="batchOffer"
       disabled={blocked}
       onClick={() =>
-        pasteMany({
+        batch({
           draw: (ctx) => drawPatch(ctx, saved.source.patch, box ?? saved.box),
           original: !box || sameBox(box, saved.box) ? saved.original : undefined
         })
@@ -279,12 +301,22 @@ export function useSelection(
       모든 컷에 붙이기
     </button>
   )
-  const options = box ? (
+  const limited = region && (
+    <button className="batchOffer" onClick={() => fill ? batch({ ...fill, region }) : sample(true)}>
+      선택 안 색 바꾸기
+    </button>
+  )
+  const options = sampling ? (
+    <>
+      <span>바꿀 색 찍기</span>
+      <button onClick={() => sample(false)}>돌아가기</button>
+    </>
+  ) : box ? (
     <>
       <small>
         {box.w} × {box.h} px　{Math.round((box.angle * 180) / Math.PI)}°
       </small>
-      {pasted && multi ? multi : <span className="rotateHint">모서리 밖을 끌어 회전</span>}
+      {limited || (pasted && multi ? multi : <span className="rotateHint">모서리 밖을 끌어 회전</span>)}
       <button title="복사 (⌘C)" onClick={copy}>
         <ToolIcon name="frame_copy" />
         {box === saved?.box ? '복사됨' : '복사'}
@@ -312,5 +344,5 @@ export function useSelection(
       <span>{lasso ? '옮길 부분을 따라 그리세요.' : '옮길 부분을 사각형으로 드래그하세요.'}</span>
     </>
   )
-  return { active: !!box || !!outline, dragging: drag, overlay, options, cancel: () => end(false) }
+  return { active: !!box || !!outline, dragging: drag, sampling, overlay, options, cancel: () => end(false) }
 }

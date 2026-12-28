@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { fillRegion } from '../src/core/pixels'
+import { fillRegion, limitFill } from '../src/core/pixels'
 it('fills four-connected tones inside tolerance without wrapping or crossing diagonal gaps', () => {
   const p = Uint8ClampedArray.from([12, 10, 30, 30, 14, 30, 12, 30, 12].flatMap((r) => [r, 0, 0, 255]))
   expect(fillRegion(p, 3, 0, 2, [90, 0, 0], 1)).toBe(true)
@@ -48,4 +48,14 @@ it('closes a transparent seam inside matching pen ink without crossing the edge'
   const p = Uint8ClampedArray.of(0, 0, 0, 0, 230, 80, 50, 140, 230, 80, 50, 255, 0, 0, 0, 0)
   fillRegion(p, 4, 0, 26, [230, 80, 50], 1)
   expect([...p]).toEqual([230, 80, 50, 255, 230, 80, 50, 255, 230, 80, 50, 255, 0, 0, 0, 0])
+})
+it('keeps the old color outside a lasso, including holes and cuts with different padding', () => {
+  const mask = Uint8ClampedArray.from([255, 0, 128, 127, 255, 0].flatMap(a => [0, 0, 0, a]))
+  const before = Uint32Array.from({ length: 12 }, (_, i) => i + 1)
+  const next = new Uint32Array(12)
+  limitFill(next, before, 4, { x: 1, y: 1, w: 3, h: 2, mask })
+  expect([...next]).toEqual([1, 2, 3, 4, 5, 0, 7, 0, 9, 10, 0, 12])
+  next.fill(0)
+  limitFill(next, before, 4, { x: -1, y: 0, w: 3, h: 2, mask })
+  expect([...next]).toEqual([1, 0, 3, 4, 0, 6, 7, 8, 9, 10, 11, 12])
 })

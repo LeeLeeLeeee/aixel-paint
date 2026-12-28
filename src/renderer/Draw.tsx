@@ -137,7 +137,11 @@ export function Draw({
   const selectingPixels = tool === 'select' || tool === 'lasso'
   const [drawing, draw] = useState(false)
   const painting = redraw.busy || !!preview || !!batch || drawing
-  const selection = useSelection(s, ref, tool === 'lasso', zoom, placement, () => pick('select'), painting || !layer.visible || layer.locked, showBatch)
+  const latest = fill?.after === picture ? fill : undefined
+  const selection = useSelection(
+    s, ref, tool === 'lasso', zoom, placement, () => pick('select'), painting || !layer.visible || layer.locked,
+    showBatch, latest, { color, opacity: opacity / 100, tolerance }
+  )
   const busy = painting || selection.active
   useLayoutEffect(() => onBusy(busy), [busy, onBusy])
   const coords = useRef<HTMLOutputElement>(null)
@@ -325,14 +329,14 @@ export function Draw({
         ))}
       </div>
       <div className="drawCenter">
-        <div className={'options row' + (brushing ? ' brushOptions' : '')}>
+        <div className={'options row' + (brushing || selection.sampling ? ' brushOptions' : '')}>
           <ToolIcon name={icons[tool]} />
           <strong>{tools[tool]}</strong>
           {selectingPixels && selection.options}
-          {(tool === 'clear' || tool === 'fill') && (
+          {(tool === 'clear' || tool === 'fill' || selection.sampling) && (
             <label
               title={
-                tool === 'fill'
+                selection.sampling ? '선택 범위에서 비슷한 색까지 바꿉니다.' : tool === 'fill'
                   ? '이어진 비슷한 색만 채웁니다.'
                   : '이어진 비슷한 색만 지웁니다. 구멍 안쪽은 한 번 더 눌러 주세요.'
               }
@@ -349,7 +353,7 @@ export function Draw({
               {size} px
             </label>
           )}
-          {(brushing || tool === 'fill') && (
+          {(brushing || tool === 'fill' || selection.sampling) && (
             <label>
               불투명도
               <input type="range" min="1" max="100" value={opacity} onChange={(e) => fade(+e.target.value)} />
@@ -374,8 +378,8 @@ export function Draw({
             </>
           )}
           <i />
-          {tool === 'fill' && fill?.after === picture && !busy && !layer.locked && layer.visible && (
-            <button className="batchOffer" onClick={() => showBatch(fill)}>다른 컷의 같은 색도 바꾸기</button>
+          {tool === 'fill' && latest && !busy && !layer.locked && layer.visible && (
+            <button className="batchOffer" onClick={() => showBatch(latest)}>다른 컷의 같은 색도 바꾸기</button>
           )}
           <select aria-label="배경" value={paper} onChange={(e) => bg(e.target.value)}>
             {papers.map((v, i) => (
@@ -463,7 +467,7 @@ export function Draw({
           </small>
         </section>
       </div>
-      <aside inert={selection.active || drawing}>
+      <aside inert={(selection.active && !selection.sampling) || drawing}>
         {!selecting && !preview && (
           <>
             <Palette
@@ -471,7 +475,8 @@ export function Draw({
               color={color}
               change={(c) => {
                 tint(c)
-                if (tool !== 'fill') pick('brush')
+                if (latest) offer(undefined)
+                if (tool !== 'fill' && !selection.active) pick('brush')
               }}
             />
             <svg viewBox="0 0 220 96" className="sample">
@@ -503,7 +508,7 @@ export function Draw({
           <>
             {redraw.busy && redraw.panel}
             <h3>레이어</h3>
-            <div className="row hot">
+            <div className="row hot" inert={selection.active}>
               <button
                 disabled={redraw.busy}
                 title="그림 표시"
@@ -591,13 +596,16 @@ export function Draw({
     <>
       {editor}
       {batch && <BatchCuts s={s} action={batch} close={(applied) => {
+        if (applied && 'color' in batch) rememberColor(batch.color)
         if (applied && selection.active) selection.cancel()
         showBatch(undefined)
       }} />}
       <footer className="status">
-        {selection.active && <span>안쪽 이동　모서리 크기 조절　모서리 밖 회전　⌘C 복사　Delete 지우기　Enter 적용　Esc 취소</span>}
+        {selection.sampling && <span>오른쪽에서 새 색 선택　그림에서 바꿀 색 클릭　Esc 취소</span>}
+        {selection.active && !selection.sampling && <span>안쪽 이동　모서리 크기 조절　모서리 밖 회전　⌘C 복사　Delete 지우기　Enter 적용　Esc 취소</span>}
         {controls && !selection.active && <span>← →　컷 이동</span>}
-        {!preview && !selection.active && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
+        {latest && !selection.active && <span>사각 선택이나 올가미로 다른 컷에서 색을 바꿀 범위를 정할 수 있습니다.</span>}
+        {!latest && !preview && !selection.active && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
         <i />
         {frame && <span>발 X {frame.foot[0]}　Y {frame.foot[1]}</span>}
         <output ref={coords}>X —　Y —</output>
