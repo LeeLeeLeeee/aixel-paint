@@ -8,6 +8,7 @@ export const profile = z.object({
   schemaVersion: z.literal(1), gameId: z.string().min(1), version: z.number().int().positive(),
   name: z.string().optional(), folderName: z.string().optional(), view: z.enum(['side', 'top']),
   camera: z.enum(['side', 'top-down', 'quarter']).optional(), screenHeight: size.optional(),
+  referenceHeight: z.number().positive().optional().catch(undefined),
   tileSize: z.object({ width: size, height: size }).nullable()
 })
 export type Profile = z.infer<typeof profile>
@@ -56,7 +57,7 @@ export type MotionData=z.infer<typeof motion>
 export type Jump=z.infer<typeof jump>
 export const part=z.enum(['sky','hills','trees','land'])
 export type Part=z.infer<typeof part>
-export const names={sky:'하늘',hills:'먼 산',trees:'가까운 나무',land:'땅'}
+export const names={sky:'바탕',hills:'먼 풍경',trees:'가까운 풍경',land:'바닥'}
 const plane=z.object({part,image:id.optional(),joined:z.boolean().optional(),speed:z.number().min(0).max(1),wash:z.number().int().min(0).max(80)})
 const scene=z.object({text:z.string().max(1200),planes:z.array(plane).length(4).refine(ps=>ps.every((p,i)=>p.part===part.options[i]))})
 export type Scene=z.infer<typeof scene>

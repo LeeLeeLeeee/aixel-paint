@@ -9,47 +9,39 @@ import { once } from 'node:events'
 import { z } from 'zod'
 import { facing, crops, motionKind, stageKind, type StageKind, id, part, type Part, type RequestArt } from '../shared/model'
 
+const anatomy = 'Preserve the exact reference anatomy in every cell. Anything attached to the body in the reference must stay physically attached throughout the motion. Show an unbroken connection from the body through the limb to the glove or held object, even at full reach. Never invent legs, footwear or arms. Add a weapon or accessory only if the art request names it. Keep the same silhouette details, colors, proportions and line weight. '
 function jumpPrompt() {
-  return 'Use image_gen once. Create one sprite sheet of the EXACT character in the first reference. Exactly FIVE figures on a 1536x1024 transparent sheet in a precise THREE columns by TWO rows grid. Top row three poses, bottom row two poses directly below the first and second, leave bottom right square EMPTY. Center each complete figure in its cell, feet at 86% cell height. Same head size, eye shape, facial markings, outline thickness, outfit, bag and colors in every frame, same side view, same scale. Leave transparent margin all around EACH figure including tail. No shadows, ground, motion marks, dividers, numbers or text. First inspect the reference. Only animate the hanging features it actually has (large tail, scarf, bag or other loose accessories). Ignore all instructions for absent features. Never add them. Use strong follow-through. Make the silhouette of the tail visibly change, bending from its root, retaining markings and volume. In reading order: 1 crouched in anticipation knees compressed, tail arched high; 2 pushing off, upward stretch, hind leg extended, tail bends DOWN in a low long sweep with its tip near feet, scarf and bag lag DOWN; 3 apex legs tucked, paws high, tail fans out horizontally behind, scarf and bag float out; 4 descending, boots reaching forwards, tail bends almost VERTICAL UP with tip above head, scarf and bag lift UP; 5 landing both boots down, body squashed, tail swings low and flattens behind, scarf and bag settle.'
+  return 'Use image_gen once. Draw the reference character jumping, in the same side view. ' + anatomy +
+    'Transparent 1536x1024 sheet, THREE columns by TWO rows. Leave bottom right EMPTY. Five full figures in reading order: compress, launch, float at apex, descend, land. Show delayed movement of existing loose features. Center each pose with the same scale, landing baseline at 86% cell height. No shadows, scenery, marks or text.'
 }
 function walkPrompt() {
-  const layout = 'EIGHT figures, 2048x1024, FOUR columns by TWO rows'
-  const half =
-    '1 contact, near heel far forward on ground, far toe behind on ground. 2 lower, near boot flat forward, far boot lifts behind. 3 passing, near foot flat under hips, far knee raised, feet close together. 4 rising, near toe behind on floor, far leg swings forward. '
-  return (
-    'Use image_gen once. Transparent sprite sheet of EXACTLY the reference character WALKING in a natural seamless cycle, facing screen RIGHT in strict side profile every frame. ' +
-    layout +
-    ', equally spaced square cells. No borders, text, symbols, scenery, shadows or floor. Keep the entire character including tail inside each cell. Same face, head size, costume, line width, colors. Keep hips at 57% of cell width throughout, ground baseline 86% of cell height. Brisk clear long steps, arms swing opposite legs. One foot always planted. Preserve bare feet if barefoot. Shade the far leg darker so it is clear which leg is leading. Read LEFT TO RIGHT. Top row: ' +
-    half +
-    'Bottom row: repeat these exact phases but REVERSE leg and arm roles. Far dark boot now reaches ahead first, near bright boot behind. Still face right. Final pose leads into first, do not duplicate the first. Keep posture clear. If present, a large tail, clusters of berries, scarf ends and hanging accessories MUST gently follow each step with visible delayed motion: on contacts (1,5) still lifted, on down (2,6) swing down, on passing (3,7) dip lowest, on rising (4,8) curl and lift back up, with the same attachment point. Do not let the tail touch the ground. Never add accessories.'
-  )
+  return 'Use image_gen once. Draw a seamless locomotion cycle of the exact reference character facing RIGHT in strict side profile. ' + anatomy +
+    'Transparent 2048x1024 sheet, FOUR columns by TWO rows, eight equally spaced square cells. Center each body at 57% of cell width, baseline at 86% of height. ' +
+    'Inspect the reference first and pick the ONE matching case below. Include ONLY that case in the image_gen request and omit the others. An explicit way of moving in the art request wins. ' +
+    'CASE two walking legs: shade the far arm and far leg one distinctly DARKER tone than the near pair in EVERY frame, including footwear. Brisk long strides, opposite arm swing if it has arms, one foot always grounded. 1 near bright foot far forward, dark far toe behind. 2 sink onto near foot. 3 passing: lift dark far knee HIGH toward waist. 4 rise on near toe, dark leg swings forward. 5 REVERSE the leading foot: dark far heel far forward, bright near toe behind. 6 sink onto far foot. 7 passing: lift bright near knee HIGH toward waist. 8 rise on far toe, bright leg swings forward. Never copy row one into row two. ' +
+    'CASE four or more legs: keep the exact leg count and the natural horizontal posture, never rear up. Shade all far legs one distinctly DARKER tone. Walk with diagonal pairs, front and hind feet always staying under their own end of the body. 1 near front and far hind reach forward, the other pair trails. 2 weight sinks onto the reaching pair. 3 the other pair lifts and passes. 4 it swings forward. 5-8 REVERSE the pairs. Extra legs alternate with their neighbours. ' +
+    'CASE airborne on wings: stay off the ground at a steady height, legs if any tucked and still. One wingbeat: 1 wings highest, 2-4 sweep down as the body lifts slightly, 5 wings lowest, 6-8 fold and rise back. A winged character standing on its legs walks using its leg case, wings folded. ' +
+    'CASE long limbless body such as a snake or worm: slither along the ground. Keep the belly on the baseline and the body length and thickness constant. A smooth wave travels from head to tail, advancing one eighth per pose. No bouncing, hopping, squashing or floating. ' +
+    'CASE other legless body such as a fish, ghost or slime: swim, glide or bounce with its own anatomy, keeping the underside legless. Show a rhythmic bounce, squashing wide then stretching tall. 1 compress, 2 squash lowest and widest, 3 spring tall, 4 rise, 5 float high, 6 tip forward, 7 descend, 8 settle. Bend any existing tail in a delayed wave. ' +
+    'Read left to right. Lag loose features behind the main motion. Pose eight leads into one without repeating it. No borders, text, effects, scenery, shadows or floor.'
 }
 function combatPrompt(kind: 'attack' | 'hit' | 'defeat') {
   const poses = {
-    attack:
-      'A single quick side swing. 1 grasp the weapon at rest, 2 wind up far BACK to screen left and lean back, 3 swing underhand past the hip, 4 IMPACT: lunge right, near arm fully extended horizontally at chest level with weapon reaching farthest to the RIGHT clear of the face, 5 follow through down and bend forwards, 6 return to standing. Keep feet planted. In 2 narrow the eyes with effort, in 4 open the mouth with determination. A tail or scarf swings opposite the weapon with a slight delay. Keep at least 6% clear margin on both sides of each square including weapon tip. If swinging a worn bag, move that SAME bag in the near paw, let the strap move with it. Never duplicate it.',
-    hit: 'A single flinch from a bump from the right. 1 eyes squeeze shut, 2 recoil sharply leaning to left, 3 rock back farther eyes closed and paws up, 4 stagger, 5 straighten up, 6 recover. Keep feet on the baseline.',
-    defeat:
-      'A gentle comic faint. 1 startled, 2 knees buckle, 3 sit down suddenly, 4 tip over onto side, 5 lie on ground eyes closed, 6 settle lying down slightly squashed. Bottom of body stays at ground level. No injuries.'
+    attack: 'A single attack. Follow the requested path, striking part, direction and height exactly. 1 ready, 2 strong anticipation: sink low, visibly compress the body and coil opposite the strike, 3 accelerate out of that crouch, 4 IMPACT (bottom left): extend to the requested endpoint with the striking limb still visibly joined to the body, 5 hold the impact pose for a beat while loose features catch up, 6 return to ready. Match the force with weight shift and expression. Use a forward strike only when no direction was specified.',
+    hit: 'One flinch: brace, recoil, peak recoil, stagger, straighten, recover.',
+    defeat: 'A gentle comic faint: startled, lose balance, sag, tip over, lie still, settle. No injuries.'
   }
-  return (
-    'Use image_gen once. Transparent 1536x1024 sprite sheet, exactly SIX complete poses of the EXACT reference character in a precise THREE column TWO row grid, reading left to right. Always face screen RIGHT. Same costume, features, colors, head size, outlines and scale across all six. Leave transparent margin inside each square around the whole silhouette including accessories. Feet at 86% height, hips centered horizontally within each cell. No symbols, lines, text, scenery, enemies, effects, floor or shadows. ' +
-    poses[kind]
-  )
+  return 'Use image_gen once. Transparent 1536x1024 sheet, SIX complete poses of the exact reference in THREE columns by TWO rows, reading left to right. ' + anatomy +
+    'Same right-facing side view and scale, body centered horizontally, resting baseline at 86% height. No symbols, text, scenery, enemies, effects, floor or shadows. ' + poses[kind]
 }
 function backgroundPrompt(layer: Part) {
   const art = {
-    sky: 'An opaque full-bleed sky ONLY. Luminous gradient, a few soft whimsical cloud banks near the sides, subtle wispy cloud trails. No horizon, land, trees, sun disk or foreground.',
-    hills:
-      'A TRANSPARENT PNG, isolated distant rolling hills in muted hazy atmospheric colors, soft layered rounded hilltops with tiny distant tree silhouettes. Full-width continuous panorama. Upper 40% is entirely transparent. Fill completely through the bottom. NO sky, clouds or close trees.',
-    trees:
-      'A TRANSPARENT PNG, isolated midground grove of several graceful tall trees of varied widths with arching branches, clusters of leaves high overhead, low bushes along the bottom. Continuous full width panorama. Lots of transparent negative space between trunks, especially in middle 65% of height. No sky, hills, paths or ground.',
-    land: 'A TRANSPARENT PNG, ONLY a horizontal platform ground strip, strict flat orthographic side view, full width straight level uninterrupted grassy top edge at exactly mid-height with very low tufts of grass, occasional tiny daisies. Fill entire lower half with warm rich earth cutaway with stone flecks and thin roots, detail concentrated near grass, no holes. No sky, grass backdrop, trees, bushes, perspective, path or ledges.'
+    sky: 'Only the ambient backdrop: fill the entire frame opaquely with the setting, its light and atmosphere. Reserve distant forms, nearer objects and floor for other layers.',
+    hills: 'Transparent PNG of the distant scenery only. Use the requested faraway forms in muted atmospheric colors, varied silhouettes across the width. Upper 40% completely transparent, fill through the bottom. No backdrop, near objects or playable floor.',
+    trees: 'Transparent PNG of nearer details native to this setting, concentrated at the sides and lower edges. Leave plenty of transparent space through the middle for action. No opaque backdrop, distant scene or floor.',
+    land: 'Transparent PNG of the requested floor material only. Flat orthographic side view, straight continuous walkable top at exactly half height across full width. Upper half transparent. Fill entire lower half with a detailed cutaway of this same material. No scenery, perspective, path or ledges.'
   }
-  return (
-    'Use image_gen once for ONE wide 16:9 illustration layer for a smooth hand-painted side-scrolling game. Match the light, palette and brushwork of the reference if supplied but DO NOT include its contents. No characters, lettering, buildings or UI. Soft painterly shapes, simple confident edges, light from upper left. Design for seamless horizontal repetition, matching left and right edges. ' +
-    art[layer]
-  )
+  return 'Use image_gen once. Draw ONLY the assigned depth layer of the requested scene for a smooth hand-painted side-scrolling game. Wide 16:9, seamless horizontal repetition. Match the lighting, palette and brushwork of any reference without repeating its contents. No characters, lettering or UI. ' + art[layer]
 }
 function stagePrompt(kind: StageKind) {
   const intro =
@@ -57,7 +49,7 @@ function stagePrompt(kind: StageKind) {
   if (kind === 'platform')
     return (
       intro +
-      'One isolated floating grass-topped earth ledge, strict flat side elevation. Very long and low slab, FIVE times as wide as tall. Keep both ends fully visible with transparent padding. Asymmetric earth edges: left lip angular and craggy with overhanging grass, right lip slopes inward with a trailing root. NOT a capsule or rectangle. Perfectly level walkable turf, short sunlit lime and jade grass, tiny flowers at ends. Warm umber ochre earth cutaway with a few roots at ends. A distinctly uneven jagged earthen underside with irregular small lobes and broken edges, an organic clump of soil. NO geometric base, no regularly spaced stones, central strip has subtle varying earth textures only. No sky, floor or detached details.'
+      'One isolated floating ledge made from the requested material, flat side elevation. Five times as wide as tall. Level walkable top, fully visible ends and underside with transparent padding. No scenery or detached details.'
     )
   if (kind === 'item')
     return (
@@ -166,7 +158,7 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
             : edit
               ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.'
               : character
-                ? 'Use image_gen three times for THREE separate square transparent PNGs. One original cute smooth 2D side scroller character design per image. Three variations with distinct silhouettes, same art direction. Full body in neutral standing pose, facing to screen right, both feet on the same baseline, paws relaxed. Entire figure including tail within central 80%, transparent padding all around, clean edges, no ground shadow, no text. Never a sheet.'
+                ? 'Use image_gen three times for THREE separate square transparent PNGs. One original cute smooth 2D side scroller character design per image. Three variations with distinct silhouettes, same art direction. Full body at rest facing screen right, natural anatomy as requested. Align feet on one baseline only if present. Entire figure including tail within central 80%, transparent padding all around, clean edges, no ground shadow, no text. Never a sheet.'
                 : 'Use image_gen three times for THREE separate PNGs, one original 2D game prop per image, same theme with different silhouettes. Never a sheet. Smooth illustration with crisp edges, transparent background, centered, generous margins, no ground shadow or labels.'
     const since = Date.now()
     signal.throwIfAborted()
@@ -190,7 +182,8 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
     const margin = motion
       ? ' Leave at least 10% clear transparent space INSIDE every edge of EVERY cell, even for tall hats, long ladles, weapons or swinging tails if present. Plan for the widest and tallest pose first and fit ALL poses at that same body scale. No clipping or crossing cells.'
       : ''
-    child.stdin.end(prompt + margin + '\nOnly draw. The following is a description of the art:\n' + text)
+    const brief = 'Only draw. Prioritize this art request for the subject, setting and action:\n' + text + '\n'
+    child.stdin.end(motion || background || stage ? brief + prompt + margin : prompt + margin + '\nOnly draw. The following is a description of the art:\n' + text)
     await closed
     signal.throwIfAborted()
     const pictures = await results(thread, since, edit || motion || turn || ui || stage || background ? 1 : 3)

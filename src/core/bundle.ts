@@ -18,6 +18,7 @@ import { PNG } from 'pngjs'
 import { z } from 'zod'
 import { id, names, motionNames, painting, padded, footLimit, type Padding, type Painting } from '../shared/model'
 import { wash } from './landscape'
+import { clearDraftHaze } from './pixels'
 import { area, type SamplingGrid } from './resize'
 
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2))
@@ -59,7 +60,11 @@ function scaled(
   if (img.width !== expected.width || img.height !== expected.height)
     throw Error('저장된 그림의 크기가 다릅니다.')
   const png = new PNG({ width: w, height: h })
-  png.data.set(area(img.data, img.width, img.height, w, h, border?.grid))
+  const pixels = area(img.data, img.width, img.height, w, h, border?.grid)
+  // A speck beyond the feet changes the height and the shadow measured by the game.
+  // The faintest brush (1%) leaves alpha 3, so painted smoke and light stay.
+  if (doc.kind === 'character') clearDraftHaze(pixels, w, true, 2)
+  png.data.set(pixels)
   if (!png.data.some((v, i) => i % 4 === 3 && v > 0)) throw Error('그림 전체가 투명합니다.')
   return png
 }
@@ -340,6 +345,7 @@ export function publish(
     ...details,
     name: doc.name,
     rig: { body: null, weaponPart: false, hasPartRig: false },
+    ...(doc.kind === 'character' && game?.referenceHeight && { creationHeight: game.referenceHeight }),
     profile: game ? { gameId: game.gameId, version: game.version } : null,
     files: Object.fromEntries(
       Object.entries(files)

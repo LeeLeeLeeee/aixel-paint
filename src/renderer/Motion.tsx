@@ -102,11 +102,11 @@ export function Motion({ s, check, edit, hold }: Props) {
   const [proposal, propose] = useState<Sheet>()
   const stopped = useRef(false)
   const prompts = {
-    walk: 'Right-facing walk cycle.',
+    walk: 'Move to the right in the way natural to this character.',
     jump: 'Side view, jump to the right.',
-    attack: weapon.trim() || 'Swing an item the character carries, or strike with a bare paw if none.',
+    attack: weapon.trim() || 'Attack using the existing equipment or natural anatomy of this character.',
     hit: '오른쪽을 향한 채 앞에서 툭 맞아 움찔한다.',
-    defeat: '풀썩 주저앉고 맥없이 옆으로 쓰러진다.'
+    defeat: '맥없이 풀썩 쓰러진다.'
   }
   async function draw(bytes?: Uint8Array) {
     let staged = false

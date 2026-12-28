@@ -65,13 +65,13 @@ export function flood(queue: Int32Array, width: number, end: number, accept: (p:
 
 // Keep a two-pixel fringe around highlights. Resampled sheets also have isolated specks
 // across fully clear gaps. For original drafts those gaps still protect interior details.
-export function clearDraftHaze(data: Uint8ClampedArray, width: number, crossTransparent = false) {
+export function clearDraftHaze(data: Uint8ClampedArray, width: number, crossTransparent = false, limit = 8) {
   const count = data.length / 4
   const queue = new Int32Array(count)
   const seen = new Uint8Array(count)
   function accept(p: number) {
     const alpha = data[p * 4 + 3]
-    if (seen[p] || (!alpha && !crossTransparent) || alpha > 8) return false
+    if (seen[p] || (!alpha && !crossTransparent) || alpha > limit) return false
     seen[p] = 1
     return true
   }
@@ -89,7 +89,7 @@ export function clearDraftHaze(data: Uint8ClampedArray, width: number, crossTran
     let edge = false
     for (let y = -2; y <= 2 && !edge; y++) {
       for (let dx = Math.max(-x, -2); dx <= Math.min(width - 1 - x, 2); dx++) {
-        if (data[(p + y * width + dx) * 4 + 3] > 8) {
+        if (data[(p + y * width + dx) * 4 + 3] > limit) {
           edge = true
           break
         }

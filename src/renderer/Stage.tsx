@@ -339,6 +339,7 @@ export function Stage({
     platform = kind === 'platform',
     item = kind === 'item'
   const tile = d.game?.tileSize?.width ?? 64
+  const comparisonHeight = hero?.hero?.height ?? d.game?.referenceHeight ?? Math.round((d.game?.screenHeight ?? 1080) * 0.3556)
   const art = useMemo(() => prepare(s.base, { ...spec, size }, tile), [s.base, kind, size, tile])
   const [backdrop, setBackdrop] = useState('')
   const [mode, choose] = useState('게임 배경')
@@ -442,7 +443,7 @@ export function Stage({
         {mode === '게임 배경' && (
           <p>
             {hero?.name ?? '비교용 사람'} ·{' '}
-            {hero?.hero?.height ?? Math.round((d.game?.screenHeight ?? 1080) * 0.3556)}px
+            {comparisonHeight}px
           </p>
         )}
         <p>
@@ -470,7 +471,7 @@ export function Stage({
             tile={tile}
             hero={hero}
             screenHeight={d.game?.screenHeight ?? 1080}
-            height={hero?.hero?.height ?? Math.round((d.game?.screenHeight ?? 1080) * 0.3556)}
+            height={comparisonHeight}
             drag={(n, done) => {
               drag(done ? undefined : n)
               if (done && n) resize(n)

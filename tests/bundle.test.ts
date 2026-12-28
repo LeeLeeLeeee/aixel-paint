@@ -158,6 +158,64 @@ it('recalls native crop origins for a multi-cut correction', () => {
   const [item] = list(work.dir, 'edit', cut)
   expect(recall(work.dir, item.id).edit?.crops).toEqual(crops)
 })
+it('removes isolated haze after scaling each character cut and keeps the artwork and edges', () => {
+  const { work, doc, dir } = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 4]
+  doc.outputHeight = 9
+  doc.outputWidth = 6
+  doc.placement = undefined
+  doc.game = { schemaVersion: 1, version: 2, gameId: 'sea', view: 'side', tileSize: null, referenceHeight: 48 }
+  const png = new PNG({ width: 6, height: 9 })
+  const alpha = (row: number) => 4 * (6 * row + 2) + 3
+  png.data[alpha(3)] = 255
+  png.data[alpha(4)] = 1
+  png.data[alpha(8)] = 1
+  const bytes = PNG.sync.write(png)
+  const image = randomUUID()
+  doc.layers[0].image = image
+  const frames = Array.from({ length: 5 }, () => ({
+    id: randomUUID(), image: randomUUID(), foot: [1, 4] as [number, number], ms: 100
+  }))
+  doc.motions.push({ kind: 'jump', id: randomUUID(), scale: 100, airMs: 500, frames })
+  const pictures = Object.fromEntries(frames.map((f) => [f.image, bytes]))
+  doc.revision = work.save(doc, { ...pictures, [image]: bytes }, bytes)
+  work.send(doc.revision)
+  expect(JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8')).creationHeight).toBe(48)
+  for (const file of ['기준그림.png', '점프.png']) {
+    const { width, data } = PNG.sync.read(readFileSync(join(dir, file)))
+    expect(data[4 * (4 * width + 6) + 3]).toBe(1)
+    expect(data.subarray(8 * width * 4).some(Boolean)).toBe(false)
+  }
+  expect(work.open().pictures[image]).toEqual(bytes)
+  work.close()
+})
+it('keeps the faintest brush stroke when a character is sent', () => {
+  const { work, doc, dir } = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 4]
+  doc.outputHeight = 9
+  doc.outputWidth = 6
+  doc.placement = undefined
+  const png = new PNG({ width: 6, height: 9 })
+  const alpha = (row: number) => 4 * (6 * row + 2) + 3
+  png.data[alpha(0)] = 255
+  png.data[alpha(4)] = 3
+  png.data[alpha(8)] = 2
+  const bytes = PNG.sync.write(png)
+  const image = randomUUID()
+  doc.layers[0].image = image
+  const frames = Array.from({ length: 5 }, () => ({
+    id: randomUUID(), image: randomUUID(), foot: [1, 4] as [number, number], ms: 100
+  }))
+  doc.motions.push({ kind: 'jump', id: randomUUID(), scale: 100, airMs: 500, frames })
+  doc.revision = work.save(doc, { ...Object.fromEntries(frames.map((f) => [f.image, bytes])), [image]: bytes }, bytes)
+  work.send(doc.revision)
+  const { data } = PNG.sync.read(readFileSync(join(dir, '기준그림.png')))
+  const alphas = [...data].filter((v, i) => i % 4 === 3 && v > 0)
+  expect(alphas).toEqual([255, 3])
+  work.close()
+})
 it('sends five grounded jump cuts and keeps their ids on the next edition', () => {
   const { work, doc, bytes, dir } = fixture()
   doc.kind = 'character'

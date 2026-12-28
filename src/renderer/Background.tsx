@@ -50,9 +50,9 @@ async function connect(src: HTMLCanvasElement, part: Part) {
   const mask = await png(view)
   const detail = {
     sky: '',
-    hills: 'Continue the hill ridges across the join.',
-    trees: 'Connect the leaf canopy and low bushes naturally. Preserve open transparent air between trunks.',
-    land: 'Match the exact straight grassy ground height and continue earth textures seamlessly.'
+    hills: 'Continue the distant contours across the join.',
+    trees: 'Preserve the gaps between nearby shapes.',
+    land: 'Keep the straight top edge at exactly the same height and continue the surface texture.'
   }
   const text =
     'Fix ONLY the vertical seam in the center of this single transparent panoramic layer. Redraw the central strip x=38% to 62% using natural continuous brush strokes, matching the exact color, scale and contours on both sides. Do not extend the canvas or move any part. Keep all negative space transparent. No background or added objects. ' +
