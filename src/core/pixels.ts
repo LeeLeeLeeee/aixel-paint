@@ -314,6 +314,19 @@ export function fillRegion(
   const seen = new Uint8Array(queue.length)
   const seed = data.slice(start * 4, start * 4 + 4)
   const background = seed[3] <= tolerance
+  // Detect a shadow of the same paint by comparing chroma after scaling its brightness.
+  const peak = Math.max(seed[0], seed[1], seed[2])
+  const shaded = tolerance && peak >= 80 && peak - Math.min(seed[0], seed[1], seed[2]) >= 40
+  function shade(i: number) {
+    if (!shaded) return 1
+    const ratio = Math.max(data[i], data[i + 1], data[i + 2]) / peak
+    if (ratio < 1 - Math.min(0.3, tolerance / 80) || ratio > 1.15) return 1
+    for (let j = 0; j < 3; j++) if (Math.abs(data[i + j] - seed[j] * ratio) > Math.min(32, 1.25 * tolerance)) return 1
+    return ratio
+  }
+  function difference(i: number) {
+    return Math.max(Math.abs(data[i] - seed[0]), Math.abs(data[i + 1] - seed[1]), Math.abs(data[i + 2] - seed[2]))
+  }
   let changed = false
   function accept(p: number) {
     if (seen[p]) return false
@@ -321,16 +334,17 @@ export function fillRegion(
     const i = p * 4
     if (background && data[i + 3] > tolerance) return false
     if (!background && !data[i + 3]) return false
-    if (!background) {
-      for (let j = 0; j < 4; j++) if (Math.abs(data[i + j] - seed[j]) > tolerance) return false
-    }
+    if (!background && Math.abs(data[i + 3] - seed[3]) > tolerance) return false
+    const tone = background ? 1 : shade(i)
+    if (!background && tone === 1 && difference(i) > tolerance) return false
+    seen[p] = 2
     // Paint behind faint matte residue so it does not punch holes in a new background.
     const old = data[i + 3] / 255
     const ink = background ? (1 - old) * opacity : opacity
     const under = background ? old : (1 - opacity) * old
     const alpha = ink + under
     for (let j = 0; j < 4; j++) {
-      const value = Math.round(j === 3 ? 255 * alpha : (color[j] * ink + data[i + j] * under) / alpha)
+      const value = Math.round(j === 3 ? 255 * alpha : (color[j] * tone * ink + data[i + j] * under) / alpha)
       if (value !== data[i + j]) changed = true
       data[i + j] = value
     }
@@ -338,6 +352,48 @@ export function fillRegion(
   }
   accept(start)
   queue[0] = start
-  flood(queue, width, 1, accept)
+  const end = flood(queue, width, 1, accept)
+  // Follow short ramps from the fill to an ink line. A mixed pixel retains the
+  // line's contribution. Stop at the first contrast peak, never flood past it.
+  if (!background && tolerance && seed[3] >= 230) {
+    const blend = new Uint8Array(queue.length)
+    function edge(p: number, step: number) {
+      if (seen[p + step] !== 1) return
+      let contrast = 0,
+        last = p
+      for (let n = 1; n <= 7; n++) {
+        const q = p + n * step,
+          i = q * 4
+        if (Math.abs(step) === 1 && Math.floor(q / width) !== Math.floor(p / width)) break
+        if (q < 0 || q >= queue.length || data[i + 3] < 230 || seen[q] === 2) break
+        const diff = difference(i)
+        if (diff <= contrast) break
+        contrast = diff
+        last = q
+      }
+      if (contrast < 80) return
+      for (let q = p + step; q !== last; q += step) {
+        const i = q * 4
+        const t = difference(i) / contrast
+        if (t >= 0.98) break
+        let error = 0
+        for (let j = 0; j < 3; j++)
+          error = Math.max(error, Math.abs(data[i + j] - seed[j] - t * (data[4 * last + j] - seed[j])))
+        if (error > 42) break
+        blend[q] = Math.max(blend[q], Math.round(255 * (1 - t)))
+      }
+    }
+    for (let n = 0; n < end; n++) {
+      const p = queue[n]
+      if (p % width) edge(p, -1)
+      if (p % width !== width - 1) edge(p, 1)
+      edge(p, width)
+      edge(p, -width)
+    }
+    for (let p = 0; p < blend.length; p++) {
+      if (!blend[p]) continue
+      for (let j = 0; j < 3; j++) data[4 * p + j] += ((opacity * blend[p]) / 255) * (color[j] - seed[j])
+    }
+  }
   return changed
 }

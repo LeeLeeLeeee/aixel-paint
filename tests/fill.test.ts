@@ -21,3 +21,18 @@ it('paints behind faint residue up to tolerance and stops at the foreground', ()
   fillRegion(p, 4, 0, 10, [0, 255, 0], 1)
   expect([...p]).toEqual([0, 255, 0, 255, 10, 245, 0, 255, 0, 0, 255, 80, 0, 0, 0, 0])
 })
+it('changes the cloth contribution in a soft edge without altering the line or crossing it', () => {
+  const p = Uint8ClampedArray.from(
+    [
+      [100, 180, 240],
+      [80, 144, 192],
+      [60, 110, 140],
+      [20, 40, 40],
+      [100, 180, 240]
+    ].flatMap((c) => [...c, 253])
+  )
+  fillRegion(p, 5, 0, 26, [220, 60, 40], 1)
+  expect([...p.slice(0, 8)]).toEqual([220, 60, 40, 255, 176, 48, 32, 255])
+  expect([...p.slice(8, 12)]).toEqual([120, 50, 40, 253])
+  expect([...p.slice(12)]).toEqual([20, 40, 40, 253, 100, 180, 240, 253])
+})
