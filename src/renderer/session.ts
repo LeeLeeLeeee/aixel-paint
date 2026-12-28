@@ -1,11 +1,4 @@
-import {
-  motionFrames,
-  imagesOf,
-  type Painting,
-  type Profile,
-  type Edition,
-  type MotionData
-} from '../shared/model'
+import { imagesOf, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
 
 export function canvas(width: number, height: number, source?: CanvasImageSource) {
   const c = document.createElement('canvas')
@@ -32,13 +25,11 @@ export const message = (e: unknown) => String(e).split('Error: ').pop()!
 type Action = MotionData['kind']
 type Snapshot = {
   scene: Painting['scene']
-  planes: (HTMLCanvasElement | undefined)[]
-  base: HTMLCanvasElement
+  images: Record<string, HTMLCanvasElement>
   image: string
   motions: MotionData[]
   ground: Painting['ground']
   active: Action
-  sheets: Partial<Record<Action, HTMLCanvasElement[]>>
   cut: string
 }
 export class Session {
@@ -66,18 +57,29 @@ export class Session {
   }
   constructor(
     public doc: Painting,
-    readonly original: HTMLCanvasElement,
-    public base: HTMLCanvasElement,
+    private images: Snapshot['images'],
     private bytes?: Uint8Array
   ) {}
-  planes: Snapshot['planes'] = []
+  get original() {
+    return this.images[this.doc.original]
+  }
+  get base() {
+    return this.images[this.doc.layers[0].image]
+  }
+  image(key?: string) {
+    return key ? this.images[key] : undefined
+  }
+  add(c: HTMLCanvasElement) {
+    const id = crypto.randomUUID()
+    this.images[id] = c
+    return id
+  }
   active: Action = 'jump'
-  sheets: Snapshot['sheets'] = {}
   get motion() {
     return this.doc.motions.find((m) => m.kind === this.active)
   }
   get frames() {
-    return this.sheets[this.active] ?? []
+    return this.motion?.frames.map((f) => this.images[f.image]) ?? []
   }
   choose(action: Action) {
     this.active = action
@@ -103,7 +105,9 @@ export class Session {
     const index = this.doc.motions.findIndex((m) => m.kind === motion.kind)
     if (index < 0) this.doc.motions.push(motion)
     else this.doc.motions[index] = motion
-    this.sheets[this.active] = frames
+    motion.frames.forEach((f, i) => {
+      this.images[f.image] = frames[i]
+    })
     this.select(this.active === 'jump' ? 2 : 0)
     this.changed()
   }
@@ -111,18 +115,13 @@ export class Session {
   static async open(id: string) {
     const { doc, pictures, sent } = await window.studio.open(id)
     try {
-      const session = new Session(
-        doc,
-        await decode(pictures[doc.original]),
-        await decode(pictures[doc.layers[0].image])
+      const images: Snapshot['images'] = {}
+      await Promise.all(
+        [...imagesOf(doc)].map(async (key) => {
+          images[key] = await decode(pictures[key])
+        })
       )
-      for (const m of doc.motions) {
-        session.sheets[m.kind] = await Promise.all(m.frames.map((f) => decode(pictures[f.image])))
-      }
-      if (doc.scene)
-        session.planes = await Promise.all(
-          doc.scene.planes.map((p) => (p.image ? decode(pictures[p.image]) : undefined))
-        )
+      const session = new Session(doc, images)
       session.active = doc.motions[0]?.kind ?? 'jump'
       session.saved = new Set(Object.keys(pictures))
       session.sent = sent
@@ -134,7 +133,8 @@ export class Session {
   }
   static create(name: string, c: HTMLCanvasElement, game?: Profile, bytes?: Uint8Array) {
     const { width, height } = c,
-      original = crypto.randomUUID()
+      original = crypto.randomUUID(),
+      image = bytes ? crypto.randomUUID() : original
     const outputHeight = Math.min(Math.max(1, Math.round(height / 3)), game?.screenHeight ?? 1080)
     return new Session(
       {
@@ -149,45 +149,35 @@ export class Session {
         outputWidth: Math.max(1, Math.round((width * outputHeight) / height)),
         outputHeight,
         // Export the colors shown on screen: a PNG may carry a color profile that the exporter ignores.
-        layers: [
-          { name: '그림', visible: true, locked: false, image: bytes ? crypto.randomUUID() : original }
-        ],
+        layers: [{ name: '그림', visible: true, locked: false, image }],
         revision: 0
       },
-      c,
-      c,
+      { [original]: c, [image]: c },
       bytes
     )
   }
   private snapshot(): Snapshot {
     return {
       scene: structuredClone(this.doc.scene),
-      planes: [...this.planes],
-      base: this.base,
+      images: this.images,
       image: this.doc.layers[0].image,
       motions: structuredClone(this.doc.motions),
       ground: this.doc.ground,
       active: this.active,
-      sheets: { ...this.sheets },
       cut: this.cut
     }
   }
   remember() {
     this.past.push(this.snapshot())
+    this.images = { ...this.images }
     this.future = []
     const max = Math.min(30, Math.max(2, Math.floor(24000000 / this.doc.width / this.doc.height)))
     if (this.past.length > max) this.past.shift()
   }
   edit(c: HTMLCanvasElement) {
     this.remember()
-    const frame = this.motion?.frames[this.selected]
-    if (frame) {
-      this.sheets[this.active] = this.frames.with(this.selected, c)
-      frame.image = crypto.randomUUID()
-    } else {
-      this.base = c
-      this.doc.layers[0].image = crypto.randomUUID()
-    }
+    const target = this.motion?.frames[this.selected] ?? this.doc.layers[0]
+    target.image = this.add(c)
     this.changed()
   }
   undo(redo = false) {
@@ -196,17 +186,17 @@ export class Session {
     // Keep the changed cut, not the one on screen, so going back again shows the change.
     ;(redo ? this.past : this.future).push({ ...this.snapshot(), cut: snapshot.cut })
     this.doc.scene = snapshot.scene
-    this.planes = snapshot.planes
+    this.images = snapshot.images
     this.doc.motions = snapshot.motions
     this.doc.layers[0].image = snapshot.image
     this.active = snapshot.active
     this.doc.ground = snapshot.ground
-    this.sheets = snapshot.sheets
-    this.base = snapshot.base
     this.selected = this.motion?.frames.findIndex((f) => f.id === snapshot.cut) ?? -1
     this.changed()
   }
   changed() {
+    const used = imagesOf(this.doc)
+    for (const key of Object.keys(this.images)) if (!used.has(key)) delete this.images[key]
     // Quick strokes keep pushing the timer back, so save at least every two seconds.
     if (!this.pending) this.since = Date.now()
     this.pending = true
@@ -237,19 +227,13 @@ export class Session {
         this.pending = false
         const doc = structuredClone(this.doc),
           c = this.base,
-          planes = [...this.planes],
-          frames = doc.motions.flatMap((m) => this.sheets[m.kind]!)
+          images = this.images
         if (!doc.name.trim()) throw Error('그림 이름을 적어 주세요.')
         const scale = Math.min(96 / c.width, 96 / c.height)
         const pictures: Record<string, Uint8Array> = {}
-        if (!doc.revision) pictures[doc.original] = this.bytes ?? (await png(this.original))
-        const key = doc.layers[0].image
-        if (key !== doc.original && !this.saved.has(key)) pictures[key] = await png(c)
-        for (const [i, f] of motionFrames(doc).entries()) {
-          if (!this.saved.has(f.image)) pictures[f.image] = await png(frames[i])
-        }
-        for (const [i, p] of doc.scene?.planes.entries() ?? []) {
-          if (p.image && !this.saved.has(p.image)) pictures[p.image] = await png(planes[i]!)
+        for (const key of imagesOf(doc)) {
+          if (this.saved.has(key)) continue
+          pictures[key] = key === doc.original && this.bytes ? this.bytes : await png(images[key])
         }
         const thumb = await png(canvas(Math.max(1, c.width * scale), Math.max(1, c.height * scale), c))
         this.doc.revision = await window.studio.save(doc, pictures, thumb)

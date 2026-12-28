@@ -143,8 +143,8 @@ export function Background({
     return () => clearInterval(id)
   }, [play, w])
   const images = useMemo(
-    () => planes.map((p, i) => s.planes[i] && soften(s.planes[i]!, p.wash)),
-    [s.planes, planes]
+    () => planes.map((p) => (p.image ? soften(s.image(p.image)!, p.wash) : undefined)),
+    [planes]
   )
   useEffect(() => {
     const ctx = view.current!.getContext('2d')!
@@ -162,25 +162,21 @@ export function Background({
   }, [images, ref, hero, w, h, solo, x, pick, planes])
   function change(i: number, patch: Partial<typeof active>, picture?: HTMLCanvasElement) {
     s.remember()
-    if (picture) {
-      s.planes = [...s.planes]
-      s.planes[i] = picture
-    }
+    if (picture) patch.image = s.add(picture)
     scene.planes = scene.planes.with(i, { ...scene.planes[i], ...patch })
     if (picture || patch.wash !== undefined) {
       const base = canvas(w, h)
-      scene.planes.forEach((p, index) => {
-        const image = s.planes[index]
+      scene.planes.forEach((p) => {
+        const image = s.image(p.image)
         if (image) base.getContext('2d')!.drawImage(soften(image, p.wash), 0, 0)
       })
-      s.base = base
-      d.layers[0].image = crypto.randomUUID()
+      d.layers[0].image = s.add(base)
     }
     s.changed()
   }
   async function apply(i: number, bytes: Uint8Array, source?: Uint8Array) {
     const image = await fit(bytes, planes[i].part, w, h, source)
-    change(i, { image: crypto.randomUUID(), joined: !!source }, image)
+    change(i, { joined: !!source }, image)
   }
   async function draw(indices: number[], onlyJoin = false) {
     fail('')
@@ -193,10 +189,11 @@ export function Background({
         if (stopped.current) break
         const part = planes[i].part
         select(i)
-        let original = s.planes[i]
+        let original = s.image(scene.planes[i].image)
         if (!onlyJoin) {
           wait(names[part])
-          const ref = i && s.planes[0] ? await png(s.planes[0]) : undefined
+          const sky = s.image(scene.planes[0].image)
+          const ref = i && sky ? await png(sky) : undefined
           if (stopped.current) break
           const [raw] = await window.studio.generate({ background: { part, ref }, text: scene.text })
           await apply(i, raw)
@@ -259,7 +256,7 @@ export function Background({
             className={pick === i ? 'hot' : ''}
             onClick={() => select(i)}
           >
-            {s.planes[i] ? <Picture source={s.planes[i]!} /> : <em>{i + 1}</em>}
+            {p.image ? <Picture source={s.image(p.image)!} /> : <em>{i + 1}</em>}
             {names[p.part]}
             <i />
             {Math.round(p.speed * 100)}%

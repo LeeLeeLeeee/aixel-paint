@@ -235,6 +235,7 @@ function Timeline({
     )
   }
   const size = (100 * h) / screen
+  const imageIds = frames.map((f) => f.image).join()
   const marks = useMemo(
     () =>
       walk
@@ -242,7 +243,7 @@ function Timeline({
         : s.frames.map((c) =>
             landmarks(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, w, h)
           ),
-    [s.frames, w, h, walk]
+    [imageIds, w, h, walk]
   )
   const { ground, air } = 'airMs' in j ? misalignment(j, marks, w, h) : { ground: false, air: [] }
   const cropped = useMemo(
@@ -250,7 +251,7 @@ function Timeline({
       s.frames.flatMap((c, i) =>
         clipped(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height) ? [i] : []
       ),
-    [s.frames]
+    [imageIds]
   )
   const target = d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정 · 공용 보관함'
   const clock = !('airMs' in j) ? (
