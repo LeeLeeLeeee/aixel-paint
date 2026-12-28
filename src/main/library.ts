@@ -266,7 +266,12 @@ export class Work {
   private receipts() {
     const path = join(this.dir, 'receivers.json')
     if (!existsSync(path)) return []
-    return z.array(destination.extend({ version:z.number().int(), revision:z.number().int().optional() })).parse(read(path))
+    try {
+      return z.array(destination.extend({ version:z.number().int(), revision:z.number().int().optional() })).parse(read(path))
+    } catch {
+      // A damaged record must not prevent opening or sending. The exported bundles keep their own editions.
+      return []
+    }
   }
   private platforms() {
     const path = join(this.dir, 'platforms.json')

@@ -82,3 +82,19 @@ it('keeps an attack request typed after the step being undone', () => {
   expect(s.attack).toMatchObject({ strike: 4, text: '위로 올려 친다' })
   vi.unstubAllGlobals()
 })
+
+it('says so when the chosen game is gone instead of quietly switching to the original', () => {
+  const { s } = session(1)
+  const game = (gameId: string) => ({ schemaVersion: 1 as const, version: 1, gameId, view: 'side' as const, tileSize: null })
+  s.doc.kind = 'prop'
+  s.doc.game = game('a')
+  s.setGames([game('a'), game('b')])
+  expect(s.lostGame).toBe(false)
+  s.chooseGame(game('b'))
+  s.setGames([game('a')])
+  expect([s.destination, s.lostGame]).toEqual([undefined, true])
+  s.setGames([game('a')])
+  expect(s.lostGame).toBe(true)
+  s.chooseGame(game('a'))
+  expect(s.lostGame).toBe(false)
+})

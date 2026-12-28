@@ -65,6 +65,8 @@ export class Session {
   private initial = true
   private originalSent: Edition | null = null
   destination?: Destination
+  // The game chosen before is gone, so the original game took its place.
+  lostGame = false
   sending = false
   get receiver() {
     return this.games.find(g => g.gameId === this.destination?.gameId) ?? this.doc.game
@@ -74,11 +76,17 @@ export class Session {
     const last = this.destination ?? (this.initial ? this.receipts[0] : undefined)
     this.initial = false
     const target = games.find(g => g.gameId === last?.gameId)
-    this.chooseGame(target && camera(target) === viewOf(this.doc) ? target : undefined, last?.height)
+    const usable = target && camera(target) === viewOf(this.doc) ? target : undefined
+    const lost = this.lostGame || (!!last && !usable && last.gameId !== (this.doc.game?.gameId ?? ''))
+    if (this.sending) return
+    this.chooseGame(usable, last?.height)
+    this.lostGame = lost
+    this.notify()
   }
   chooseGame(game?: Profile, height?: number) {
     if (this.sending) return
     this.destination = undefined
+    this.lostGame = false
     this.sent = this.originalSent
     if (game && game.gameId !== this.doc.game?.gameId) {
       const gameId = game.gameId

@@ -29,7 +29,8 @@ function output(s: Session) {
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(v)))
 export function Check({ slot, s, onBusy }: { slot: HTMLDivElement | null; s: Session; onBusy: (value: boolean) => void }) {
   const d = s.doc,
-    { outputWidth: w, outputHeight: h, game } = d,
+    { outputWidth: w, outputHeight: h } = d,
+    game = s.receiver,
     tile = game?.tileSize?.width ?? 64,
     H = game?.screenHeight ?? 1080
   const { c, bottom, edge, transparent } = useMemo(() => output(s), [s, s.picture, w, h])

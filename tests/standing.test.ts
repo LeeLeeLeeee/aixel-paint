@@ -116,3 +116,16 @@ it('checks rise and fall, skipping the crouched first and last poses and a tucke
   expect(walk(84)).toBeUndefined()
   expect(standingHeight('walk',100,{height:43,area:10000},i=>({height:i?43:44,area:106**2}))).toBeUndefined()
 })
+
+it('suggests a moving size only when the body itself changed', () => {
+  const fit = (kind: 'walk' | 'jump', height: number, body: number) =>
+    standingHeight(kind, 100, { height: 100, area: 60 ** 2 }, () => ({ height, area: (60 * body) ** 2 }), kind === 'jump' ? [1, 3] : [0, 4])?.target
+  for (const kind of ['walk', 'jump'] as const) {
+    expect(fit(kind, 85, 0.86)).toBe(120) // drawn smaller
+    expect(fit(kind, 115, 1.14)).toBe(85) // drawn larger
+    expect(fit(kind, 78, 0.98)).toBeUndefined() // crouched
+    expect(fit(kind, 86, 0.96)).toBeUndefined() // ears laid back
+    expect(fit(kind, 125, 1.04)).toBeUndefined() // raised weapon or hat
+    expect(fit(kind, 98, 0.9)).toBeUndefined() // weapon or tail put away
+  }
+})

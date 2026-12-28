@@ -22,6 +22,9 @@ export function suggested(d: Painting, game: Profile) {
   const max = maxHeight(d, game)
   if (!game.referenceHeight || game.referenceHeight === d.game?.referenceHeight)
     return Math.min(max, d.outputHeight)
+  // A tall boss or a small animal keeps its proportion to a person of the new game.
+  if (d.game?.referenceHeight)
+    return Math.min(max, Math.max(1, Math.round(d.outputHeight * game.referenceHeight / d.game.referenceHeight)))
   return characterHeight(game.referenceHeight, !!d.turn, max)
 }
 

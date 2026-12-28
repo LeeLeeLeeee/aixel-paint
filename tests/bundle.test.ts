@@ -1215,3 +1215,38 @@ it('publishes another game at its own size without touching the original drawing
   expect(raw(drawing)).toBe(before)
   work.close()
 })
+
+it('keeps the size against a person, survives a damaged receipt, and removes an attack in each game', () => {
+  const {work, root, doc, bytes, dir} = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 2]
+  doc.placement = undefined
+  const height = doc.outputHeight
+  doc.game = {schemaVersion:1, version:1, gameId:'first', view:'side', tileSize:null, referenceHeight:2}
+  writeFileSync(join(root,'profiles','second.json'), JSON.stringify({...doc.game, gameId:'second', referenceHeight:4}))
+  const cuts = (n:number) => Array.from({length:n}, () => ({
+    id:randomUUID(), image:randomUUID(), foot:[1,2] as [number,number], ms:100
+  }))
+  const attack = (name:string) => ({kind:'attack' as const, id:randomUUID(), scale:100, strike:1, name, frames:cuts(3)})
+  const punch = attack('주먹'), kick = attack('발차기')
+  doc.motions.push({kind:'jump', id:randomUUID(), scale:100, airMs:500, frames:cuts(5)}, punch, kick)
+  doc.revision = work.save(doc, Object.fromEntries(doc.motions.flatMap(m => m.frames.map(f => [f.image,bytes]))), bytes)
+  const second = join(root,'exports-by-game','second',doc.id)
+  const names = (folder:string) => Object.keys(JSON.parse(readFileSync(join(folder,'asset.json'),'utf8')).motions)
+  work.send(doc.revision)
+  work.send(doc.revision, undefined, {gameId:'second'})
+  expect(work.open().receipts?.[0].height).toBe(height * 2)
+
+  doc.motions = doc.motions.filter(m => m !== kick)
+  doc.removedAttacks = [kick.id]
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  expect(names(dir)).not.toContain('발차기')
+  expect(names(second)).toContain('발차기')
+
+  writeFileSync(join(work.dir,'receivers.json'), '{')
+  expect(work.open().receipts).toBeUndefined()
+  expect(work.send(doc.revision, undefined, {gameId:'second'}).version).toBe(3)
+  expect(names(second)).toEqual(names(dir))
+  work.close()
+})

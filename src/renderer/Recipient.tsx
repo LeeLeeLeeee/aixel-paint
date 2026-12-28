@@ -21,6 +21,7 @@ export function Recipient({s}: {s: Session}) {
         })}
       </select>
     </label>
+    {s.lostGame && <p role="status">전에 고른 게임을 찾을 수 없거나 시점이 바뀌어 {d.game ? '만든 게임' : '공용 보관함'}으로 돌아왔습니다.</p>}
     {game && height !== undefined && <label>{d.turn ? '한 컷 높이' : '보낼 높이'}
       <input type="number" min={1} max={maxHeight(d,game)} disabled={s.sending}
         key={game.gameId+':'+height} defaultValue={height}
