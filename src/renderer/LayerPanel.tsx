@@ -1,16 +1,18 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ToolIcon } from './common/ToolIcon'
-import { layer } from './layers'
+import { inkBounds, layer } from './layers'
 import { canvas, message, type Session } from './session'
 
 function Mini({ image }: { image: HTMLCanvasElement }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const c = ref.current!
-    const k = Math.min(42 / image.width, 32 / image.height)
-    c.width = Math.max(1, image.width * k)
-    c.height = Math.max(1, image.height * k)
-    c.getContext('2d')!.drawImage(image, 0, 0, c.width, c.height)
+    c.width = 40
+    c.height = 28
+    const b = inkBounds(image)
+    if (!b) return
+    const k = Math.min(38 / b.w, 26 / b.h)
+    c.getContext('2d')!.drawImage(image, b.x, b.y, b.w, b.h, (40 - b.w*k)/2, (28 - b.h*k)/2, b.w*k, b.h*k)
   }, [image])
   return <canvas ref={ref} />
 }
@@ -19,6 +21,12 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
   const list = useRef<HTMLDivElement>(null)
   const sliding = useRef(false)
   const [notice, tell] = useState('')
+  const [menu, open] = useState(false)
+  useLayoutEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => tell(''), 4500)
+    return () => clearTimeout(timer)
+  }, [notice])
   const [copying, wait] = useState(false)
   const items = s.stack ?? [{ ...s.doc.layers[0], image: s.target.image, id: s.cut, opacity: 100, clip: false }]
   const current = s.layer ?? items[0]
@@ -30,11 +38,20 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
     if (row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight)
       el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight
   }, [current.id, index, items.length])
-  function change(op: 'add' | 'remove' | 'lock' | 'show' | 'move' | 'opacity', at = index, value = 0) {
-    if (!s.doc.stacks) tell('옛 앱에서는 합친 사본을 열어 주세요.')
+  useLayoutEffect(() => {
+    if (!s.doc.stacks || localStorage.getItem('layerNotice')) return
+    tell('옛 앱에서는 … 메뉴에서 저장한 합친 사본을 열어 주세요.')
+    localStorage.setItem('layerNotice', '1')
+  }, [!!s.doc.stacks])
+  function change(op: 'duplicate' | 'add' | 'remove' | 'lock' | 'show' | 'move' | 'opacity', at = index, value = 0) {
     if (!sliding.current) s.remember()
     const stack = s.ensureStack(s.target)
     const item = stack[at]
+    if (op === 'duplicate') {
+      const next = { ...item, id: crypto.randomUUID(), group: undefined, name: item.name.slice(0, 24) + ' 사본', locked: false }
+      stack.splice(at + 1, 0, next)
+      s.picked[s.cut] = next.id
+    }
     if (op === 'add') {
       const { width, height } = s.picture
       const next = layer(s.add(canvas(width, height)), '레이어 ' + (stack.length + 1))
@@ -57,6 +74,7 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
     s.changed()
   }
   async function copy() {
+    open(false)
     wait(true)
     try {
       await s.flush()
@@ -73,9 +91,14 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
       <b>레이어</b>
       <i />
       <button title="레이어 추가" onClick={() => change('add')}><ToolIcon name="layer_add" /></button>
+      <button title="레이어 복제" onClick={() => change('duplicate')}><ToolIcon name="layer_copy" /></button>
       <button title="위로" disabled={index === items.length - 1} onClick={() => change('move', index, 1)}><ToolIcon name="up" /></button>
       <button title="아래로" disabled={!index} onClick={() => change('move', index, -1)}><ToolIcon name="down" /></button>
       <button title="레이어 삭제" disabled={current.locked || items.length === 1} onClick={() => change('remove')}><ToolIcon name="trash" /></button>
+      <div onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) open(false) }}>
+        <button title="레이어 메뉴" aria-expanded={menu} onClick={() => open(!menu)}><ToolIcon name="more" /></button>
+        {menu && <button className="layerCopy" disabled={!s.doc.stacks} title="옛 앱에서 열 수 있는 한 장짜리 사본" onClick={copy}>합친 사본 저장</button>}
+      </div>
     </div>
     <div className="layerList" ref={list}>
       {items.map((item, i) =>
@@ -99,7 +122,6 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
           change('opacity', index, e.currentTarget.valueAsNumber)
           sliding.current = e.currentTarget.matches(':active')
         }} onPointerUp={() => sliding.current = false} onPointerCancel={() => sliding.current = false} onBlur={() => sliding.current = false} /></label>
-      {s.doc.stacks && <button title="옛 앱에서 열 수 있는 한 장짜리 사본" onClick={copy}>합친 사본 저장</button>}
     </div>
     {notice && <small role="status" onClick={() => tell('')}>{notice}</small>}
   </div>

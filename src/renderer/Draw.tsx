@@ -1,5 +1,5 @@
 import { LayerPanel } from './LayerPanel'
-import { compose } from './layers'
+import { compose, inkBounds } from './layers'
 import { useSelection } from './Selection'
 import { BatchCuts, type Fill, type Paste } from './BatchFill'
 import { backgroundFills } from './BackgroundNotice'
@@ -116,6 +116,8 @@ export function Draw({
     return () => observer.disconnect()
   }, [picture.width, picture.height])
   const [fill, offer] = useState<Fill>()
+  const [sample, setSample] = useState<Record<string, boolean>>({})
+  const allLines = tool === 'fill' && !!s.layer && (sample[s.layer.id] ?? !inkBounds(picture))
   const [batch, showBatch] = useState<Fill | Paste>()
   const [tolerance, threshold] = useState(last?.tolerance ?? 26)
   const [pan, move] = useState(
@@ -211,17 +213,19 @@ export function Draw({
     if (tool === 'clear' || tool === 'fill') {
       const data = ctx.getImageData(0, 0, c.width, c.height)
       const seed = Math.floor(y) * c.width + Math.floor(x)
-      const source = data.data.slice(seed * 4, seed * 4 + 4)
+      const lines = allLines ? s.picture.getContext('2d')!.getImageData(0, 0, c.width, c.height).data : data.data
+      const source = lines.slice(seed * 4, seed * 4 + 4)
       const changed =
         tool === 'fill'
-          ? fillRegion(data.data, c.width, seed, tolerance, rgb(color), opacity / 100)
+          ? fillRegion(lines, c.width, seed, tolerance, rgb(color), opacity / 100, data.data)
           : clearBackground(data.data, c.width, seed, tolerance)
       if (!changed) return
+      if (allLines && s.layer) setSample({ ...sample, [s.layer.id]: true })
       if (tool === 'fill') rememberColor(color)
       const next = canvas(c.width, c.height)
       next.getContext('2d')!.putImageData(data, 0, 0)
-      if (tool === 'fill' && source[3] <= tolerance) backgroundFills.add(next)
-      if (tool === 'fill' && source[3] > tolerance && s.motion?.frames[s.selected]) {
+      if (tool === 'fill' && !allLines && source[3] <= tolerance) backgroundFills.add(next)
+      if (tool === 'fill' && !allLines && source[3] > tolerance && s.motion?.frames[s.selected]) {
         offer({ before: picture, after: next, source, color, opacity: opacity / 100, tolerance })
       }
       s.edit(next)
@@ -344,7 +348,7 @@ export function Draw({
         ))}
       </div>
       <div className="drawCenter">
-        <div className={'options row' + (brushing || selection.sampling ? ' brushOptions' : '')}>
+        <div className={'options row' + (brushing || selection.sampling || (tool === 'fill' && s.layer) ? ' brushOptions' : '')}>
           <ToolIcon name={icons[tool]} />
           <strong>{tools[tool]}</strong>
           {selectingPixels && selection.options}
@@ -361,6 +365,10 @@ export function Draw({
               {tolerance}
             </label>
           )}
+          {tool === 'fill' && s.layer && <label>
+            <input type="checkbox" checked={allLines} onChange={e => setSample({ ...sample, [s.layer!.id]: e.target.checked })} />
+            모든 레이어의 선을 기준으로
+          </label>}
           {brushing && (
             <label>
               크기
@@ -519,6 +527,7 @@ export function Draw({
             <LayerPanel s={s} busy={selection.active || redraw.busy} />
           </>
         )}
+        <div className="references">
         <details>
           <summary>
             <ToolIcon name="fold_shut" size={16} />
@@ -570,6 +579,7 @@ export function Draw({
             </>
           )}
         </details>
+        </div>
       </aside>
     </div>
   )
@@ -586,7 +596,7 @@ export function Draw({
         {selection.active && !selection.sampling && <span>안쪽 이동　모서리 크기 조절　모서리 밖 회전　⌘C 복사　Delete 지우기　Enter 적용　Esc 취소</span>}
         {controls && !selection.active && <span>← →　컷 이동</span>}
         {latest && !selection.active && <span>사각 선택이나 올가미로 다른 컷에서 색을 바꿀 범위를 정할 수 있습니다.</span>}
-        {tool === 'fill' && s.stack && !latest && <span>고른 레이어만 채웁니다. 빈 레이어는 전체가 칠해집니다.</span>}
+        {tool === 'fill' && s.stack && !latest && <span>{allLines ? '보이는 선 안쪽을 누르세요. 고른 레이어에만 칠합니다.' : '고른 레이어만 채웁니다. 빈 레이어는 전체가 칠해집니다.'}</span>}
         {!(tool === 'fill' && s.stack) && !latest && !preview && !selection.active && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
         <i />
         {frame && <span>발 X {frame.foot[0]}　Y {frame.foot[1]}</span>}

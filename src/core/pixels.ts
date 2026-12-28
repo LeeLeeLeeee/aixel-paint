@@ -308,7 +308,8 @@ export function fillRegion(
   start: number | Uint8ClampedArray,
   tolerance: number,
   color: number[],
-  opacity: number
+  opacity: number,
+  paint = data
 ) {
   const queue = new Int32Array(data.length / 4)
   const seen = new Uint8Array(queue.length)
@@ -338,16 +339,6 @@ export function fillRegion(
     const tone = background ? 1 : shade(i)
     if (!background && tone === 1 && difference(i) > tolerance) return false
     seen[p] = 2
-    // Paint behind faint matte residue so it does not punch holes in a new background.
-    const old = data[i + 3] / 255
-    const ink = background ? (1 - old) * opacity : opacity
-    const under = background ? old : (1 - opacity) * old
-    const alpha = ink + under
-    for (let j = 0; j < 4; j++) {
-      const value = Math.round(j === 3 ? 255 * alpha : (color[j] * tone * ink + data[i + j] * under) / alpha)
-      if (value !== data[i + j]) changed = true
-      data[i + j] = value
-    }
     return true
   }
   let end = 0
@@ -359,9 +350,29 @@ export function fillRegion(
     if (background) return false
     for (let p = 0; p < queue.length; p++) if (accept(p)) queue[end++] = p
   }
+  // Sampling all visible layers must never flood the empty canvas around the drawing.
+  if (paint !== data && (end === queue.length || (background && queue.subarray(0, end).some(p =>
+    p < width || p >= queue.length - width || p % width === 0 || p % width === width - 1
+  )))) return false
+  function put(i: number, amount: number, tone: number) {
+    // Paint behind faint matte residue so it does not punch holes in a new background.
+    const old = paint[i + 3] / 255
+    const ink = background ? (1 - old) * amount : amount
+    const under = background ? old : (1 - amount) * old
+    const alpha = ink + under
+    for (let j = 0; j < 4; j++) {
+      const value = Math.round(j === 3 ? 255 * alpha : (color[j] * tone * ink + paint[i + j] * under) / alpha)
+      if (value !== paint[i + j]) changed = true
+      paint[i + j] = value
+    }
+  }
+  for (let n = 0; n < end; n++) {
+    const i = 4 * queue[n]
+    put(i, opacity, background ? 1 : shade(i))
+  }
   if (!changed) return false
   // Fill beneath the antialiased edge of matching pen ink, without entering the outline.
-  if (background && tolerance) {
+  if (background && tolerance && paint === data) {
     for (let p = 0; p < seen.length; p++) {
       if (seen[p] !== 1) continue
       const i = p * 4
@@ -408,7 +419,8 @@ export function fillRegion(
     }
     for (let p = 0; p < blend.length; p++) {
       if (!blend[p]) continue
-      for (let j = 0; j < 3; j++) data[4 * p + j] += ((opacity * blend[p]) / 255) * (color[j] - seed[j])
+      if (paint !== data) put(4 * p, opacity * blend[p] / 255, 1)
+      else for (let j = 0; j < 3; j++) data[4 * p + j] += ((opacity * blend[p]) / 255) * (color[j] - seed[j])
     }
   }
   return true

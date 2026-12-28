@@ -59,3 +59,16 @@ it('keeps the old color outside a lasso, including holes and cuts with different
   limitFill(next, before, 4, { x: -1, y: 0, w: 3, h: 2, mask })
   expect([...next]).toEqual([1, 0, 3, 4, 0, 6, 7, 8, 9, 10, 11, 12])
 })
+it('reads the visible outline but writes only the chosen layer', () => {
+  const lines = new Uint8ClampedArray(5 * 5 * 4)
+  for (const i of [7, 11, 13, 17]) lines[i * 4 + 3] = 255
+  const paint = new Uint8ClampedArray(lines.length)
+  expect(fillRegion(lines, 5, 0, 20, [220, 20, 20], 1, paint)).toBe(false)
+  expect(paint.some(Boolean)).toBe(false)
+  expect(fillRegion(lines, 5, 12, 20, [220, 20, 20], 1, paint)).toBe(true)
+  expect(lines[51]).toBe(0)
+  expect([...paint.slice(48, 52)]).toEqual([220, 20, 20, 255])
+  expect(paint[47]).toBe(0)
+  lines.fill(255)
+  expect(fillRegion(lines, 5, 12, 20, [90, 80, 70], 1, paint)).toBe(false)
+})
