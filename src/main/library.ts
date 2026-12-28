@@ -75,7 +75,7 @@ export function libraryInfo(root: string) {
 export function readWork(raw: unknown) {
   if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
     if (
-      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4) ||
+      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5) ||
       !('drawing' in raw)
     )
       throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
@@ -379,7 +379,7 @@ export class Work {
       this.known.add(key)
     }
     doc.revision++
-    const next = JSON.stringify({ schemaVersion: 4, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: 5, drawing: doc })
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next

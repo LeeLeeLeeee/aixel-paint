@@ -129,8 +129,8 @@ it('opens a versionless work and checks the version before reading a newer drawi
   expect(old.open().doc).toEqual(doc)
   old.save(doc, {}, bytes)
   old.close()
-  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 4, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 5, drawing: doc }))
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
+  writeFileSync(file, JSON.stringify({ schemaVersion: 6, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -256,6 +256,7 @@ it('opens the single jump from version 2 with the same base, motion and cut iden
     motions: [{ kind: 'jump', id: jump.id, frames }]
   })
   expect(readWork({ schemaVersion: 3, drawing: got })).toEqual(got)
+  expect(readWork({ schemaVersion: 4, drawing: got })).toEqual(got)
 })
 
 it('keeps one screen of landscape and lists layer hashes only inside asset.json', () => {
@@ -441,4 +442,49 @@ it('fits the chosen item length inside every floating frame', () => {
     return rows[0]
   })
   expect(Math.max(...tops) - Math.min(...tops)).toBe(15)
+})
+
+it('keeps combat cut ids when moving the strike, and exports only attack intents', () => {
+  const { work, doc, bytes, dir } = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 2]
+  doc.placement = undefined
+  const durations = [60, 140, 30, 100, 60, 70]
+  const cuts = () =>
+    durations.map((ms) => ({ id: randomUUID(), image: randomUUID(), foot: [1, 2] as [number, number], ms }))
+  const attack = { kind: 'attack' as const, id: randomUUID(), scale: 100, frames: cuts(), strike: 3 }
+  doc.motions.push(
+    attack,
+    { kind: 'hit', id: randomUUID(), scale: 100, frames: cuts() },
+    { kind: 'defeat', id: randomUUID(), scale: 100, frames: cuts() }
+  )
+  const images = Object.fromEntries(doc.motions.flatMap((m) => m.frames.map((f) => [f.image, bytes])))
+  const read = (name: string) => JSON.parse(readFileSync(join(dir, name + '.json'), 'utf8')).motions
+  doc.revision = work.save(doc, images, bytes)
+  work.send(doc.revision)
+  const first = read('export')
+  const sent = read('asset')
+  expect(sent.공격).toMatchObject({
+    loop: false,
+    durations,
+    frameIntents: ['준비', '준비', '준비', '타격', '거두기', '거두기'].map((intent) => ({
+      intent,
+      next: '다음'
+    }))
+  })
+  for (const m of [sent.맞기, sent.쓰러지기]) {
+    expect(m).toMatchObject({ loop: false, frameCount: 6 })
+    expect(m).not.toHaveProperty('frameIntents')
+    expect(m).not.toHaveProperty('strides')
+  }
+  attack.strike = 2
+  attack.frames[2].ms = 40
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  expect(read('export')).toEqual(first)
+  expect(read('asset').공격.frameIntents[2].intent).toBe('타격')
+  expect(read('asset').공격.durations[2]).toBe(40)
+  attack.strike = 6
+  expect(() => work.save(doc, {}, bytes)).toThrow()
+  work.close()
 })

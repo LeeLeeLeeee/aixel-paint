@@ -5,8 +5,8 @@
 
 .motion{display:flex;flex-direction:column;min-height:0;flex:1}
 .motion .layout{grid-template-columns:234px minmax(0,1fr) 270px}
-.motion aside{padding:14px 18px}
-.motion .baseFoot{height:clamp(116px,19vh,190px);max-width:100%;margin:auto;position:relative}
+.motion aside{padding:10px 18px}
+.motion .baseFoot{height:clamp(116px,17vh,190px);max-width:100%;margin:auto;position:relative}
 .motion .baseFoot canvas{height:100%;padding:0}
 .motion p{line-height:1.45;margin:10px 0}
 .motion input{width:55px;padding:7px 3px;text-align:center;border-radius:6px;border:none;background:#f1eadd}
@@ -45,3 +45,7 @@
 @container (max-width:108px){.cells canvas{display:none}}
 .actions{display:flex;gap:4px}
 .actions button[aria-pressed=true]{background:#d8f1e9;color:#107b6d;font-weight:bold}
+.makeJump input{width:100%;text-align:left;padding:8px;border:1px solid #decfbc;border-radius:6px}
+.strike{color:#a53220}
+.strike select{background:#ffe5d6;color:inherit;font-weight:bold}
+.impact{color:white;background:#ba462e;padding:2px 7px;border-radius:6px}

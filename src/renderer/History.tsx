@@ -1,3 +1,4 @@
+import { motionNames } from '../shared/model'
 import { useEffect, useState } from 'react'
 import type { ArtKind, Entry, ArtResult } from '../shared/model'
 import { message } from './session'
@@ -58,7 +59,7 @@ export function History({
       }}
     >
       <option value="">
-        받은 {kind === 'edit' ? '제안' : motion === 'walk' ? '걷기' : kind === 'sheet' ? '점프' : '시안'} 다시
+        받은 {kind === 'edit' ? '제안' : kind === 'sheet' ? motionNames[motion ?? 'jump'] : '시안'} 다시
         보기 · {items.length}
       </option>
       {items.map((m) => (

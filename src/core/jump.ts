@@ -81,6 +81,42 @@ export function misalignment(jump: Jump, marks: ReturnType<typeof landmarks>[], 
   return { ground, air }
 }
 
+// A swing may reach a few pixels past the cut. Slide a whole run of ink only
+// if it fits between two clear columns inside its own cell.
+export function fitSwings(data: Uint8ClampedArray, width: number) {
+  const columns = 3
+  const pixels = new Uint32Array(data.buffer, data.byteOffset, data.length / 4)
+  const span = Math.floor(width / columns),
+    inset = Math.ceil(span / 100)
+  for (let row = 0; row < 2; row++) {
+    const top = Math.round((row * pixels.length) / width / 2) * width
+    const bottom = Math.round(((row + 1) * pixels.length) / width / 2) * width
+    const ink = new Uint8Array(width)
+    for (let p = top; p < bottom; p++) if (data[4 * p + 3] > 8) ink[p % width] = 1
+    for (let x = 0; x < width; x++) {
+      if (!ink[x]) continue
+      const left = x
+      while (ink[x]) x++
+      const column = Math.floor(((left + x) * columns) / (2 * width))
+      const start = Math.round((column * width) / columns)
+      const over = left < start ? start - left : x - start - span
+      if (left === 0 || x === width || over <= 0 || over > span / 10 || x - left > span - 2 * inset) continue
+      const dx = (left < start ? 1 : -1) * (over + inset)
+      const edge = dx > 0 ? x : left
+      const gap = dx > 0 ? ink.subarray(edge, edge + dx + 1) : ink.subarray(edge + dx - 1, edge)
+      if (gap.some(Boolean)) continue
+      for (let p = top; p < bottom; p += width) {
+        pixels.copyWithin(p + left + dx, p + left, p + x)
+        if (dx > 0) pixels.fill(0, p + left, p + left + dx)
+        else pixels.fill(0, p + x + dx, p + x)
+      }
+      ink.fill(0, left, x)
+      ink.fill(1, left + dx, x + dx)
+      x = Math.max(x, x + dx)
+    }
+  }
+}
+
 // Clear what reaches over from the next pose. A shape that lies mostly in one cell belongs to it.
 // Poses that touch cannot be told apart, so they stay cut at the line.
 export function clearNeighbours(data: Uint8ClampedArray, width: number, columns: number) {

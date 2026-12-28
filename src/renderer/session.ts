@@ -109,7 +109,7 @@ export class Session {
     motion.frames.forEach((f, i) => {
       this.images[f.image] = frames[i]
     })
-    this.select(this.active === 'jump' ? 2 : 0)
+    this.select(motion.kind === 'attack' ? motion.strike : motion.kind === 'jump' ? 2 : 0)
     this.changed()
   }
   private saved = new Set<string>()

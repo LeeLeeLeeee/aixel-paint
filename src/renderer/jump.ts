@@ -1,10 +1,11 @@
 import { canvas, decode, type Session } from './session'
-import { clearNeighbours, landmarks, timings, walkMark, walkSteps } from '../core/jump'
+import { clearNeighbours, fitSwings, landmarks, timings, walkMark, walkSteps } from '../core/jump'
 import { clearDraftHaze } from '../core/pixels'
 
 export async function useSheet(s: Session, bytes: Uint8Array) {
   const source = await decode(bytes)
-  const walk = s.active === 'walk',
+  const kind = s.active,
+    walk = kind === 'walk',
     cols = walk ? 4 : 3
   const sw = source.width / cols,
     sh = source.height / 2
@@ -12,16 +13,17 @@ export async function useSheet(s: Session, bytes: Uint8Array) {
     throw Error(
       walk
         ? '가로 네 칸, 세로 두 칸인 걷기 그림이 필요합니다.'
-        : '가로 세 칸, 세로 두 칸인 점프 그림이 필요합니다.'
+        : '가로 세 칸, 세로 두 칸인 동작 그림이 필요합니다.'
     )
   const ctx = source.getContext('2d')!
   const all = ctx.getImageData(0, 0, source.width, source.height)
   clearDraftHaze(all.data, source.width)
+  if (kind === 'attack') fitSwings(all.data, source.width)
   clearNeighbours(all.data, source.width, cols)
   ctx.putImageData(all, 0, 0)
   const { width: w, height: h, outputWidth, outputHeight } = s.doc
   const span = Math.min(w, h)
-  const frames = Array.from({ length: walk ? 8 : 5 }, (_, i) => {
+  const frames = Array.from({ length: walk ? 8 : kind === 'jump' ? 5 : 6 }, (_, i) => {
     const c = canvas(w, h)
     const pen = c.getContext('2d')!
     pen.imageSmoothingQuality = 'high'
@@ -64,22 +66,25 @@ export async function useSheet(s: Session, bytes: Uint8Array) {
     )
     return
   }
-  const jump = old?.kind === 'jump' ? old : undefined
-  s.setSheet(
-    {
-      id: jump?.id ?? crypto.randomUUID(),
-      kind: 'jump',
-      airMs: jump?.airMs ?? 780,
-      scale: jump?.scale ?? 100,
-      frames: frames.map((c, i) => ({
-        // The same five poses. Sounds the game put on a cut follow its id.
-        id: jump?.frames[i].id ?? crypto.randomUUID(),
-        image: crypto.randomUUID(),
-        foot: anchor(c),
-        ms: jump?.frames[i].ms ?? timings[i]
-      }))
-    },
-    frames,
-    ground
-  )
+  const times = {
+    jump: timings,
+    attack: [60, 140, 30, 100, 60, 70],
+    hit: [30, 40, 50, 40, 40, 40],
+    defeat: [70, 80, 90, 90, 110, 160]
+  }
+  const common = {
+    id: old?.id ?? crypto.randomUUID(),
+    scale: old?.scale ?? 100,
+    frames: frames.map((c, i) => ({
+      id: old?.frames[i].id ?? crypto.randomUUID(),
+      image: crypto.randomUUID(),
+      foot: anchor(c),
+      ms: old?.frames[i].ms ?? times[kind][i]
+    }))
+  }
+  if (kind === 'jump')
+    return s.setSheet({ ...common, kind, airMs: old?.kind === 'jump' ? old.airMs : 780 }, frames, ground)
+  if (kind === 'attack')
+    return s.setSheet({ ...common, kind, strike: old?.kind === 'attack' ? old.strike : 3 }, frames, ground)
+  s.setSheet({ ...common, kind }, frames, ground)
 }

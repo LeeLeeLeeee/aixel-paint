@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
-import { id, names, painting, type Painting } from '../shared/model'
+import { id, names, motionNames, painting, type Painting } from '../shared/model'
 import { wash } from './landscape'
 import { area } from './resize'
 
@@ -123,17 +123,23 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   }
   const specs: Record<string, object> = { 기준그림: strip('기준그림', [cell(doc.ground, 1)]) }
   for (const action of actions) {
-    const isJump = 'airMs' in action
-    const name = isJump ? '점프' : '걷기'
+    const name = motionNames[action.kind]
     const cells = action.frames.map((f) => cell(f.foot, action.scale / 100))
     motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }
     specs[name] = {
       ...strip(name, cells),
-      loop: !isJump,
+      loop: action.kind === 'walk',
       durations: action.frames.map((f) => f.ms),
-      ...(isJump
-        ? { grounded: [true, false, false, false, true] }
-        : { strides: action.frames.map((f) => Math.max(1, Math.round((f.stride * action.scale) / 100))) })
+      ...(action.kind === 'jump' && { grounded: [true, false, false, false, true] }),
+      ...(action.kind === 'walk' && {
+        strides: action.frames.map((f) => Math.max(1, Math.round((f.stride * action.scale) / 100)))
+      }),
+      ...(action.kind === 'attack' && {
+        frameIntents: action.frames.map((_, i) => ({
+          intent: i < action.strike ? '준비' : i === action.strike ? '타격' : '거두기',
+          next: '다음'
+        }))
+      })
     }
   }
   files['asset.json'] = json({ version: 1, kind: 'character', display: 'smooth', motions: specs })

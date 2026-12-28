@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { z } from 'zod'
-import { stageKind, type StageKind, id, part, type Part, type RequestArt } from '../shared/model'
+import { motionKind, stageKind, type StageKind, id, part, type Part, type RequestArt } from '../shared/model'
 
 function jumpPrompt() {
   return 'Use image_gen once. Create one sprite sheet of the EXACT character in the first reference. Exactly FIVE figures on a 1536x1024 transparent sheet in a precise THREE columns by TWO rows grid. Top row three poses, bottom row two poses directly below the first and second, leave bottom right square EMPTY. Center each complete figure in its cell, feet at 86% cell height. Same head size, eye shape, facial markings, outline thickness, outfit, bag and colors in every frame, same side view, same scale. Leave transparent margin all around EACH figure including tail. No shadows, ground, motion marks, dividers, numbers or text. First inspect the reference. Only animate the hanging features it actually has (large tail, scarf, bag or other loose accessories). Ignore all instructions for absent features. Never add them. Use strong follow-through. Make the silhouette of the tail visibly change, bending from its root, retaining markings and volume. In reading order: 1 crouched in anticipation knees compressed, tail arched high; 2 pushing off, upward stretch, hind leg extended, tail bends DOWN in a low long sweep with its tip near feet, scarf and bag lag DOWN; 3 apex legs tucked, paws high, tail fans out horizontally behind, scarf and bag float out; 4 descending, boots reaching forwards, tail bends almost VERTICAL UP with tip above head, scarf and bag lift UP; 5 landing both boots down, body squashed, tail swings low and flattens behind, scarf and bag settle.'
@@ -17,9 +17,22 @@ function walkPrompt() {
   return (
     'Use image_gen once. Transparent sprite sheet of EXACTLY the reference character WALKING in a natural seamless cycle, facing screen RIGHT in strict side profile every frame. ' +
     layout +
-    ', equally spaced square cells. No borders, text, symbols, scenery, shadows or floor. Keep the entire character including tail inside each cell. Same face, head size, costume, line width, colors. Keep hips at 57% of cell width throughout, ground baseline 86% of cell height. Brisk clear long steps, arms swing opposite legs. One boot always planted. Shade the far leg darker so it is clear which leg is leading. Read LEFT TO RIGHT. Top row: ' +
+    ', equally spaced square cells. No borders, text, symbols, scenery, shadows or floor. Keep the entire character including tail inside each cell. Same face, head size, costume, line width, colors. Keep hips at 57% of cell width throughout, ground baseline 86% of cell height. Brisk clear long steps, arms swing opposite legs. One foot always planted. Preserve bare feet if barefoot. Shade the far leg darker so it is clear which leg is leading. Read LEFT TO RIGHT. Top row: ' +
     half +
-    'Bottom row: repeat these exact phases but REVERSE leg and arm roles. Far dark boot now reaches ahead first, near bright boot behind. Still face right. Final pose leads into first, do not duplicate the first. Keep posture clear. If present, a large tail, scarf ends and hanging accessories MUST gently follow each step with visible delayed motion: on contacts (1,5) still lifted, on down (2,6) swing down, on passing (3,7) dip lowest, on rising (4,8) curl and lift back up, with the same attachment point. Do not let the tail touch the ground. Never add accessories.'
+    'Bottom row: repeat these exact phases but REVERSE leg and arm roles. Far dark boot now reaches ahead first, near bright boot behind. Still face right. Final pose leads into first, do not duplicate the first. Keep posture clear. If present, a large tail, clusters of berries, scarf ends and hanging accessories MUST gently follow each step with visible delayed motion: on contacts (1,5) still lifted, on down (2,6) swing down, on passing (3,7) dip lowest, on rising (4,8) curl and lift back up, with the same attachment point. Do not let the tail touch the ground. Never add accessories.'
+  )
+}
+function combatPrompt(kind: 'attack' | 'hit' | 'defeat') {
+  const poses = {
+    attack:
+      'A single quick side swing. 1 grasp the weapon at rest, 2 wind up far BACK to screen left and lean back, 3 swing underhand past the hip, 4 IMPACT: lunge right, near arm fully extended horizontally at chest level with weapon reaching farthest to the RIGHT clear of the face, 5 follow through down and bend forwards, 6 return to standing. Keep feet planted. In 2 narrow the eyes with effort, in 4 open the mouth with determination. A tail or scarf swings opposite the weapon with a slight delay. Keep at least 6% clear margin on both sides of each square including weapon tip. If swinging a worn bag, move that SAME bag in the near paw, let the strap move with it. Never duplicate it.',
+    hit: 'A single flinch from a bump from the right. 1 eyes squeeze shut, 2 recoil sharply leaning to left, 3 rock back farther eyes closed and paws up, 4 stagger, 5 straighten up, 6 recover. Keep feet on the baseline.',
+    defeat:
+      'A gentle comic faint. 1 startled, 2 knees buckle, 3 sit down suddenly, 4 tip over onto side, 5 lie on ground eyes closed, 6 settle lying down slightly squashed. Bottom of body stays at ground level. No injuries.'
+  }
+  return (
+    'Use image_gen once. Transparent 1536x1024 sprite sheet, exactly SIX complete poses of the EXACT reference character in a precise THREE column TWO row grid, reading left to right. Always face screen RIGHT. Same costume, features, colors, head size, outlines and scale across all six. Leave transparent margin inside each square around the whole silhouette including accessories. Feet at 86% height, hips centered horizontally within each cell. No symbols, lines, text, scenery, enemies, effects, floor or shadows. ' +
+    poses[kind]
   )
 }
 function backgroundPrompt(layer: Part) {
@@ -66,7 +79,7 @@ function stagePrompt(kind: StageKind) {
 const request = z.object({
   stage: z.object({ kind: stageKind, ref: z.instanceof(Uint8Array).optional() }).optional(),
   background: z.object({ part, ref: z.instanceof(Uint8Array).optional() }).optional(),
-  motion: z.object({ kind: z.enum(['walk', 'jump']), ref: z.instanceof(Uint8Array) }).optional(),
+  motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array) }).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
   edit: z.object({ cut: id, source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
@@ -143,7 +156,9 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
         : motion?.kind === 'walk'
           ? walkPrompt()
           : motion
-            ? jumpPrompt()
+            ? motion.kind === 'jump'
+              ? jumpPrompt()
+              : combatPrompt(motion.kind)
             : edit
               ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.'
               : character

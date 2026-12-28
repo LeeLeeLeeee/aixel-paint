@@ -1,5 +1,14 @@
 import { it, expect } from 'vitest'
-import { clearNeighbours, clipped, currentCut, landmarks, lengths, misalignment, timings } from '../src/core/jump'
+import {
+  clearNeighbours,
+  fitSwings,
+  clipped,
+  currentCut,
+  landmarks,
+  lengths,
+  misalignment,
+  timings
+} from '../src/core/jump'
 import type { Jump } from '../src/shared/model'
 
 function fixture(): Jump {
@@ -59,6 +68,17 @@ function cell(data: Uint8ClampedArray, i: number) {
   return out
 }
 const inked = (data: Uint8ClampedArray) => data.filter((v, i) => i % 4 === 3 && v).length
+it('fits an overhanging bag back into the pose without losing ink or covering its neighbour', () => {
+  const data = sheet([
+    [6, 120, 102, 180],
+    [106, 110, 178, 195]
+  ])
+  fitSwings(data, 300)
+  clearNeighbours(data, 300, 3)
+  expect(inked(cell(data, 3))).toBe(96 * 60)
+  expect(inked(cell(data, 4))).toBe(72 * 85)
+  expect(clipped(cell(data, 3), 100, 100)).toBe(false)
+})
 it('keeps a tail tip out of the next pose and reports the pose it was cut from', () => {
   const data = sheet([[20, 20, 80, 90], [90, 40, 180, 60]])
   clearNeighbours(data, 300, 3)
@@ -67,6 +87,7 @@ it('keeps a tail tip out of the next pose and reports the pose it was cut from',
 })
 it('reports both poses when they touch, and keeps loose pieces inside their own cell', () => {
   const touching = sheet([[20, 20, 180, 90], [210, 20, 260, 60], [270, 5, 280, 15]])
+  fitSwings(touching, 300)
   clearNeighbours(touching, 300, 3)
   expect([0, 1, 2].map((i) => clipped(cell(touching, i), 100, 100))).toEqual([true, true, false])
   expect(inked(cell(touching, 2))).toBe(50 * 40 + 100)

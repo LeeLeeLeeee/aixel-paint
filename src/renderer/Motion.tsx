@@ -3,6 +3,7 @@ import { Picture, Icon } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
 import { message, png, type Session } from './session'
+import { motionKind, motionNames } from '../shared/model'
 import { useSheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
 import './motion.css'
@@ -47,9 +48,17 @@ export function Motion({ s, check, edit, hold }: Props) {
   const d = s.doc,
     j = s.motion,
     walk = s.active === 'walk',
-    label = walk ? '걷기' : '점프'
+    label = motionNames[s.active]
   const [busy, wait] = useState(false),
     [error, fail] = useState('')
+  const [weapon, setWeapon] = useState('')
+  const prompts = {
+    walk: 'Right-facing walk cycle.',
+    jump: 'Side view, jump to the right.',
+    attack: weapon.trim() || 'Swing an item the character carries, or strike with a bare paw if none.',
+    hit: '오른쪽을 향한 채 앞에서 툭 맞아 움찔한다.',
+    defeat: '풀썩 주저앉고 맥없이 옆으로 쓰러진다.'
+  }
   async function draw(bytes?: Uint8Array) {
     wait(true)
     hold(true)
@@ -60,7 +69,7 @@ export function Motion({ s, check, edit, hold }: Props) {
         bytes ??
         (
           await window.studio.generate({
-            text: walk ? 'Right-facing walk cycle.' : 'Side view, jump to the right.',
+            text: prompts[s.active],
             motion: { kind: s.active, ref: await png(s.base) }
           })
         )[0]
@@ -74,13 +83,28 @@ export function Motion({ s, check, edit, hold }: Props) {
   }
   const request = (
     <div className="makeJump">
+      {s.active === 'attack' && !busy && (
+        <input
+          aria-label="공격 방법"
+          placeholder="예) 가방을 휘두르기"
+          maxLength={180}
+          value={weapon}
+          onChange={(e) => setWeapon(e.target.value)}
+        />
+      )}
       {busy ? (
         <Running />
       ) : (
         <button className={j ? 'hot' : 'primary'} onClick={() => void draw()}>
           <Icon name="spark" />
           {label}
-          {j ? ' 다시 그리기' : walk ? ' 여덟 컷 그리기' : ' 다섯 컷 그리기'}
+          {j
+            ? ' 다시 그리기'
+            : walk
+              ? ' 여덟 컷 그리기'
+              : s.active === 'jump'
+                ? ' 다섯 컷 그리기'
+                : ' 여섯 컷 그리기'}
         </button>
       )}
       <History
@@ -96,11 +120,11 @@ export function Motion({ s, check, edit, hold }: Props) {
   )
   const actions = (
     <div className="actions">
-      {(['jump', 'walk'] as const).map((key) =>
+      {motionKind.options.map((key) =>
         check && !d.motions.some((m) => m.kind === key) ? null : (
           <button key={key} disabled={busy} aria-pressed={s.active === key} onClick={() => s.choose(key)}>
             {!d.motions.some((m) => m.kind === key) && s.active !== key ? '＋ ' : ''}
-            {key === 'jump' ? '점프' : '걷기'}
+            {motionNames[key]}
           </button>
         )
       )}
@@ -114,11 +138,20 @@ export function Motion({ s, check, edit, hold }: Props) {
         </div>
         <div>
           {actions}
-          <h1>오른쪽으로 {label}</h1>
+          <h1>
+            {walk || s.active === 'jump' ? '오른쪽으로 ' : ''}
+            {label}
+          </h1>
           <p>
             {walk
               ? '기준 그림을 보고 두 걸음을 반복하는 여덟 자세를 그립니다.'
-              : '기준 그림을 보고 준비부터 착지까지 다섯 자세를 그립니다.'}
+              : s.active === 'jump'
+                ? '기준 그림을 보고 준비부터 착지까지 다섯 자세를 그립니다.'
+                : s.active === 'attack'
+                  ? '어떻게 공격할지 적어 주세요. 그림을 받은 뒤 타격 컷을 고릅니다.'
+                  : s.active === 'hit'
+                    ? '앞에서 맞고 움찔한 뒤 제자리로 돌아옵니다.'
+                    : '비틀거리다가 옆으로 쓰러집니다.'}
           </p>
           {request}
         </div>
@@ -148,9 +181,19 @@ function Timeline({
 }: Props & { actions: React.ReactNode; disabled: boolean; request: React.ReactNode }) {
   const { doc: d } = s,
     j = s.motion!,
-    walk = 'airMs' in j ? undefined : j,
-    namesForMotion = walk ? ['디딤', '낮춤', '모음', '들기', '반대 디딤', '낮춤', '모음', '들기'] : names,
-    label = walk ? '걷기' : '점프',
+    walk = j.kind === 'walk' ? j : undefined,
+    jump = j.kind === 'jump',
+    combat = !walk && !jump,
+    namesForMotion = walk
+      ? ['디딤', '낮춤', '모음', '들기', '반대 디딤', '낮춤', '모음', '들기']
+      : jump
+        ? names
+        : j.kind === 'attack'
+          ? j.frames.map((_, i) => (i === j.strike ? '타격' : i < j.strike ? '준비' : '거두기'))
+          : j.kind === 'hit'
+            ? ['움찔', '밀림', '반동', '버팀', '회복', '복귀']
+            : ['움찔', '휘청', '주저앉기', '기울기', '넘어짐', '끝'],
+    label = motionNames[j.kind],
     { frames } = j,
     w = d.outputWidth,
     h = d.outputHeight
@@ -166,8 +209,13 @@ function Timeline({
   const game = check || !work
   const strides = walk?.frames.map((f) => Math.max(1, Math.round((f.stride * j.scale) / 100)))
   const distance = strides?.reduce((a, b) => a + b, 0) ?? 0
-  const durations = 'airMs' in j ? lengths(j, game) : strides!.map((n) => (n * 1000) / distance)
-  const skip = check && !walk
+  const durations =
+    'airMs' in j
+      ? lengths(j, game)
+      : strides
+        ? strides.map((n) => (n * 1000) / distance)
+        : frames.map((f) => f.ms)
+  const skip = check && jump
   const sum = (end: number) => Math.round(durations.slice(0, end).reduce((a, b) => a + b, 0))
   const total = sum(frames.length)
   const index = playing ? currentCut(durations, elapsed) : Math.max(skip ? 1 : 0, s.selected)
@@ -238,12 +286,12 @@ function Timeline({
   const imageIds = frames.map((f) => f.image).join()
   const marks = useMemo(
     () =>
-      walk
+      !jump
         ? []
         : s.frames.map((c) =>
             landmarks(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, w, h)
           ),
-    [imageIds, w, h, walk]
+    [imageIds, w, h, jump]
   )
   const { ground, air } = 'airMs' in j ? misalignment(j, marks, w, h) : { ground: false, air: [] }
   const cropped = useMemo(
@@ -254,29 +302,67 @@ function Timeline({
     [imageIds]
   )
   const target = d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정 · 공용 보관함'
-  const clock = !('airMs' in j) ? (
-    <>
-      <h3>걸음에 맞는 속도 · {distance} px/초</h3>
-      <p>1초에 두 걸음입니다. 게임에서 더 느리면 발이 밀려 보이고, 빠르면 종종걸음이 됩니다.</p>
-      <small>게임의 이동 속도는 바뀌지 않습니다.</small>
-    </>
-  ) : (
-    <>
-      <h3>게임에서 뛰는 시간</h3>
-      <div className="row">
-        <NumberBox
-          label="게임에서 뛰는 시간"
-          value={j.airMs}
-          min={1}
-          max={10000}
-          set={(v) => change(() => (j.airMs = v))}
-        />{' '}
-        ms <small>미리 보기용</small>
-      </div>
-      <p>게임은 오르내리는 속도에 따라 2~4컷을 고릅니다. 여기서는 세 컷을 같은 길이로 보여 줍니다.</p>
-      <p>제자리에 착지하면 마지막 컷을 {frames[4].ms} ms 보여 줍니다.</p>
-    </>
-  )
+  const clock =
+    j.kind !== 'jump' && j.kind !== 'walk' ? (
+      <>
+        {j.kind === 'attack' && (
+          <div className="row strike">
+            <b>타격 컷</b>
+            <i />
+            {check ? (
+              <strong>{j.strike + 1}번째</strong>
+            ) : (
+              <select
+                aria-label="타격 컷"
+                value={j.strike}
+                onChange={(e) => {
+                  const next = Number(e.target.value)
+                  change(() => (j.strike = next))
+                  pick(next)
+                }}
+              >
+                {frames.map((f, i) => (
+                  <option key={f.id} value={i}>
+                    {i + 1}번째
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+        <p>
+          그림 전체 <b>{total} ms</b>
+        </p>
+        {j.kind === 'attack' && (
+          <>
+            <b>다시 공격까지 {Math.max(600, total + 180)} ms (어림)</b>
+            <p>게임의 기본 스킬 기준입니다. 타격 정지와 스킬 설정에 따라 달라집니다.</p>
+          </>
+        )}
+      </>
+    ) : j.kind === 'walk' ? (
+      <>
+        <h3>걸음에 맞는 속도 · {distance} px/초</h3>
+        <p>1초에 두 걸음입니다. 게임에서 더 느리면 발이 밀려 보이고, 빠르면 종종걸음이 됩니다.</p>
+        <small>게임의 이동 속도는 바뀌지 않습니다.</small>
+      </>
+    ) : (
+      <>
+        <h3>게임에서 뛰는 시간</h3>
+        <div className="row">
+          <NumberBox
+            label="게임에서 뛰는 시간"
+            value={j.airMs}
+            min={1}
+            max={10000}
+            set={(v) => change(() => (j.airMs = v))}
+          />{' '}
+          ms <small>미리 보기용</small>
+        </div>
+        <p>게임은 오르내리는 속도에 따라 2~4컷을 고릅니다. 여기서는 세 컷을 같은 길이로 보여 줍니다.</p>
+        <p>제자리에 착지하면 마지막 컷을 {frames[4].ms} ms 보여 줍니다.</p>
+      </>
+    )
   return (
     <div className="motion">
       <div className="layout">
@@ -404,9 +490,7 @@ function Timeline({
               <b>{target}</b>
               <p>
                 캐릭터 · 기준 그림
-                {d.motions.map(
-                  (m) => ' · ' + (m.kind === 'jump' ? '점프' : '걷기') + ' ' + m.frames.length + '컷'
-                )}
+                {d.motions.map((m) => ' · ' + motionNames[m.kind] + ' ' + m.frames.length + '컷')}
               </p>
               <hr />
               {clock}
@@ -462,9 +546,9 @@ function Timeline({
                     px
                   </div>
                 )}
-                {!walk && (!game || index === 4) && (
+                {!walk && (combat || !game || index === 4) && (
                   <div className="row">
-                    {index === 4 ? '착지 길이' : '작업용 길이'}
+                    {combat ? '컷 길이' : index === 4 ? '착지 길이' : '작업용 길이'}
                     <i />
                     <NumberBox
                       label="컷 길이"
@@ -515,8 +599,8 @@ function Timeline({
           )}
           {!!cropped.length && (
             <p className="warn">
-              {cropped.map((i) => i + 1 + '번째 ' + namesForMotion[i]).join(', ')} 그림이 칸 끝에서 잘렸습니다. 컷을
-              고치거나 {label}를 다시 그려 주세요.
+              {cropped.map((i) => i + 1 + '번째 ' + namesForMotion[i]).join(', ')} 그림이 칸 끝에서
+              잘렸습니다. 컷을 고치거나 {label}를 다시 그려 주세요.
             </p>
           )}
           {ground && <p className="warn">준비와 착지의 발이 어긋납니다. 발 위치를 맞춰 주세요.</p>}
@@ -553,7 +637,7 @@ function Timeline({
           <button aria-pressed={repeat} onClick={() => loop(!repeat)}>
             반복
           </button>
-          {!check && !walk && (
+          {!check && jump && (
             <select
               aria-label="재생 방식"
               value={game ? 'game' : 'work'}
@@ -570,7 +654,7 @@ function Timeline({
           {walk ? (
             <small>컷마다 이동하는 거리 · 배율 적용</small>
           ) : (
-            !check && <small>착지 컷의 오른쪽 끝을 끌어 길이 조절</small>
+            !check && <small>{combat ? '각 컷' : '착지 컷'}의 오른쪽 끝을 끌어 길이 조절</small>
           )}
         </div>
         <div className="cells">
@@ -584,17 +668,21 @@ function Timeline({
             >
               <Image source={s.frames[i]} height={150} />
               <span>
-                {namesForMotion[i]}
+                {j.kind === 'attack' && i === j.strike ? (
+                  <strong className="impact">타격</strong>
+                ) : (
+                  namesForMotion[i]
+                )}
                 <br />
                 {strides
                   ? strides[i] + ' px'
-                  : game && i < 4
+                  : jump && game && i < 4
                     ? i === 0
                       ? '게임에서 생략'
                       : '속도에 따라'
                     : frame.ms + ' ms'}
               </span>
-              {!walk && !check && i === 4 && (
+              {!walk && !check && (combat || i === 4) && (
                 <em
                   title={i + 1 + '컷 길이 조절'}
                   onPointerDown={(e) => {

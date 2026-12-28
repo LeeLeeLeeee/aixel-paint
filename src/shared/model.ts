@@ -29,7 +29,12 @@ const jump=z.object({
 const walk=jump.omit({airMs:true}).extend({
   kind:z.literal("walk"),frames:z.array(cut.extend({stride:z.number().int().min(1).max(4096)})).length(8)
 })
-const motion=z.discriminatedUnion('kind',[jump,walk])
+const six=jump.omit({airMs:true}).extend({frames:z.array(cut).length(6)})
+const attack=six.extend({kind:z.literal('attack'),strike:z.number().int().min(0).max(5)})
+const reaction=six.extend({kind:z.enum(['hit','defeat'])})
+const motion=z.discriminatedUnion('kind',[jump,walk,attack,reaction])
+export const motionKind=z.enum(['jump','walk','attack','hit','defeat'])
+export const motionNames={jump:'점프',walk:'걷기',attack:'공격',hit:'맞기',defeat:'쓰러지기'}
 export type MotionData=z.infer<typeof motion>
 export type Jump=z.infer<typeof jump>
 export const part=z.enum(['sky','hills','trees','land'])
@@ -98,6 +103,6 @@ declare global {
 
 export const archiveKind=z.enum(['prop','character','sheet','edit','background',...stageKind.options])
 export type ArtKind=z.infer<typeof archiveKind>
-export const entry=z.object({id,kind:archiveKind,reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:z.enum(['walk','jump']).optional(),cut:id.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
+export const entry=z.object({id,kind:archiveKind,reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
 export type Entry=z.infer<typeof entry>
 export type ArtResult={pictures:Uint8Array[];edit?:{source:Uint8Array;mask:Uint8Array}}
