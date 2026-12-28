@@ -17,7 +17,7 @@ process.stdin.on('end', () => {
   }
   const wait = text.includes('중지') ? 30000 : edit ? 1500 : 500
   setTimeout(() => {
-    const files = ['도토리 우체통', '우편배달부 보리', '숲길']
+    const files = ['도토리 우체통', '바다빛 우체통', '꿀빛 우체통']
     if (text.includes('두 장')) files.pop()
     if (edit) {
       const [source, mask] = process.argv.flatMap((v, i) => (v === '-i' ? [process.argv[i + 1]] : []))

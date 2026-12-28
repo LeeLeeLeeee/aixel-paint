@@ -24,3 +24,26 @@ export function clearBackground(data: Uint8ClampedArray, width: number, start: n
   }
   return end
 }
+
+// Canvas RGBA uses one 32-bit word per pixel. Compare whole words without assuming a channel order.
+export function selectedChanges(
+  base: Uint32Array,
+  current: Uint32Array,
+  proposal: Uint32Array,
+  mask: Uint8ClampedArray,
+  preferAI: boolean
+) {
+  const pixels = current.slice()
+  let conflicts = 0,
+    changed = 0
+  for (let i = 0; i < pixels.length; i++) {
+    if (mask[i * 4 + 3] < 128 || proposal[i] === base[i] || proposal[i] === current[i]) continue
+    if (current[i] !== base[i]) {
+      conflicts++
+      if (!preferAI) continue
+    }
+    pixels[i] = proposal[i]
+    changed++
+  }
+  return { pixels, conflicts, changed }
+}

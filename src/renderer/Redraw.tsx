@@ -1,0 +1,175 @@
+import { useMemo, useRef, useState } from 'react'
+import { canvas, decode, message, png, type Session } from './session'
+import { selectedChanges } from '../core/pixels'
+import { Running } from './Running'
+
+function read(c: HTMLCanvasElement) {
+  return c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+}
+type Answer = { base: HTMLCanvasElement; proposal: HTMLCanvasElement; mask: Uint8ClampedArray }
+export function useRedraw(s: Session, brush: () => void) {
+  const { picture } = s,
+    { width, height } = picture
+  const cancelled = useRef(false)
+  const layer = useRef<HTMLCanvasElement>(null)
+  const [text, write] = useState(''),
+    [error, fail] = useState('')
+  const [busy, wait] = useState(false),
+    [answer, set] = useState<Answer>()
+  const [pick, choose] = useState<'mine' | 'ai'>(),
+    [split, slide] = useState(50)
+  const [size, resize] = useState(84)
+  const [marked, mark] = useState(false)
+  function clear() {
+    layer.current!.getContext('2d')!.clearRect(0, 0, width, height)
+    mark(false)
+    fail('')
+  }
+  async function submit() {
+    const mask = read(layer.current!)
+    const selection = canvas(width, height)
+    const binary = new ImageData(width, height)
+    let count = 0
+    for (let i = 0; i < mask.length; i += 4) {
+      const inside = mask[i + 3] >= 128
+      if (inside) count++
+      binary.data.fill(inside ? 255 : 0, i, i + 3)
+      binary.data[i + 3] = 255
+    }
+    if (!count) {
+      fail('먼저 바꿀 곳을 칠해 주세요.')
+      return
+    }
+    selection.getContext('2d')!.putImageData(binary, 0, 0)
+    cancelled.current = false
+    wait(true)
+    fail('')
+    choose(undefined)
+    slide(50)
+    brush()
+    try {
+      const [source, stencil] = await Promise.all([png(picture), png(selection)])
+      if (cancelled.current) throw Error('그리기를 멈췄습니다.')
+      const [bytes] = await window.studio.generate({ text, edit: { source, mask: stencil } })
+      const generated = await decode(bytes)
+      if (cancelled.current) throw Error('그리기를 멈췄습니다.')
+      set({ base: picture, proposal: canvas(width, height, generated), mask })
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      wait(false)
+    }
+  }
+  const result = useMemo(() => {
+    if (!answer) return
+    const words = (c: HTMLCanvasElement) => new Uint32Array(read(c).buffer)
+    const merged = selectedChanges(
+      words(answer.base),
+      words(picture),
+      words(answer.proposal),
+      answer.mask,
+      pick === 'ai'
+    )
+    const next = canvas(width, height)
+    next
+      .getContext('2d')!
+      .putImageData(new ImageData(new Uint8ClampedArray(merged.pixels.buffer), width, height), 0, 0)
+    return { changed: merged.changed, conflicts: merged.conflicts, next }
+  }, [answer, picture, pick, width, height])
+  function dismiss() {
+    clear()
+    set(undefined)
+    write('')
+    brush()
+  }
+  const blocked = s.doc.layers[0].locked || !s.doc.layers[0].visible
+  const panel = (
+    <div className="edit">
+      <h3>칠한 곳만 다시 그리기</h3>
+      {busy ? (
+        <>
+          <Running
+            onStop={() => {
+              cancelled.current = true
+            }}
+          />
+          <p>기다리는 동안 손으로 그려도 됩니다. 겹친 곳은 나중에 고릅니다.</p>
+        </>
+      ) : result ? (
+        <>
+          <p>{text}</p>
+          <hr />
+          <h3>전후 비교</h3>
+          <p>
+            현재 그림
+            <i />
+            제안 적용
+          </p>
+          <input type="range" aria-label="전후 비교" value={split} onChange={(e) => slide(+e.target.value)} />
+          <b>✓ 선택 밖 변경 없음</b>
+          <p>바뀔 곳 {result.changed.toLocaleString()}픽셀</p>
+          {result.conflicts > 0 && (
+            <>
+              <p role="alert">
+                손으로 고친 {result.conflicts.toLocaleString()}픽셀이 겹칩니다. 어느 쪽을 남길까요?
+              </p>
+              <div className="row">
+                <button className={pick === 'mine' ? 'hot' : ''} onClick={() => choose('mine')}>
+                  내 그림
+                </button>
+                <button className={pick === 'ai' ? 'hot' : ''} onClick={() => choose('ai')}>
+                  AI 그림
+                </button>
+              </div>
+            </>
+          )}
+          <hr />
+          <button
+            className="primary"
+            disabled={blocked || !result.changed || (!!result.conflicts && !pick)}
+            onClick={() => {
+              s.edit(result.next)
+              dismiss()
+            }}
+          >
+            적용하기
+          </button>
+          <button onClick={dismiss}>제안 버리기</button>
+        </>
+      ) : (
+        <>
+          <p>바꿀 곳만 칠하세요. 보라색은 그림에 남지 않습니다.</p>
+          <p>
+            붓 크기
+            <i />
+            {size} px
+          </p>
+          <input
+            type="range"
+            aria-label="범위 붓 크기"
+            min="2"
+            max="300"
+            value={size}
+            onChange={(e) => resize(+e.target.value)}
+          />
+          <button className="hot" onClick={clear} disabled={!marked}>
+            범위 지우기
+          </button>
+          <hr />
+          <h3>어떻게 바꿀까요?</h3>
+          <textarea
+            maxLength={1000}
+            placeholder="예) 뚜껑만 민트색으로 바꿔 줘"
+            value={text}
+            onChange={(e) => write(e.target.value)}
+          />
+          <p>{marked ? '그림과 선택 범위를 Codex에 보냅니다.' : '먼저 바꿀 곳을 칠해 주세요.'}</p>
+          <button className="primary" disabled={!marked || !text.trim() || blocked} onClick={submit}>
+            {error ? '다시 부탁하기' : 'AI로 다시 그리기'}
+          </button>
+        </>
+      )}
+    </div>
+  )
+  return { layer, busy, result, panel, error, size, mark, split }
+}

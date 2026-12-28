@@ -1,23 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { decode, message } from './session'
 import { Picture, Icon } from './Draw'
 import type { Profile } from '../shared/model'
-export function Running() {
-  const [seconds, set] = useState(0)
-  useEffect(() => {
-    const start = Date.now(),
-      id = setInterval(() => set(Math.floor((Date.now() - start) / 1000)), 500)
-    return () => clearInterval(id)
-  }, [])
-  return (
-    <div className="row">
-      <b>그리는 중 · {seconds}초</b>
-      <button className="hot" onClick={() => window.studio.stop()}>
-        멈추기
-      </button>
-    </div>
-  )
-}
+import { Running } from './Running'
 type Draft = { bytes: Uint8Array; picture: HTMLCanvasElement }
 export function Start({
   create,
