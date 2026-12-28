@@ -24,7 +24,7 @@ import {
   type ArtKind,
   motionFrames,
   readyMotions,
-  imagesOf,
+  drawingTargets, imagesOf,
   id,
   painting, migrateViews,
   profile,
@@ -78,7 +78,7 @@ export function libraryInfo(root: string) {
 export function readWork(raw: unknown) {
   if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
     if (
-      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6 && raw.schemaVersion !== 7 && raw.schemaVersion !== 8 && raw.schemaVersion !== 9 && raw.schemaVersion !== 10 && raw.schemaVersion !== 11) ||
+      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6 && raw.schemaVersion !== 7 && raw.schemaVersion !== 8 && raw.schemaVersion !== 9 && raw.schemaVersion !== 10 && raw.schemaVersion !== 11 && raw.schemaVersion !== 12) ||
       !('drawing' in raw)
     )
       throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
@@ -302,7 +302,7 @@ export class Work {
     }
   }
 
-  send(revision: number) {
+  private savedDrawing(revision: number) {
     const doc = readWork(JSON.parse(this.last))
     if (doc.revision !== revision || readFileSync(join(this.dir, 'work.json'), 'utf8') !== this.last)
       throw Error('저장된 그림이 바뀌었습니다. 다시 열어 주세요.')
@@ -311,6 +311,28 @@ export class Work {
       if (!lstatSync(file).isFile()) throw Error('그림 파일을 확인해 주세요.')
       return readFileSync(file)
     }
+    return { doc, read }
+  }
+
+  flatten(revision: number) {
+    const { doc, read } = this.savedDrawing(revision)
+    delete doc.stacks
+    doc.id = randomUUID()
+    doc.revision = 0
+    doc.name = doc.name.slice(0, 74) + ' 합친 사본'
+    const pictures = Object.fromEntries([...imagesOf(doc)].map(key => [key, read(key)]))
+    const thumb = read('thumb')
+    const copy = new Work(this.root, doc.id, true)
+    try {
+      copy.save(doc, pictures, thumb)
+      return doc.id
+    } finally {
+      copy.close()
+    }
+  }
+
+  send(revision: number) {
+    const { doc, read } = this.savedDrawing(revision)
     const spec = doc.stage
     if (spec?.kind === 'platform') {
       const src = read(doc.layers[0].image)
@@ -384,10 +406,15 @@ export class Work {
     if (doc.revision !== (prev?.revision ?? 0) || (prev && doc.original !== prev.original))
       throw Error('원본이나 저장 순서가 달라졌습니다.')
     const cuts = motionFrames(doc)
+    const owners = new Map<string, string>()
+    for (const target of drawingTargets(doc)) {
+      for (const layer of doc.stacks?.[target.id] ?? []) owners.set(layer.image, target.image)
+    }
     for (const key of imagesOf(doc)) {
       if (this.known.has(key)) continue
-      const part = doc.ui && piece.options.find(k => doc.ui?.parts[k]?.image === key)
-      const { width, height } = part ? {width:dimensions[part][0], height:dimensions[part][1]} : padded(doc, cuts.find(f => f.image === key)?.pad)
+      const owner = owners.get(key) ?? key
+      const part = doc.ui && piece.options.find(k => doc.ui?.parts[k]?.image === owner)
+      const { width, height } = part ? {width:dimensions[part][0], height:dimensions[part][1]} : padded(doc, cuts.find(f => f.image === owner)?.pad)
       const data = Buffer.from(pictures[key])
       if (
         data.readUInt32BE(0) !== 0x89504e47 ||
@@ -401,7 +428,7 @@ export class Work {
     }
     doc.revision++
     const stretch = doc.ui && Object.values(doc.ui.parts).some(p => p?.stretch)
-    const next = JSON.stringify({ schemaVersion: doc.turn ? (doc.game?.camera === 'quarter' ? 11 : 10) : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: doc.stacks ? 12 : doc.turn ? (doc.game?.camera === 'quarter' ? 11 : 10) : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next

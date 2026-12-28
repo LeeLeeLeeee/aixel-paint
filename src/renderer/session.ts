@@ -25,6 +25,8 @@ export async function decode(bytes: Uint8Array) {
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
 type Action = MotionData['kind']
 type Snapshot = {
+  stacks: Painting['stacks']
+  picked: Record<string, string>
   dir: Facing
   turn: Painting['turn']
   ui: Painting['ui']
@@ -99,6 +101,7 @@ export class Session {
     this.selected = this.motion ? 0 : -1
     this.notify()
   }
+  picked: Record<string, string> = {}
   selected = -1
   uiKey:Piece='bubble'
   get selectedPiece(){return this.doc.ui?.parts[this.uiKey]}
@@ -173,6 +176,7 @@ export class Session {
   }
   private snapshot(): Snapshot {
     return {
+      stacks: structuredClone(this.doc.stacks), picked: { ...this.picked },
       dir: this.dir, turn: structuredClone(this.doc.turn),
       ui: structuredClone(this.doc.ui),
       stage: structuredClone(this.doc.stage),
@@ -225,6 +229,8 @@ export class Session {
     const now = this.doc.ui
     this.doc.ui = snapshot.ui && now ? { ...snapshot.ui, text: now.text, reference: now.reference } : snapshot.ui
     this.uiKey = piece.options.find(k => snapshot.ui?.parts[k]?.id === snapshot.cut) ?? this.uiKey
+    this.doc.stacks = snapshot.stacks
+    this.picked = snapshot.picked
     this.dir = snapshot.dir
     this.doc.turn = snapshot.turn
     this.doc.stage = snapshot.stage

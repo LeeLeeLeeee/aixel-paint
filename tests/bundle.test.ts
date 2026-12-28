@@ -131,7 +131,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 12, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 13, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -787,4 +787,30 @@ it('keeps the other three views intact when replacing a walk and mirrors only by
   doc.turn[2].motions = []
   doc.revision = work.save(doc, {}, bytes)
   expect(() => work.send(doc.revision)).toThrow('동작 하나를 네 방향 모두 그려 주세요.')
+})
+
+it('keeps hidden layer sources while exporting and copying only the composite', () => {
+  const { work, root, doc, dir, bytes } = fixture()
+  const version = (w: Work) => JSON.parse(readFileSync(join(w.dir, 'work.json'), 'utf8')).schemaVersion
+  expect(version(work)).toBe(5)
+  const image = randomUUID()
+  const ink = { ...doc.layers[0], id: randomUUID(), clip: false, opacity: 100 }
+  const star = { ...ink, id: randomUUID(), group: randomUUID(), image, visible: false, locked: true, opacity: 70 }
+  doc.stacks = { [doc.id]: [ink, star] }
+  expect(() => work.save({ ...doc, stacks: { [randomUUID()]: [ink] } }, {}, bytes)).toThrow()
+  expect(() => work.save(doc, { [image]: PNG.sync.write(new PNG({ width: 3, height: 3 })) }, bytes)).toThrow('크기')
+  doc.revision = work.save(doc, { [image]: bytes }, bytes)
+  expect(version(work)).toBe(12)
+  expect(work.open().pictures[image]).toEqual(bytes)
+  expect(() => work.flatten(1)).toThrow('바뀌었습니다')
+  const copy = new Work(root, work.flatten(doc.revision))
+  expect(version(copy)).toBe(5)
+  const flat = copy.open()
+  expect(flat.doc.stacks).toBeUndefined()
+  expect(flat.pictures).toEqual({ [doc.original]: bytes })
+  expect(work.open().doc.stacks).toEqual(doc.stacks)
+  work.send(doc.revision)
+  expect(Object.keys(JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8')).files).sort()).toEqual(['asset.json', 'prop.json', 'prop.png'])
+  copy.close()
+  work.close()
 })

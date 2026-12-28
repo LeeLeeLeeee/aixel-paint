@@ -15,6 +15,10 @@ export type Profile = z.infer<typeof profile>
 export const layer = z.object({
   name: z.string().min(1).max(80), visible: z.boolean(), locked: z.boolean(), image: id
 })
+const paintLayer = layer.extend({
+  id, group: id.optional(), opacity: z.number().int().min(0).max(100), clip: z.boolean()
+})
+export type PaintLayer = z.infer<typeof paintLayer>
 const coord=z.number().int().nonnegative()
 const placement=z.object({
   anchor:z.tuple([coord,coord]),collision:z.object({x:coord,y:coord,width:size,height:size}),
@@ -84,13 +88,32 @@ export function readyMotions(turn: View[]) {
   return { omitted, ready: kinds.size > omitted.size }
 }
 const documentShape = z.object({
+  stacks: z.record(id, z.array(paintLayer).min(1)).optional(),
   turn:z.array(view).length(4).optional(),
   kind:z.enum(['prop','character','background','stage','ui']),ui:ui.optional(),stage:stage.optional(),scene:scene.optional(),ground:foot.optional(),
   motions, id, name: z.string().trim().min(1).max(80), width: size, height: size,
   outputWidth: size, outputHeight: size, game: profile.optional(), original: id,
   placement:placement.optional(), flat:z.boolean().optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
 })
-export const painting=documentShape.refine(({turn,kind,layers,motions,game})=>{
+export function drawingTargets(doc: z.infer<typeof documentShape>) {
+  return [...(doc.turn ?? [{ id: doc.id, image: doc.layers[0].image }]),
+    ...Object.values(doc.ui?.parts ?? {}), ...motionFrames(doc)]
+}
+export const painting=documentShape.refine(doc => {
+  if (!doc.stacks) return true
+  const targets = new Set(drawingTargets(doc).map(t => t.id))
+  const ids = new Set<string>()
+  for (const [key, stack] of Object.entries(doc.stacks)) {
+    if (!targets.has(key) || stack[0].clip) return false
+    const groups = new Set<string>()
+    for (const item of stack) {
+      if (ids.has(item.id) || (item.group && groups.has(item.group))) return false
+      ids.add(item.id)
+      if (item.group) groups.add(item.group)
+    }
+  }
+  return true
+}).refine(({turn,kind,layers,motions,game})=>{
   if(!turn)return true
   if(game?.camera==='quarter' && turn.some(t=>t.flip || t.motions.some(m=>m.kind!=='walk')))return false
   return kind==='character' && !motions.length && turn[0].image===layers[0].image &&
@@ -111,12 +134,14 @@ export function migrate(raw:unknown):Painting{
   return {...doc,kind,ground,motions:[{kind:'jump',...move}]}
 }
 export type Painting = z.infer<typeof painting>
-export function motionFrames(doc:Painting){
+export function motionFrames(doc:z.infer<typeof documentShape>){
   if(doc.turn)return doc.turn.flatMap(t=>t.motions.flatMap(m=>m.frames.map(f=>f)))
   return doc.motions.flatMap(m=>m.frames.map(f=>f))
 }
 export function imagesOf(doc:Painting){
-  return new Set([...(doc.turn?.map(t=>t.image)??[]),...Object.values(doc.ui?.parts??{}).map(p=>p.image),doc.original,doc.layers[0].image,...motionFrames(doc).map(f=>f.image),...(doc.scene?.planes.flatMap(p=>p.image?[p.image]:[])??[])])
+  return new Set([...drawingTargets(doc).map(t => t.image), doc.original, doc.layers[0].image,
+    ...Object.values(doc.stacks ?? {}).flatMap(stack => stack.map(l => l.image)),
+    ...(doc.scene?.planes.flatMap(p=>p.image?[p.image]:[])??[])])
 }
 export type Layer = z.infer<typeof layer>
 export type Pictures = Record<string, Uint8Array>
@@ -137,6 +162,7 @@ export interface Studio {
   reference(id:string):Promise<Uint8Array>
   newWindow(): Promise<void>
   open(id: string): Promise<{doc: Painting; pictures: Pictures;sent:Edition|null}>
+  flatten(revision:number):Promise<string>
   send(revision:number):Promise<Edition>
   save(doc: Painting, pictures: Pictures, thumbnail: Uint8Array): Promise<number>
   leave(): Promise<void>
