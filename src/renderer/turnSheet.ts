@@ -120,7 +120,7 @@ const times = {
   defeat: [100, 100, 100, 80, 110, 240]
 }
 
-export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, moving: boolean) {
+export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, moving: boolean, keepSelection = false) {
   const kind = s.active
   if (kind === 'jump') throw Error('이 방향에 쓸 수 없는 동작입니다.')
   const attack = moving ? s.attack : undefined
@@ -185,7 +185,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
   }
   const images = cuts.map((p) => fit(p, s.doc.width, height))
   s.remember()
-  s.dir = view.dir
+  if (!keepSelection) s.dir = view.dir
   const note = noteOf(images, mist)
   s.notes = { ...s.notes, [view.dir]: note && facingLabels(s.doc.game?.camera === 'quarter')[view.dir].slice(2) + ': ' + note }
   if (moving) {
@@ -231,7 +231,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
     motion.frames.forEach((f, i) => s.replaceBottom(f, previous?.frames[i]))
     if (previous) view.motions[view.motions.indexOf(previous)] = motion
     else view.motions.push(motion)
-    s.selected = motion.kind === 'attack' ? motion.strike : 0
+    if (!keepSelection) s.selected = motion.kind === 'attack' ? motion.strike : 0
   } else {
     view.image = s.add(images[0].picture)
     s.replaceBottom(view)
@@ -242,7 +242,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
   s.changed()
 }
 
-export async function requestView(s: Session, view: View, moving: boolean, text: string) {
+export async function requestView(s: Session, view: View, moving: boolean, text: string, signal: AbortSignal) {
   const views = s.doc.turn!
   function reference(entries: { id:string; image: string }[], cols: number) {
     const c = canvas(448 * cols, 896)
@@ -265,6 +265,7 @@ export async function requestView(s: Session, view: View, moving: boolean, text:
   const first = attack && s.startFor(view)
   const beat = first ? await png(s.image(first.image)!)
     : moving && view.dir !== 's' && front ? await reference(front.frames, front.frames.length > 6 ? 4 : 3) : undefined
+  if (signal.aborted) throw Error('그리기를 멈췄습니다.')
   return window.studio.generate({
     text: text.trim() || s.doc.name,
     turn: { quarter: s.doc.game?.camera === 'quarter', dir: view.dir, walk, action, ref, beat, count, strike: attack?.strike, joined: !!first }

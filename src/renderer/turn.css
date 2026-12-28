@@ -71,13 +71,23 @@
 .turnGrid button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
 .strikeGrid{grid-row:2/-1;display:grid;grid-template:repeat(2,minmax(0,1fr))/repeat(2,minmax(0,1fr));gap:6px}
 .strikeGrid button{display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--panel);padding:10px;gap:4px}
-.strikeGrid b{text-align:left;font-size:16px}
+.strikeGrid button>b{text-align:left;font-size:16px}
 .strikeGrid small{margin-left:6px;color:var(--accent)}
 .strikeGrid canvas{height:100%;width:100%;object-fit:contain;min-height:0}
-.strikeGrid button:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.strikeGrid button:enabled:hover{box-shadow:inset 0 0 0 1px var(--accent)}
 .attacks.mirror canvas,.strikeGrid .mirror canvas,.turnLine.mirror canvas{transform:scaleX(-1)}
 .turnLine button:hover,.turnLine button:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
 .turnLine small{grid-column:2/-1;align-self:center}
 .directions{display:flex;gap:4px}
 .directions button[aria-pressed=true]{color:var(--accent);background:var(--selected)}
 .cells.mirror canvas{transform:scaleX(-1)}
+.turnProgress{display:grid;grid-template-columns:52px 1fr auto;gap:12px;text-align:left;background:var(--panel);padding:6px 12px 6px 6px}
+.turnProgress span{height:52px;background:var(--canvas);border-radius:3px}
+.turnProgress canvas{width:100%;height:100%;object-fit:contain}
+.turnProgress.mirror canvas{transform:scaleX(-1)}
+.turnProgress:disabled,.strikeGrid button:disabled{opacity:1;color:var(--muted)}
+.turnProgress[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+.turnWaiting{padding:8px 12px;background:var(--panel);border-radius:4px}
+.turnPending{padding-left:16px}
+.turnPending b,.strikeGrid span b{color:var(--accent)}
+.strikeGrid button:disabled>b,.strikeGrid button:disabled small{color:var(--muted)}
