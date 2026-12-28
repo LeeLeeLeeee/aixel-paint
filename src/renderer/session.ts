@@ -191,6 +191,19 @@ export class Session {
     this.future = []
     const max = Math.min(30, Math.max(2, Math.floor(24000000 / this.doc.width / this.doc.height)))
     if (this.past.length > max) this.past.shift()
+    // One batch step can replace 32 pictures. Keep about 500 MB of old ones, but always two steps.
+    const seen = new Set(Object.values(this.images))
+    let pixels = 0
+    for (let i = this.past.length - 1; i >= 0; i--) {
+      for (const c of Object.values(this.past[i].images)) {
+        if (seen.has(c)) continue
+        seen.add(c)
+        pixels += c.width * c.height
+      }
+      if (pixels <= 128000000 || this.past.length - i <= 2) continue
+      this.past.splice(0, i + 1)
+      break
+    }
   }
   edit(c: HTMLCanvasElement) {
     this.remember()

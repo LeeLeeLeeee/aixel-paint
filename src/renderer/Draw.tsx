@@ -53,6 +53,15 @@ const icons = {
   clear: 'bg_erase',
   spark: 'wand'
 } as const
+export type Settings = {
+  tool: Tool
+  size: number
+  opacity: number
+  tolerance: number
+  paper: string
+  manual?: number
+  pan: number[]
+}
 const papers = ['#f1eadd', '#ffffff', '#302939', 'transparent']
 export function Draw({
   s,
@@ -60,7 +69,8 @@ export function Draw({
   eraseAt,
   start,
   onion,
-  controls
+  controls,
+  kept
 }: {
   eraseAt?: [number, number]
   s: Session
@@ -68,21 +78,24 @@ export function Draw({
   start?: Tool
   onion?: boolean
   controls?: React.ReactNode
+  // Playback closes the editor. Reopen it with the same tool and view.
+  kept?: { current?: Settings }
 }) {
+  const last = kept?.current
   const { doc, picture } = s,
     layer = doc.layers[0],
     h = doc.game?.screenHeight ?? 1080
   const shownHeight = doc.turn ? Math.round(turnHeight(doc.outputHeight)) : doc.outputHeight
   const [tool, pick] = useState<Tool>(
-      start ?? (eraseAt ? 'erase' : doc.ui || doc.stage || doc.turn ? 'spark' : 'brush')
+      last?.tool ?? start ?? (eraseAt ? 'erase' : doc.ui || doc.stage || doc.turn ? 'spark' : 'brush')
     ),
-    [size, resize] = useState(eraseAt ? 4 : 14),
-    [opacity, fade] = useState(100)
+    [size, resize] = useState(last?.size ?? (eraseAt ? 4 : 14)),
+    [opacity, fade] = useState(last?.opacity ?? 100)
   const [color, tint] = useState(() => recentColors()[0]),
-    [paper, bg] = useState(eraseAt ? papers[2] : papers[3])
+    [paper, bg] = useState(last?.paper ?? (eraseAt ? papers[2] : papers[3]))
   const stage = useRef<HTMLElement>(null)
   const [fit, setFit] = useState(1)
-  const [manual, scale] = useState<number | undefined>(eraseAt ? 6 : undefined)
+  const [manual, scale] = useState<number | undefined>(eraseAt ? 6 : last?.manual)
   const zoom = manual ?? fit
   useLayoutEffect(() => {
     const el = stage.current!
@@ -95,10 +108,13 @@ export function Draw({
   }, [picture.width, picture.height])
   const [fill, offer] = useState<Fill>()
   const [batch, showBatch] = useState<Fill | Paste>()
-  const [tolerance, threshold] = useState(26)
+  const [tolerance, threshold] = useState(last?.tolerance ?? 26)
   const [pan, move] = useState(
-    eraseAt ? [(picture.width / 2 - eraseAt[0]) * zoom, (picture.height / 2 - eraseAt[1]) * zoom] : [0, 0]
+    eraseAt ? [(picture.width / 2 - eraseAt[0]) * zoom, (picture.height / 2 - eraseAt[1]) * zoom] : (last?.pan ?? [0, 0])
   )
+  useLayoutEffect(() => {
+    if (kept) kept.current = { tool, size, opacity, tolerance, paper, manual, pan }
+  })
   const ref = useRef<HTMLCanvasElement>(null)
   const redraw = useRedraw(s, () => pick('brush'))
   useLayoutEffect(() => {
@@ -130,6 +146,16 @@ export function Draw({
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
   }, [preview, selection.active])
+  useLayoutEffect(() => {
+    // Moving to another cut, playing or undoing mid-stroke would drop the stroke or save it to that cut.
+    function guard(e: KeyboardEvent) {
+      if (!drag.current) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+    window.addEventListener('keydown', guard, true)
+    return () => window.removeEventListener('keydown', guard, true)
+  }, [])
   const drag = useRef<((e: PointerEvent) => void) | null>(null)
   useLayoutEffect(() => {
     const c = ref.current!
