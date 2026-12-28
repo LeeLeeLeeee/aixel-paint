@@ -2,6 +2,7 @@ import { History } from './History'
 import { useMemo, useRef, useState } from 'react'
 import { canvas, decode, message, png, type Session } from './session'
 import { selectedChanges, clearEditHaze, clippedChanges } from '../core/pixels'
+import { area } from '../core/resize'
 import { Running } from './Running'
 
 function read(c: HTMLCanvasElement) {
@@ -24,6 +25,15 @@ function strip(image: HTMLCanvasElement, margin: number) {
   return out
 }
 
+// A UI piece comes back several times larger. The canvas skips pixels at that ratio and frays thin lines.
+function shrink(image: HTMLCanvasElement, w: number, h: number) {
+  if (image.width <= w) return canvas(w, h, image)
+  const out = canvas(w, h)
+  const data = new Uint8ClampedArray(area(read(image), image.width, image.height, w, h))
+  out.getContext('2d')!.putImageData(new ImageData(data, w, h), 0, 0)
+  return out
+}
+
 type Answer = {
   cutId: string
   base: Uint8ClampedArray
@@ -35,7 +45,8 @@ type Answer = {
 export function useRedraw(s: Session, brush: () => void) {
   const { picture } = s,
     { width, height } = picture
-  const margin = s.selectedPiece && (s.uiKey === 'bar-frame' || s.uiKey === 'bar-fill') ? (width - height) / 2 : 0
+  // Bars and buttons. The other pieces are 2:1 or closer to a square.
+  const margin = s.selectedPiece && width > 2 * height ? (width - height) / 2 : 0
   const cancelled = useRef(false)
   const layer = useRef<HTMLCanvasElement>(null)
   const [text, write] = useState(''),
@@ -99,7 +110,7 @@ export function useRedraw(s: Session, brush: () => void) {
     if (Math.abs((generated.width * sentHeight) / (generated.height * width) - 1) > 0.01)
       throw Error('받은 그림의 가로세로 비율이 달라 겹칠 수 없습니다. 다시 부탁해 주세요.')
     const base = read(picture),
-      proposal = read(strip(canvas(width, sentHeight, generated), padding))
+      proposal = read(strip(s.selectedPiece ? shrink(generated, width, sentHeight) : canvas(width, sentHeight, generated), padding))
     clearEditHaze(base, proposal)
     if (s.cut !== cut) throw Error('원래 컷에서 제안을 확인해 주세요.')
     set({ cutId: cut, base, proposal, mask, cut: clippedChanges(base, proposal, mask, width) })

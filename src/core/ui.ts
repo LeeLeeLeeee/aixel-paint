@@ -315,44 +315,72 @@ export function tailShowsThrough(body: Uint8ClampedArray, tail: Uint8ClampedArra
   return false
 }
 
-// A seam crosses the whole image. Compare the inner colours separately so
-// patterned borders don't hide a slow gradient or force flat paper to stretch.
-export function fillChoice(
-  key: Piece,
-  data: Uint8ClampedArray,
-  slice: Slice,
-  seam = uneven(key, data, slice)
-) {
+// How the strip between the guides varies along one axis, for the inside and the border.
+// Five block averages follow a slow gradient, even one that returns to its first colour,
+// and cancel out grain and dots. What is left of the pixel steps is the pattern.
+function strip(key: Piece, data: Uint8ClampedArray, slice: Slice, axis: number) {
   const [w, h] = dimensions[key]
-  let center = 0,
-    edge = 0
-  for (const axis of [0, 1]) {
-    const length = axis ? h : w,
-      span = axis ? w : h
-    const first = slice[axis],
-      last = length - slice[axis + 2] - 1
-    const sum = [0, 0],
-      count = [0, 0]
-    for (let v = 0; v < span; v++) {
-      const i = 4 * (axis ? first * w + v : v * w + first),
-        j = 4 * (axis ? last * w + v : v * w + last)
-      const band = v < slice[1 - axis] || v >= span - slice[3 - axis] ? 1 : 0
-      let delta = Math.abs(data[i + 3] - data[j + 3])
-      for (let c = 0; c < 3; c++)
-        delta = Math.max(delta, Math.abs(data[i + c] * data[i + 3] - data[j + c] * data[j + 3]) / 255)
-      sum[band] += delta
-      count[band]++
+  const span = axis ? w : h,
+    start = slice[axis],
+    size = (axis ? h : w) - start - slice[axis + 2]
+  const blocks = Math.min(5, size)
+  const drift = [0, 0],
+    pattern = [0, 0],
+    count = [0, 0]
+  for (let v = 0; v < span; v++) {
+    const band = v < slice[1 - axis] || v >= span - slice[3 - axis] ? 1 : 0
+    let slow = 0,
+      fast = 0
+    for (let c = 0; c < 4; c++) {
+      const sums = Array<number>(blocks).fill(0),
+        counts = Array<number>(blocks).fill(0)
+      let low = 255,
+        high = 0,
+        steps = 0,
+        last = 0
+      for (let u = 0; u < size; u++) {
+        const i = 4 * (axis ? (start + u) * w + v : v * w + start + u)
+        const value = c === 3 ? data[i + 3] : (data[i + c] * data[i + 3]) / 255
+        const block = Math.floor((u * blocks) / size)
+        sums[block] += value
+        counts[block]++
+        if (u) steps += Math.abs(value - last)
+        low = Math.min(low, value)
+        high = Math.max(high, value)
+        last = value
+      }
+      const means = sums.map((n, j) => n / counts[j])
+      slow = Math.max(slow, Math.max(...means) - Math.min(...means))
+      fast = Math.max(fast, (steps - high + low) / size)
     }
-    center = Math.max(center, sum[0] / count[0])
-    edge = Math.max(edge, sum[1] / (count[1] || 1))
+    drift[band] += slow
+    pattern[band] += fast
+    count[band]++
   }
-  if (center >= 6) return { stretch: true, reason: '안쪽 색이 변해 늘였습니다' }
-  if (seam.some((x) => x >= 0)) return { stretch: true, reason: '옆선에 턱이 생겨 늘였습니다' }
-  if (edge >= 7) return { stretch: true, reason: '테두리 색이 변해 늘였습니다' }
+  const mean = (n: number, i: number) => n / (count[i] || 1)
+  return { drift: drift.map(mean), pattern: Math.max(...pattern.map(mean)) }
+}
+
+export function fillChoice(key: Piece, data: Uint8ClampedArray, slice: Slice) {
+  const axes = [0, 1].map((axis) => strip(key, data, slice, axis).drift)
+  if (axes.some(([inside]) => inside >= 6)) return { stretch: true, reason: '안쪽 색이 변해 늘였습니다' }
+  if (uneven(key, data, slice).some((x) => x >= 0))
+    return { stretch: true, reason: '옆선에 턱이 생겨 늘였습니다' }
+  if (axes.some(([, border]) => border >= 10)) return { stretch: true, reason: '테두리 색이 변해 늘였습니다' }
   return { stretch: false, reason: '이음이 고르게 맞아 되풀이합니다' }
 }
 
-export function middleScale(key: Piece, [l, t, r, b]: Slice, w: number, h: number) {
-  const [width, height] = dimensions[key]
-  return Math.max((w - l - r) / (width - l - r), (h - t - b) / (height - t - b))
+// Neither mode can keep a pattern when the guides leave only a few pixels of it.
+export function tooNarrow(key: Piece, [l, t, r, b]: Slice) {
+  const [w, h] = dimensions[key]
+  return (w - l - r) * 24 < w || (h - t - b) * 24 < h
+}
+
+// Flat paper and slow gradients can grow freely. Only a pattern looks enlarged.
+export function patternScale(key: Piece, data: Uint8ClampedArray, slice: Slice, w: number, h: number) {
+  return [w, h].reduce((most, target, axis) => {
+    const ends = slice[axis] + slice[axis + 2]
+    const scale = (target - ends) / (dimensions[key][axis] - ends)
+    return scale > most && strip(key, data, slice, axis).pattern >= 1 ? scale : most
+  }, 1)
 }

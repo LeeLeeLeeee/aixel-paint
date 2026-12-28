@@ -12,6 +12,10 @@
   padding: 14px 17px;
   min-height: 0;
 }
+.kit aside > .primary:last-child {
+  position: sticky;
+  bottom: 0;
+}
 .kit h3 {
   margin: 2px 0 4px;
 }

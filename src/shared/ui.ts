@@ -65,7 +65,8 @@ export const ui = z
         id: z.uuid(),
         image: z.uuid(),
         slice,
-        stretch: z.boolean().optional()
+        stretch: z.boolean().optional(),
+        picked: z.boolean().optional() // The user chose the fill, so a new picture keeps it.
       })
     ),
     inset: slice

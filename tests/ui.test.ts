@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { cuts } from '../src/renderer/uiScene'
-import { fillChoice, middleScale, barClip, splitUi, tailGap, tailOverlap, tailShowsThrough, matchTail, guides, uneven } from '../src/core/ui'
+import { fillChoice, patternScale, tooNarrow, barClip, splitUi, tailGap, tailOverlap, tailShowsThrough, matchTail, guides, uneven } from '../src/core/ui'
 import { piece, dimensions, type Piece } from '../src/shared/ui'
 
 function solid(key: Piece) {
@@ -105,7 +105,6 @@ it('stretches a gradient, repeats flat paper with textured trim and ignores tran
   expect(fillChoice('window', data, [132, 116, 116, 96]).stretch).toBe(true)
   for (let i = 3; i < data.length; i += 4) data[i] = 0
   expect(fillChoice('window', data, [132, 116, 116, 96]).stretch).toBe(false)
-  expect(middleScale('window', [132, 116, 116, 96], 864, 684)).toBe(15.4)
 })
 
 it('keeps the corners pixel for pixel in both modes and clips a short end', () => {
@@ -145,4 +144,25 @@ it('covers the measured outline with paper while leaving the edge ink translucen
   expect(joined[3]).toBe(170)
   expect(joined[42 * 4 + 3]).toBe(255)
   expect(tail[42 * 4 + 3]).toBe(50)
+})
+
+it('tells a slow glow from grain and dots, and warns only when a pattern grows', () => {
+  const slice: [number, number, number, number] = [28, 28, 28, 28]
+  function paint(tone: (x: number, y: number) => number) {
+    const data = solid('window')
+    for (let i = 0; i < data.length; i += 4) data[i] = tone((i / 4) % 288, Math.floor(i / 4 / 288))
+    return data
+  }
+  const glow = paint((x, y) => 250 - 24 * Math.hypot((x - 144) / 144, (y - 136) / 136))
+  const dots = paint((x, y) => (Math.hypot((x % 20) - 10, (y % 20) - 10) < 5 ? 205 : 235))
+  const grain = paint((x, y) => 230 + ((x * 7919 + y * 104729 + x * y * 31) % 21))
+  const flat = paint(() => 230)
+  expect(fillChoice('window', glow, slice).stretch).toBe(true)
+  expect(fillChoice('window', dots, slice).stretch).toBe(false)
+  expect(fillChoice('window', grain, slice).stretch).toBe(false)
+  expect(patternScale('window', dots, slice, 752, 500)).toBe(3)
+  expect(patternScale('window', glow, slice, 1420, 684)).toBe(1)
+  expect(patternScale('window', flat, slice, 1420, 684)).toBe(1)
+  expect(tooNarrow('window', [143, 101, 143, 168])).toBe(true)
+  expect(tooNarrow('bar-frame', [108, 20, 119, 23])).toBe(false)
 })

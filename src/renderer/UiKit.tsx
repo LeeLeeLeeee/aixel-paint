@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, type PointerEvent } from 'react'
 import type { Book, Profile } from '../shared/model'
 import { piece, labels, sliced, guideKey, type Piece, type Batch } from '../shared/ui'
-import { barInset, fillChoice, middleScale, guides, matchTail, tailOverlap, splitUi, uneven } from '../core/ui'
+import { barInset, fillChoice, patternScale, tooNarrow, guides, matchTail, tailOverlap, splitUi, uneven } from '../core/ui'
 import { canvas, decode, message, png, Session } from './session'
 import { History } from './History'
 import { Running } from './Running'
@@ -36,6 +36,16 @@ function fromPixels(w: number, h: number, data: Uint8ClampedArray) {
   c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0)
   return c
 }
+// The three button pictures share one setting, so a seam in any of them counts.
+function choose(s: Session, key: Piece) {
+  const { parts } = s.doc.ui!
+  const { slice } = parts[guideKey(key)]!
+  const choices = piece.options.flatMap((k) => {
+    const c = guideKey(k) === guideKey(key) && s.image(parts[k]?.image)
+    return c ? [fillChoice(k, pixels(c), slice)] : []
+  })
+  return choices.find((c) => c.stretch) ?? choices[0]
+}
 function Lines({ s, inset }: { s: Session; inset: boolean }) {
   const fresh = useRef(false)
   const kit = s.doc.ui!,
@@ -50,9 +60,9 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
     )
   const edges = inset ? kit.inset : part.slice
   const data = pixels(c)
-  const seam = inset ? [-1, -1] : uneven(key, data, edges)
-  const [x, y] = seam
-  const choice = fillChoice(key, data, part.slice, seam)
+  const [x, y] = inset || part.stretch ? [-1, -1] : uneven(key, data, edges)
+  const choice = choose(s, key)
+  const narrow = !inset && tooNarrow(key, edges)
   const max = Math.min(207 / c.width, 129 / c.height)
   function move(e: PointerEvent<HTMLButtonElement>, i: number) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
@@ -104,13 +114,13 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
         </div>
       </div>
       <div className="row">
-        <small className={x >= 0 || y >= 0 ? 'warn' : ''}>
+        <small className={x >= 0 || y >= 0 || narrow ? 'warn' : ''}>
           {x >= 0 || y >= 0
-            ? part.stretch
-              ? '선의 턱을 줄이려 늘였습니다'
-              : '빨간 곳에서 선이 어긋납니다'
+            ? '빨간 곳에서 선이 어긋납니다'
             : inset
               ? '채울 범위를 끌어 맞춥니다'
+              : narrow
+                ? '점선 사이가 좁아 무늬가 사라집니다'
               : choice.stretch === !!part.stretch
                 ? choice.reason
                 : choice.stretch
@@ -123,8 +133,9 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
             s.remember()
             if (inset) kit.inset = barInset(data)
             else {
-              part.slice = guides(key, data)
-              part.stretch = fillChoice(key, data, part.slice).stretch
+              part.slice = guides(guideKey(key), pixels(s.image(part.image)!))
+              part.stretch = choose(s, key).stretch
+              part.picked = undefined
             }
             s.changed()
           }}
@@ -143,6 +154,7 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
                 if (!!part.stretch === !!i) return
                 s.remember()
                 part.stretch = !!i
+                part.picked = true
                 s.changed()
               }}
             >
@@ -185,6 +197,7 @@ export function UiKit({
   const [inset, adjust] = useState(false),
     [busy, wait] = useState(false),
     [error, fail] = useState(''),
+    [recalled, recall] = useState<string>(),
     [ref, see] = useState<HTMLCanvasElement | null>()
   const image = (key: Piece) => s.image(kit.parts[key]?.image)
   const chars = works.filter((w) => w.kind === 'character' || w.kind === 'prop')
@@ -218,13 +231,22 @@ export function UiKit({
   const target = boxes.find((b) => b.key === key)
   const [left, top, right, padBottom] = k === 'bar-fill' ? kit.inset : [0, 0, 0, 0]
   const scale =
-    layout?.stretch && target
-      ? middleScale(k, layout.slice, target.w - left - right, target.h - top - padBottom)
+    layout?.stretch && target && part
+      ? patternScale(
+          k,
+          pixels(s.picture),
+          layout.slice,
+          target.w - left - right,
+          target.h - top - padBottom
+        )
       : 1
+  // Undo brings back the old ids, so the notice goes with them.
+  const note = !!recalled && Object.values(kit.parts).some((p) => p?.id === recalled)
   function select(next: Piece, target = sceneFor(next)) {
     s.uiKey = next
     show(target)
     adjust(false)
+    recall(undefined)
     s.notify()
   }
   function drag(e: PointerEvent<HTMLButtonElement>) {
@@ -245,9 +267,13 @@ export function UiKit({
     s.remember()
     for (const { name, width, height, data, slice } of results) {
       const image = s.add(fromPixels(width, height, data))
-      const stretch = sliced(name) && guideKey(name) === name && fillChoice(name, data, slice).stretch
-      kit.parts[name] = { id: crypto.randomUUID(), image, slice, stretch }
+      const { stretch, picked } = kit.parts[name] ?? {}
+      kit.parts[name] = { id: crypto.randomUUID(), image, slice, stretch, picked }
       if (name === 'bar-frame') kit.inset = barInset(data)
+    }
+    for (const { name } of results) {
+      const part = kit.parts[guideKey(name)]
+      if (sliced(name) && part && !part.picked) part.stretch = choose(s, name).stretch
     }
     if (batch !== 'all') select(batch)
     s.changed()
@@ -346,7 +372,9 @@ export function UiKit({
           fail={fail}
           busy={busy}
           load={async (m, r) => {
-            if (m.ui) await apply(m.ui, r.pictures[0])
+            if (!m.ui) return
+            await apply(m.ui, r.pictures[0])
+            recall(s.doc.ui!.parts[m.ui === 'all' ? 'window' : m.ui]!.id)
           }}
         />
         <hr />
@@ -450,9 +478,11 @@ export function UiKit({
               {error} ×
             </button>
           ) : (
-            <small className={scale > 16 ? 'warn' : ''}>
-              {scale > 16
-                ? '점선 사이가 ' + scale.toFixed(1) + '배로 늘어나 테두리 무늬가 흐려질 수 있습니다'
+            <small className={!note && scale > 2 ? 'warn' : ''}>
+              {note
+                ? '시안을 새로 잘라 그림과 자름선이 바뀌었습니다. 되돌리기로 돌아갑니다.'
+                : scale > 2
+                ? '무늬가 ' + scale.toFixed(1) + '배로 커집니다. 「되풀이」와 견줘 보세요.'
                 : preview
                   ? '게임에 보이는 모양 · 조절선 숨김'
                   : handle
