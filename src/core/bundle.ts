@@ -98,41 +98,36 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
       height: Math.round(h * scale)
     }
   }
-  const cells = [
-    cell(doc.ground, 1),
-    ...actions.flatMap((m) => m.frames.map((f) => cell(f.foot, m.scale / 100)))
-  ]
-  // Align every foot to the same ground line. Keep padding transparent, including behind the tail.
-  const center = Math.max(...cells.map((c) => Math.max(c.x, c.width - c.x)))
-  const ground = Math.max(...cells.map((c) => c.y))
-  const height = ground + Math.max(...cells.map((c) => c.height - c.y))
-  const width = center * 2
-  if (width * Math.max(...actions.map((m) => m.frames.length)) > 8192 || height > 4096)
-    throw Error('동작 그림이 너무 큽니다. 배율이나 발 위치를 확인해 주세요.')
+  const files: Record<string, Buffer> = {}
   let offset = 0
-  function strip(count: number) {
-    const sheet = new PNG({ width: width * count, height })
-    for (let i = 0; i < count; i++, offset++) {
-      const c = cells[offset]
+  function strip(name: string, cells: ReturnType<typeof cell>[]) {
+    // Each sheet has its own foot line. Padding must not depend on other motions.
+    const center = Math.max(...cells.map((c) => Math.max(c.x, c.width - c.x)))
+    const ground = Math.max(...cells.map((c) => c.y))
+    const height = ground + Math.max(...cells.map((c) => c.height - c.y))
+    const width = center * 2
+    if (width * cells.length > 8192 || height > 4096)
+      throw Error('동작 그림이 너무 큽니다. 배율이나 발 위치를 확인해 주세요.')
+    const sheet = new PNG({ width: width * cells.length, height })
+    for (const [i, c] of cells.entries()) {
       const pic = scaled(doc, offset ? pictures[offset - 1] : src, c.width, c.height)
       PNG.bitblt(pic, sheet, 0, 0, c.width, c.height, i * width + center - c.x, ground - c.y)
+      offset++
     }
-    return PNG.sync.write(sheet)
+    files[name + '.png'] = PNG.sync.write(sheet)
+    return { frameWidth: width, frameHeight: height, directionGroundY: ground, frameCount: cells.length }
   }
-  const common = { frameWidth: width, frameHeight: height, directionGroundY: ground }
-  const files: Record<string, Buffer> = { '기준그림.png': strip(1) }
   const motions: Record<string, { motionId: string; cutIds: string[] }> = {
     기준그림: { motionId: doc.original, cutIds: [doc.id] }
   }
-  const specs: Record<string, object> = { 기준그림: { ...common, frameCount: 1 } }
+  const specs: Record<string, object> = { 기준그림: strip('기준그림', [cell(doc.ground, 1)]) }
   for (const action of actions) {
     const isJump = 'airMs' in action
     const name = isJump ? '점프' : '걷기'
-    files[name + '.png'] = strip(action.frames.length)
+    const cells = action.frames.map((f) => cell(f.foot, action.scale / 100))
     motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }
     specs[name] = {
-      ...common,
-      frameCount: action.frames.length,
+      ...strip(name, cells),
       loop: !isJump,
       durations: action.frames.map((f) => f.ms),
       ...(isJump
