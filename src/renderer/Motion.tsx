@@ -1,6 +1,3 @@
-import { GuideChoice } from './GuideChoice'
-import { GuideEditor } from './GuideEditor'
-import { poseSheet } from './poseSheet'
 import { useCutPaint } from './CutPaint'
 import { scaledStride, walkTimes } from '../core/walk'
 import { edges } from '../core/repair'
@@ -94,7 +91,6 @@ export function Motion({ s, check, hold }: Props) {
     label = motionNames[s.active]
   const [busy, wait] = useState(false),
     [error, fail] = useState('')
-  const [editingPose, editPose] = useState(false)
   const [movement, setMovement] = useState('')
   const [weapon, setWeapon] = useState(s.weapon)
   const [proposal, propose] = useState<Sheet>()
@@ -118,9 +114,7 @@ export function Motion({ s, check, hold }: Props) {
       if (!sheet) {
         const ref = await png(s.bottomBase)
         if (stopped.current) throw Error('그리기를 멈췄습니다.')
-        const pose = walk && d.guide?.enabled ? await png(poseSheet(d.guide)) : undefined
-        if (stopped.current) throw Error('그리기를 멈췄습니다.')
-        const motion = { kind: s.active, ref, pose }
+        const motion = { kind: s.active, ref }
         sheet = (await window.studio.generate({ text: prompts[s.active], motion }))[0]
       }
       const next = await readSheet(s, sheet, movement)
@@ -136,7 +130,6 @@ export function Motion({ s, check, hold }: Props) {
   }
   const request = (
     <div className="makeJump">
-      {walk && !busy && <GuideChoice s={s} open={() => editPose(true)} />}
       {walk && !busy && (
         <input
           aria-label="이동 방법"
@@ -194,8 +187,6 @@ export function Motion({ s, check, hold }: Props) {
       )}
     </div>
   )
-  if (editingPose && walk && !check && d.guide)
-    return <GuideEditor s={s} guide={d.guide} close={() => editPose(false)} />
   if (!j)
     return (
       <div className="noJump">
@@ -232,10 +223,6 @@ export function Motion({ s, check, hold }: Props) {
         propose(undefined)
         hold(false)
       }}
-      guide={walk && !check && <button disabled={busy} onClick={() => {
-        if (!d.guide) return
-        editPose(true)
-      }}><ToolIcon name="joint"/>자세 모형</button>}
       actions={actions}
       s={s}
       check={check}
@@ -249,7 +236,6 @@ function Timeline({
   propose,
   proposal,
   finish,
-  guide,
   actions,
   s,
   check,
@@ -260,7 +246,6 @@ function Timeline({
   propose: (sheet: Sheet) => void
   proposal?: Sheet
   finish: () => void
-  guide: React.ReactNode
   actions: React.ReactNode
   disabled: boolean
   request: React.ReactNode
@@ -665,9 +650,6 @@ function Timeline({
           {!check && (
             <>
               {paint.buttons}
-              {s.doc.guide ? guide : guide && <button disabled={playing} onClick={() => setTool('ask')}>
-                <ToolIcon name="joint" />자세 모형
-              </button>}
               <button disabled={playing} title="여러 컷 고치기" onClick={batch.start}>
                 <ToolIcon name="stack" />
                 여러 컷
@@ -751,7 +733,7 @@ function Timeline({
         </aside>
         <aside hidden={side !== 'ask'} inert={playing}>
           <h3>{label} 부탁</h3>
-          {side === 'ask' && request}
+          {request}
         </aside>
         {batch.center ??
           (proposal && !playing ? (

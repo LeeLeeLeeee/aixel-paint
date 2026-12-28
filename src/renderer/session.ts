@@ -100,6 +100,8 @@ export class Session {
   active: Action = 'jump'
   // Survives a visit to the drawing page so a redraw asks for the same attack.
   weapon = ''
+  showGuide = false
+  guideOpacity = 80
   // Pictures the user left touching the edge. A redrawn cut has a new id and is checked again.
   ignored = new Set<string>()
   dir: Facing = 's'

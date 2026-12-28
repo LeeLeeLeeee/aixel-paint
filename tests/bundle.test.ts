@@ -1,3 +1,4 @@
+import { defaultRig, newGuide } from '../src/core/walkPose'
 import { dimensions, piece } from '../src/shared/ui'
 import { randomUUID, createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -866,4 +867,31 @@ it('returns to the old format only when no layer setting is left', () => {
   expect(kept({})).toBe(false)
   for (const patch of [{ locked: true }, { visible: false }, { opacity: 99 }, { group: randomUUID() }, { image: randomUUID() }])
     expect(kept(patch)).toBe(true)
+})
+
+it('saves the guide only in the working file, preserving the thumbnail and every exported PNG', () => {
+  const { work, root, doc, bytes, dir } = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 2]
+  doc.placement = undefined
+  const frames = Array.from({ length: 8 }, () => ({
+    id: randomUUID(), image: randomUUID(), foot: [1, 2] as [number, number], ms: 125, stride: 8
+  }))
+  doc.motions.push({ kind: 'walk', id: randomUUID(), scale: 100, frames })
+  doc.revision = work.save(doc, Object.fromEntries(frames.map(f => [f.image, bytes])), bytes)
+  const images = () => {
+    work.send(doc.revision)
+    return [join(work.dir, 'thumb.png'), join(dir, '기준그림.png'), join(dir, '걷기.png')].map(f => readFileSync(f))
+  }
+  const before = images()
+  doc.guide = newGuide(defaultRig)
+  doc.guide.cuts[2].front = { x: 12, y: -15 }
+  doc.revision = work.save(doc, {})
+  expect(images()).toEqual(before)
+  expect(work.open().doc.guide).toEqual(doc.guide)
+  const copy = new Work(root, work.flatten(doc.revision))
+  expect(copy.open().doc.guide).toBeUndefined()
+  expect(JSON.parse(readFileSync(join(copy.dir, 'work.json'), 'utf8')).schemaVersion).toBe(5)
+  copy.close()
+  work.close()
 })

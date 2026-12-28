@@ -47,6 +47,14 @@ export function useCutPaint(s: Session, hold: (busy: boolean) => void, enabled: 
         지우개
       </button>
       {overlay}
+      {!s.doc.turn && s.motion?.kind === 'walk' && (
+        <button disabled={!enabled} title="자세 모형 겹쳐 보기" onClick={() => {
+          s.showGuide = true
+          begin('brush')
+        }}>
+          <ToolIcon name="joint" />자세 모형
+        </button>
+      )}
     </>
   )
   const editor =

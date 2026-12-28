@@ -1,3 +1,4 @@
+import { useGuide } from './GuideEditor'
 import { LayerPanel } from './LayerPanel'
 import { compose, inkBounds } from './layers'
 import { useSelection } from './Selection'
@@ -154,12 +155,14 @@ export function Draw({
     s, ref, tool === 'lasso', zoom, placement, () => pick('select'), painting || !layer.visible || layer.locked,
     showBatch, latest, { color, opacity: opacity / 100, tolerance }, renderStack
   )
-  const busy = painting || selection.active
+  const guide = useGuide(s, !!controls && !doc.turn && s.motion?.kind === 'walk' && !preview && !selecting,
+    painting || selection.active, placement)
+  const busy = painting || selection.active || !!guide.dragging
   useLayoutEffect(() => onBusy(busy), [busy, onBusy])
   const coords = useRef<HTMLOutputElement>(null)
   useLayoutEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || drag.current || preview || selection.active) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || drag.current || preview || selection.active || guide.dragging) return
       if (e.target instanceof HTMLElement && e.target.closest('dialog,textarea,input:not([type=range],[type=color]),select,[contenteditable]')) return
       if (e.code === 'KeyB') pick('brush')
       if (e.code === 'KeyE') pick('erase')
@@ -168,7 +171,7 @@ export function Draw({
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [preview, selection.active])
+  }, [preview, selection.active, guide.dragging])
   useLayoutEffect(() => {
     // Moving to another cut, playing or undoing mid-stroke would drop the stroke or save it to that cut.
     function guard(e: KeyboardEvent) {
@@ -333,7 +336,7 @@ export function Draw({
   const brushing = tool === 'brush' || tool === 'erase'
   const editor = (
     <div className="drawEditor">
-      <div className="rail" inert={!!preview || selection.active || drawing}>
+      <div className="rail" inert={!!preview || selection.active || drawing || guide.dragging}>
         {controls}
         {(Object.keys(tools) as Tool[]).map((t) => (
           <button
@@ -349,7 +352,7 @@ export function Draw({
         ))}
       </div>
       <div className="drawCenter">
-        <div className={'options row' + (brushing || selection.sampling || (tool === 'fill' && s.layer) ? ' brushOptions' : '')}>
+        <div inert={guide.dragging} className={'options row' + (brushing || selection.sampling || (tool === 'fill' && s.layer) ? ' brushOptions' : '')}>
           <ToolIcon name={icons[tool]} />
           <strong>{tools[tool]}</strong>
           {selectingPixels && selection.options}
@@ -417,11 +420,12 @@ export function Draw({
             맞춤
           </button>
         </div>
+        {guide.tools}
         <section
           ref={stage}
           className="stage"
           style={{ backgroundColor: paper }}
-          onWheel={(e) => !drawing && zoomTo(zoom * Math.exp(-e.deltaY * 0.001))}
+          onWheel={(e) => !drawing && !guide.dragging && zoomTo(zoom * Math.exp(-e.deltaY * 0.001))}
         >
           {onion && !preview && (
             <>
@@ -489,6 +493,12 @@ export function Draw({
             </div>
           )}
           {selectingPixels && layer.visible && !layer.locked && selection.overlay}
+          {guide.fit ? (
+            <div className="guideReference">
+              <Picture source={s.bottomBase} />
+              {guide.overlay}
+            </div>
+          ) : guide.overlay}
           {(!layer.visible || layer.locked || 'opacity' in layer && !layer.opacity) &&
             <span className="layerHint" role="status">{!layer.visible ? '숨긴 레이어입니다. 눈을 눌러 표시해 주세요.' : layer.locked ? '잠긴 레이어입니다. 자물쇠를 눌러 풀어 주세요.' : '불투명도가 0%여서 보이지 않습니다.'}</span>}
           <small className="canvasInfo">
@@ -496,7 +506,7 @@ export function Draw({
           </small>
         </section>
       </div>
-      <aside inert={(selection.active && !selection.sampling) || drawing}>
+      <aside inert={(selection.active && !selection.sampling) || drawing || guide.dragging}>
         {!selecting && !preview && (
           <>
             <Palette
