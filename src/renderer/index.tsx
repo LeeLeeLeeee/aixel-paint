@@ -87,7 +87,12 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
         // Changing the game remounts the request form. Leave drafts and explicit choices alone.
         if (!book.games.length && games.length === 1 && !stage && customHeight === undefined &&
             !sessionStorage.getItem(draftKey)) choose(games[0].gameId)
-        else if (game && !games.some(g => g.gameId === game)) choose('')
+        else if (game && !games.some(g => g.gameId === game)) {
+          const text = sessionStorage.getItem(draftKey)
+          const next = JSON.stringify([book.libraryId, '', stage ?? label])
+          if (text && !sessionStorage.getItem(next)) sessionStorage.setItem(next, text)
+          choose('')
+        }
       } catch (e) {
         if (active) fail(message(e))
       }
@@ -97,7 +102,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
       active = false
       window.removeEventListener('focus', refresh)
     }
-  }, [book, busy, drawing, draftKey, stage, game, customHeight])
+  }, [book, busy, drawing, draftKey, stage, label, game, customHeight])
   const works = book?.works.filter(w => w.kind && w.kind !== 'ui' && w.gameId === target?.gameId) ?? []
   function selectKind(isCharacter: boolean, next?: StageKind) {
     if (character !== isCharacter || stage !== next) resize(undefined)

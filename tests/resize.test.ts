@@ -18,7 +18,9 @@ it('fits only wide prop drafts to the eight-tile limit',()=>{
 
 it('starts a new character at the game reference height within the output limits',()=>{
   expect(characterHeight(48,false,540)).toBe(48)
-  expect(characterHeight(60.8,true,540)).toBe(61)
+  expect(characterHeight(60.8,false,540)).toBe(61)
+  // Seen from above, the body is two thirds of the frame.
+  expect(characterHeight(48,true,540)).toBe(72)
   expect(characterHeight(0.4,false,540)).toBe(1)
   expect(characterHeight(1080,true,900)).toBe(900)
   expect(characterHeight(undefined,true,900)).toBe(576)

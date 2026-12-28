@@ -1,5 +1,9 @@
+import { turnHeight } from './turn'
+
+// A four-way frame keeps room for swings: the body fills only turnHeight() of it.
 export function characterHeight(reference: number | undefined, top: boolean, max: number) {
-  return Math.min(max, Math.max(1, Math.round(reference ?? (top ? 576 : 384))))
+  const height = reference === undefined ? (top ? 576 : 384) : top ? reference / turnHeight(1) : reference
+  return Math.min(max, Math.max(1, Math.round(height)))
 }
 
 export function propHeight(picture: {width:number;height:number}, height:number, tile:number) {
