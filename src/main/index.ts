@@ -78,9 +78,9 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
     if(!work)throw Error('그림을 다시 열어 주세요.')
     return work.flatten(revision)
   })
-  wc.ipc.handle('send',(_,revision,only)=>{
+  wc.ipc.handle('send',(_,revision,only,to)=>{
     if(!work)throw Error('그림을 다시 열어 주세요.')
-    return work.send(revision,only)
+    return work.send(revision,only,to)
   })
   wc.ipc.handle('save',(_,doc,pictures,thumb)=>{
     work ??= new Work(root,doc.id,true)

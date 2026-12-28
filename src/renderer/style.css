@@ -157,3 +157,9 @@ fieldset{border:none;width:min(1100px,96vw);margin:20px auto;overflow:auto}
 .new-art .row button.active { border-color:var(--accent); color:var(--accent) }
 .new-art aside:not(:has(input:invalid)) .height-error { display:none }
 .new-art .height-error { color:var(--accent) }
+
+.recipient {display:grid;gap:5px;min-width:0}
+.recipient label {display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;color:inherit}
+.recipient label select {min-width:0;max-width:175px;flex:1;text-overflow:ellipsis}
+.recipient label input {width:60px}
+.recipient label button {width:auto;padding:2px 5px;font-size:12px}

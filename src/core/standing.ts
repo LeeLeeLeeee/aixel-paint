@@ -13,6 +13,9 @@ export function standingCuts(m: MotionData) {
   // A linked attack starts in the pose of the one before it, and a strike may stretch or crouch.
   return [0, m.frames.length - 1].filter(i => i !== m.strike && (i || !m.start))
 }
+// Takeoff and landing crouch. For size alone compare the rising and falling poses.
+export const sizeCuts = (m: MotionData) => m.kind === 'jump' ? [1, 3] : standingCuts(m)
+
 export function silhouette(data: Uint8ClampedArray, width: number, outputHeight: number) {
   const height = data.length / 4 / width
   let top = height,
@@ -38,13 +41,19 @@ export function standingHeight(
   const poses = indices.map(read)
   if (!base.height || !poses.length) return
   const h = poses[0].height
+  const moving = kind === 'walk' || kind === 'jump'
+  if (moving && poses.some(p => {
+    const outline = p.height * scale / (base.height * 100) - 1
+    const body = Math.sqrt(p.area / base.area) * scale / 100 - 1
+    return !Number.isFinite(body) || Math.abs(body) < 0.075 || body * outline <= 0
+  })) return
   // A crouch shortens the outline without shrinking its area in proportion.
   if (
     !h ||
     poses.some(
       (p) =>
         Math.abs(p.height / h - 1) > 0.05 ||
-        Math.abs((Math.sqrt(p.area / base.area) * base.height) / p.height - 1) > 0.09
+        Math.abs((Math.sqrt(p.area / base.area) * base.height) / p.height - 1) > (kind === 'walk' ? 0.12 : 0.09)
     )
   )
     return

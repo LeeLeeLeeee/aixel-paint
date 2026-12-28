@@ -1,3 +1,4 @@
+import { Recipient } from './Recipient'
 import { addAttack, Attacks } from './Attacks'
 import { useCutPaint } from './CutPaint'
 import { walkRepair } from './jump'
@@ -81,10 +82,11 @@ export function Turn({
     s.select(i)
     s.changed()
   }
-  const screen = doc.game?.screenHeight ?? 1080
+  const screen = s.receiver?.screenHeight ?? 1080
+  const sendHeight = s.destination?.height ?? doc.outputHeight
   const split = !moving && side && compare
   const scale = (motion?.scale ?? 100) / 100
-  const height = Math.round(turnHeight(doc.outputHeight) * scale)
+  const height = Math.round(turnHeight(sendHeight) * scale)
   const difference = useMemo(() => {
     if (!moving) return ''
     function measure(id: string) {
@@ -377,10 +379,10 @@ export function Turn({
               style={{
                 translate: shift(true),
                 transform: mirror ? 'translateX(-50%) scaleX(-1)' : undefined,
-                height: ((doc.outputHeight * scale) / screen) * 100 + '%'
+                height: ((sendHeight * scale) / screen) * 100 + '%'
               }}
             >
-              <Picture source={image} height={Math.round(((doc.outputHeight * scale) / screen) * 216)} />
+              <Picture source={image} height={Math.round(((sendHeight * scale) / screen) * 216)} />
             </div>
           </div>
           <p>
@@ -621,7 +623,7 @@ export function Turn({
             </>
           )}
           <i />
-          <small>{doc.game?.name ?? doc.game?.folderName}</small>
+          <Recipient s={s} />
           {!moving ? (
             <button
               className="primary"

@@ -1,5 +1,7 @@
 import { PNG } from 'pngjs'
 import { piece, dimensions } from '../shared/ui'
+import { camera, resizeForGame, viewOf } from '../core/receiver'
+import { destination, type Destination } from '../shared/model'
 import { edition, publish } from '../core/bundle'
 import { randomUUID } from 'node:crypto'
 import {
@@ -258,7 +260,13 @@ export class Work {
       pictures[key] = readFileSync(file)
       this.known.add(key)
     }
-    return { doc, pictures, sent: this.lastSent(doc) }
+    const receipts = this.receipts()
+    return { doc, pictures, sent: this.lastSent(doc), ...(receipts.length && { receipts }) }
+  }
+  private receipts() {
+    const path = join(this.dir, 'receivers.json')
+    if (!existsSync(path)) return []
+    return z.array(destination.extend({ version:z.number().int(), revision:z.number().int().optional() })).parse(read(path))
   }
   private platforms() {
     const path = join(this.dir, 'platforms.json')
@@ -339,8 +347,25 @@ export class Work {
     }
   }
 
-  send(revision: number, only?: string): Edition {
+  send(revision: number, only?: string, choice?: Destination): Edition {
     const { doc, read } = this.savedDrawing(revision)
+    const to = destination.parse(choice ?? {gameId: doc.game?.gameId ?? ''})
+    const other = to.gameId !== (doc.game?.gameId ?? '')
+    const target = other ? gamesIn(this.root).find(g => g.gameId === to.gameId) : undefined
+    if (other && (!target || camera(target) !== viewOf(doc))) throw Error('같은 시점의 게임을 골라 주세요.')
+    const receipts = this.receipts()
+    const prior = receipts.find(r => r.gameId === to.gameId)
+    if (target && doc.kind === 'character') {
+      resizeForGame(doc, target, to.height)
+      to.height = doc.outputHeight
+      if (only && prior?.height !== to.height) throw Error('높이가 달라 먼저 캐릭터 전체를 보내 주세요.')
+    }
+    const remember = (result: Edition) => {
+      if (target || receipts.length) atomic(join(this.dir, 'receivers.json'), JSON.stringify([
+        {...to, version:result.version, revision:result.revision}, ...receipts.filter(r => r !== prior)
+      ]))
+      return result
+    }
     const spec = doc.stage
     if (spec?.kind === 'platform') {
       const src = read(doc.layers[0].image)
@@ -361,6 +386,7 @@ export class Work {
       const path = join(this.dir, 'platforms.json')
       atomic(path, JSON.stringify(variants))
       const changed: number[] = []
+      const versions = new Map<number, number>()
       for (const v of variants) {
         if (!sizes.has(v.size)) continue
         const name = doc.name.slice(0, 74) + ' ' + v.size + '칸'
@@ -369,18 +395,20 @@ export class Work {
           libraryId,
           { ...doc, id: v.id, name, stage: { ...spec, size: v.size } },
           src,
-          v.version
+          target ? Math.max(v.version, prior?.version ?? 0) : v.version, [], undefined, target
         )
         if (!result.unchanged) changed.push(v.size)
+        versions.set(v.size, result.version)
+        if (target) continue
         v.version = result.version
         v.revision = result.revision
         atomic(path, JSON.stringify(variants))
       }
-      return {
-        version: variants.find((v) => v.size === (spec.lengths?.[0] ?? spec.size))!.version,
+      return remember({
+        version: versions.get(spec.lengths?.[0] ?? spec.size)!,
         revision,
         changed
-      }
+      })
     }
     // The exported images are the flattened PNGs. Stacks may refer to omitted cuts.
     delete doc.stacks
@@ -392,13 +420,13 @@ export class Work {
       (!only || motionKey(m) === only) && !omitted?.has(motionKey(m))) }))
     const views = turn?.filter(t => !t.flip)
     if (views && !views[0].motions.length) throw Error('동작 하나를 네 방향 모두 그려 주세요.')
-    const before = only ? this.lastSent(doc)?.revision ?? -1 : revision
+    const before = only ? (target ? prior : this.lastSent(doc))?.revision ?? -1 : revision
     const result: Edition = publish(
       this.root,
       libraryInfo(this.root).libraryId,
       turn ? { ...doc, turn } : doc,
       read(doc.layers[0].image),
-      this.sentVersion(),
+      target ? Math.max(prior?.version ?? 0, this.sentVersion()) : this.sentVersion(),
       doc.ui ? piece.options.map(k=>{
         const p=doc.ui?.parts[k]
         if(!p)throw Error('먼저 한 벌을 완성해 주세요.')
@@ -407,12 +435,12 @@ export class Work {
         ? doc.scene.planes.flatMap((p) => (p.image ? [read(p.image)] : []))
         : views ? [...views.slice(1), ...views.flatMap(t=>t.motions.flatMap(m=>m.frames.map(f=>f)))].map(f=>read(f.image))
         : motionFrames(doc).map((f) => read(f.image)),
-      only
+      only, target
     )
     // One attack does not send the other edits, so the drawing still counts as changed.
     result.revision = before
-    atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
-    return result
+    if (!target) atomic(join(this.dir, 'sent.json'), JSON.stringify(result))
+    return remember(result)
   }
 
   save(value: Painting, pictures: Pictures, thumb?: Uint8Array) {

@@ -1,3 +1,4 @@
+import { Recipient } from './Recipient'
 import { createPortal } from 'react-dom'
 import { ToolIcon } from './common/ToolIcon'
 import { useMemo, useRef, useState, type PointerEvent } from 'react'
@@ -98,7 +99,7 @@ export function Check({ slot, s, onBusy }: { slot: HTMLDivElement | null; s: Ses
         s.changed()
       }
       await s.flush()
-      s.sent = await window.studio.send(d.revision)
+      await s.send()
       s.notify()
     } catch (e) {
       fail(message(e))
@@ -289,11 +290,7 @@ export function Check({ slot, s, onBusy }: { slot: HTMLDivElement | null; s: Ses
           </>
         )}
         <hr />
-        <p>
-          보낼 게임
-          <i />
-          <b>{game?.name || game?.folderName || game?.gameId || '아직 정하지 않음'}</b>
-        </p>
+        <Recipient s={s} />
         {error && <p role="alert">{error}</p>}
         {slot && createPortal(
           <button className="primary" disabled={!!reason || !!sent || sending} onClick={() => void send()}>

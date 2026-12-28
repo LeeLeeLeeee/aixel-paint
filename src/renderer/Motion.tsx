@@ -1,3 +1,4 @@
+import { Recipient } from './Recipient'
 import { createPortal } from 'react-dom'
 import { Attacks, addAttack } from './Attacks'
 import { motionName } from '../shared/model'
@@ -17,7 +18,7 @@ import { canvas, message, png, type Session } from './session'
 import { footLimit, motionKind, motionNames } from '../shared/model'
 import { originalPixels, readSheet, walkRepair, type Sheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
-import { silhouette, standingHeight, alignment as align, standingCuts } from '../core/standing'
+import { silhouette, standingHeight, alignment as align, sizeCuts } from '../core/standing'
 import './motion.css'
 
 const Image = memo(Picture)
@@ -376,7 +377,7 @@ function Timeline({
     fail('')
     try {
       await s.flush()
-      s.sent = await window.studio.send(d.revision, only)
+      await s.send(only)
       s.notify()
     } catch (e) {
       fail(message(e))
@@ -392,7 +393,8 @@ function Timeline({
   )
   const disabled = drawing || repairing || paint.busy
   const scale = j.scale / 100
-  const screen = d.game?.screenHeight ?? 1080
+  const screen = s.receiver?.screenHeight ?? 1080
+  const sendHeight = s.destination?.height ?? h
   function position(i: number, floor = 0) {
     const { foot, pad } = frames[i]
     const x = ((foot[0] * d.width) / w + (pad?.left ?? 0)) / images[i].width
@@ -419,7 +421,7 @@ function Timeline({
       </div>
     )
   }
-  const size = (100 * h) / screen
+  const size = (100 * sendHeight) / screen
   const imageIds = frames.map((f) => f.image).join()
   const marks = useMemo(
     () => (!jump ? [] : images.map((c, i) => landmarks(originalPixels(c, d, frames[i].pad), d.width, d.height, w, h))),
@@ -475,7 +477,7 @@ function Timeline({
     }
   }
   const measurements = useMemo(() => {
-    if (check || proposal || jump) return
+    if (check || proposal) return
     const measure = (c: HTMLCanvasElement, i?: number) => {
       const data = originalPixels(c, d, i === undefined ? undefined : frames[i].pad)
       // Include what was drawn in the added space, or a mended hat still counts as missing height.
@@ -487,13 +489,13 @@ function Timeline({
     }
     return {
       base: measure(s.bottomBase),
-      poses: images.map((_, i) => (standingCuts(j).includes(i) ? measure(s.bottom(j.frames[i]), i) : undefined))
+      poses: images.map((_, i) => (sizeCuts(j).includes(i) ? measure(s.bottom(j.frames[i]), i) : undefined))
     }
   }, [check, proposal, j.kind, imageIds, s.bottomBase, h, w])
   const fit =
-    measurements && standingHeight(j.kind, j.scale, measurements.base.shape, (i) => measurements.poses[i]!.shape, standingCuts(j))
+    measurements && standingHeight(j.kind, j.scale, measurements.base.shape, (i) => measurements.poses[i]!.shape, sizeCuts(j))
   const alignment =
-    measurements?.base.mark &&
+    !jump && measurements?.base.mark &&
     d.ground &&
     align(d.motions.filter(m=>m.frames.length), j, w, measurements.base.shape.height, d.ground[0], measurements.base.mark, (m, i) => {
       if (m.id === j.id) return measurements.poses[i]?.mark?.body
@@ -504,7 +506,7 @@ function Timeline({
       }
       return bodies.get(c)
     })
-  const target = d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정 · 공용 보관함'
+
   const panel = repairing ? (
     <Running
       onStop={() => {
@@ -638,6 +640,7 @@ function Timeline({
           />{' '}
           ms <small>미리 보기용</small>
         </div>
+        <p>점프 높이는 게임에서 정합니다.</p>
         <p>게임은 오르내리는 속도에 따라 2~4컷을 고릅니다. 여기서는 세 컷을 같은 길이로 보여 줍니다.</p>
         <p>제자리에 착지하면 마지막 컷을 {frames[4].ms} ms 보여 줍니다.</p>
       </>
@@ -742,7 +745,7 @@ function Timeline({
             </div>
           </div>
           <p>
-            컷 높이 {Math.round(h * scale)} px
+            컷 높이 {Math.round(sendHeight * scale)} px
             <i />
             <small>화면의 {Math.round(size * scale)}%</small>
           </p>
@@ -784,7 +787,7 @@ function Timeline({
             <section
               inert={disabled || !!proposal}
               className={'lightbox' + (check ? ' inGame' : '')}
-              style={{ '--size': scale, '--height': h + 'px' } as React.CSSProperties}
+              style={{ '--size': scale, '--height': (check ? sendHeight : h) + 'px' } as React.CSSProperties}
             >
               <div className="row">
                 {!proposal && actions}
@@ -858,7 +861,7 @@ function Timeline({
             ) : check ? (
               <>
                 <h3>게임에 보내기</h3>
-                <b>{target}</b>
+                <Recipient s={s} />
                 <p>
                   캐릭터 · 기준 그림
                   {included.map((m) => ' · ' + motionName(m) + ' ' + m.frames.length + '컷')}
