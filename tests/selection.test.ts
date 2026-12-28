@@ -1,7 +1,7 @@
-import { looseEdges } from '../src/core/looseEdges'
+import { cutoutMask, looseEdges } from '../src/core/looseEdges'
 import { insertPiece, layer } from '../src/renderer/layers'
 import { expect, it } from 'vitest'
-import { cutsInk } from '../src/renderer/Selection'
+import { cutsInk, rebase } from '../src/renderer/Selection'
 
 it('warns about rotated or pasted ink outside a frame but ignores transparent margins', () => {
   const data = new Uint8ClampedArray(2 * 6 * 4)
@@ -42,4 +42,25 @@ it('places the piece outside the clipping group without reordering hidden or loc
   insertPiece(stack, body, back, 'back')
   expect(stack).toEqual([back, body, top, front, hidden])
   expect(front.opacity).toBe(60)
+})
+
+it('aligns another cut to the original frame when either cut has extra margins', () => {
+  const frame = { x: 0, y: 0, w: 900, h: 900, angle: 0 }
+  const from = { left: 24, top: 16, right: 20, bottom: 0 }
+  const to = { left: 8, top: 64, right: 0, bottom: 12 }
+  expect(rebase(frame, from, to)).toEqual({ ...frame, x: -16, y: 48 })
+  expect(rebase(rebase(frame, from), undefined, from)).toEqual(frame)
+})
+
+it('includes the full cutout without brushing, and only marks holes still transparent after repair', () => {
+  const rgba = (...alpha: number[]) => new Uint8ClampedArray(alpha.flatMap(a => [0, 0, 0, a]))
+  const original = rgba(1, 255, 0, 255, 255)
+  const body = rgba(0, 255, 0, 0, 0)
+  const required = cutoutMask(original, body)
+  const remaining = cutoutMask(original, body, rgba(0, 255, 0, 255, 0))
+  const alpha = (mask: typeof required) => [...mask.pixels.filter((_, i) => i % 4 === 3)]
+  expect(required.count).toBe(3)
+  expect(alpha(required)).toEqual([255, 0, 0, 255, 255])
+  expect(remaining.count).toBe(2)
+  expect(alpha(remaining)).toEqual([255, 0, 0, 0, 255])
 })

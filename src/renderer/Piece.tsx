@@ -49,7 +49,7 @@ export function usePiece(s: Session, part: { base: HTMLCanvasElement; region?: F
     insertPiece(stack, active, next, side)
     compose(s, dst, stack, l => l === active ? body : l === next ? piece : s.image(l.image)!)
   }
-  const panel = <>
+  const panel = (locked: boolean) => <>
     <h3>조각 옮기기<i/><small>{s.motion && s.selected >= 0 ? (s.selected+1) + '컷만' : item?.name}</small></h3>
     <div className="pieceGroup">
       <b>옮긴 조각을 놓을 곳</b>
@@ -65,7 +65,7 @@ export function usePiece(s: Session, part: { base: HTMLCanvasElement; region?: F
       <b>잘린 가는 선 · {edges.count.toLocaleString()} px</b>
       <div className="row">
         <button disabled={erase} aria-pressed={!erase && show} onClick={() => highlight(!show)}>주황색 표시</button>
-        <button onClick={() => clean(!erase)}>{erase ? '가는 선 복원' : '가는 선 지우기'}</button>
+        <button disabled={locked} onClick={() => clean(!erase)}>{erase ? '가는 선 복원' : '가는 선 지우기'}</button>
       </div>
     </div>}
   </>

@@ -612,7 +612,7 @@ export function Draw({
       }} />}
       <footer className="status">
         {selection.sampling && <span>오른쪽에서 새 색 선택　그림에서 바꿀 색 클릭　Esc 취소</span>}
-        {selection.active && !selection.sampling && !selection.donor && <span>안쪽 이동　모서리 크기 조절　모서리 밖 회전　⌘C 복사　Delete 지우기　Enter 적용　Esc 취소</span>}
+        {selection.active && !selection.sampling && !selection.ai && !selection.donor && <span>안쪽 이동　모서리 크기 조절　모서리 밖 회전　⌘C 복사　Delete 지우기　Enter 적용　Esc 취소</span>}
         {selection.donor && <span>가져온 부분 이동 · 방향키 1px　Shift 10px　Esc 전체 취소</span>}
         {controls && !selection.active && <span>← →　컷 이동</span>}
         {latest && !selection.active && <span>사각 선택이나 올가미로 다른 컷에서 색을 바꿀 범위를 정할 수 있습니다.</span>}

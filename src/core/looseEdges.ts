@@ -49,3 +49,16 @@ export function looseEdges(before: Uint8ClampedArray, rest: Uint8ClampedArray, w
   }
   return result
 }
+
+// Include every removed pixel, even faint edges. The mask is separate from extra brush strokes.
+export function cutoutMask(before: Uint8ClampedArray, rest: Uint8ClampedArray, filled?: Uint8ClampedArray) {
+  const pixels = new Uint8ClampedArray(before.length)
+  const color = filled ? [255, 101, 51, 255] : [150, 77, 255, 255]
+  let count = 0
+  for (let i = 3; i < before.length; i += 4) {
+    if (!before[i] || rest[i] || filled?.[i]) continue
+    pixels.set(color, i - 3)
+    count++
+  }
+  return { pixels, count }
+}

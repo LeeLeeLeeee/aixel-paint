@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react'
 import { canvas, decode, message, png, type Session } from './session'
 import { selectedChanges, clearEditHaze, clippedChanges } from '../core/pixels'
 import { area } from '../core/resize'
+import { cutoutMask } from '../core/looseEdges'
 import { Running } from './Running'
 
 function read(c: HTMLCanvasElement) {
@@ -42,8 +43,8 @@ type Answer = {
   cut?: ReturnType<typeof clippedChanges>
   wide?: boolean
 }
-export function useRedraw(s: Session, brush: () => void) {
-  const picture = s.bottom(s.target),
+export function useRedraw(s: Session, brush: () => void, hole?: HTMLCanvasElement) {
+  const picture = hole ?? s.bottom(s.target),
     { width, height } = picture
   // Bars and buttons. The other pieces are 2:1 or closer to a square.
   const margin = s.selectedPiece && width > 2 * height ? (width - height) / 2 : 0
@@ -57,6 +58,9 @@ export function useRedraw(s: Session, brush: () => void) {
     [split, slide] = useState(50)
   const [size, resize] = useState(84)
   const [marked, mark] = useState(false)
+  const original = s.ink
+  const required = useMemo(() => hole && cutoutMask(read(original), read(hole)), [original, hole])
+  const ready = marked || !!required?.count
   function clear() {
     layer.current!.getContext('2d')!.clearRect(0, 0, width, height)
     mark(false)
@@ -68,6 +72,7 @@ export function useRedraw(s: Session, brush: () => void) {
     const binary = new ImageData(width, height)
     let count = 0
     for (let i = 0; i < mask.length; i += 4) {
+      if (required?.pixels[i + 3]) mask[i + 3] = 255
       const inside = mask[i + 3] >= 128
       if (inside) count++
       binary.data.fill(inside ? 255 : 0, i, i + 3)
@@ -131,6 +136,9 @@ export function useRedraw(s: Session, brush: () => void) {
       .putImageData(new ImageData(new Uint8ClampedArray(merged.pixels.buffer), width, height), 0, 0)
     return { changed: merged.changed, conflicts: merged.conflicts, next }
   }, [answer, picture, pick, width, height, s.cut])
+  const remaining = useMemo(() => {
+    if (hole && result) return cutoutMask(read(original), read(hole), read(result.next))
+  }, [original, hole, result])
   function dismiss() {
     clear()
     set(undefined)
@@ -140,16 +148,43 @@ export function useRedraw(s: Session, brush: () => void) {
   const cut = answer?.cut
   const item = s.stack?.[0] ?? s.doc.layers[0]
   const blocked = item.locked || !item.visible || s.layer !== s.stack?.[0]
+  const request = <>
+    <p>{hole ? '도려낸 자리는 포함했습니다. 더 바꿀 곳만 칠하세요.' : '바꿀 곳만 칠하세요. 보라색은 그림에 남지 않습니다.'}</p>
+    <p>
+      붓 크기
+      <i />
+      {size} px
+    </p>
+    <input
+      type="range"
+      aria-label="범위 붓 크기"
+      min="2"
+      max="300"
+      value={size}
+      onChange={(e) => resize(+e.target.value)}
+    />
+    <button className="hot" onClick={clear} disabled={!marked}>
+      {hole ? '덧칠 지우기' : '범위 지우기'}
+    </button>
+    {!hole && <><hr /><h3>어떻게 바꿀까요?</h3></>}
+    <textarea
+      maxLength={1000}
+      placeholder={hole ? '예) 빈자리에 짧은 팔을 그려 줘' : '예) 뚜껑만 민트색으로 바꿔 줘'}
+      value={text}
+      onChange={(e) => write(e.target.value)}
+    />
+    <p>{ready ? '그림과 선택 범위를 Codex에 보냅니다.' : '먼저 바꿀 곳을 칠해 주세요.'}</p>
+    <button className="primary" disabled={!ready || !text.trim() || blocked} onClick={submit}>
+      {error ? '다시 부탁하기' : 'AI로 다시 그리기'}
+    </button>
+  </>
+  const running = <Running onStop={() => { cancelled.current = true }} />
   const panel = (
     <div className="edit">
       <h3>칠한 곳만 다시 그리기</h3>
       {busy ? (
         <>
-          <Running
-            onStop={() => {
-              cancelled.current = true
-            }}
-          />
+          {running}
           <p>기다리는 동안 손으로 그려도 됩니다. 겹친 곳은 나중에 고릅니다.</p>
         </>
       ) : result ? (
@@ -239,45 +274,22 @@ export function useRedraw(s: Session, brush: () => void) {
               await present(m.cut, res.pictures[0], strip(source, padding), binary, padding)
             }}
           />
-          <p>바꿀 곳만 칠하세요. 보라색은 그림에 남지 않습니다.</p>
-          <p>
-            붓 크기
-            <i />
-            {size} px
-          </p>
-          <input
-            type="range"
-            aria-label="범위 붓 크기"
-            min="2"
-            max="300"
-            value={size}
-            onChange={(e) => resize(+e.target.value)}
-          />
-          <button className="hot" onClick={clear} disabled={!marked}>
-            범위 지우기
-          </button>
-          <hr />
-          <h3>어떻게 바꿀까요?</h3>
-          <textarea
-            maxLength={1000}
-            placeholder="예) 뚜껑만 민트색으로 바꿔 줘"
-            value={text}
-            onChange={(e) => write(e.target.value)}
-          />
-          <p>{marked ? '그림과 선택 범위를 Codex에 보냅니다.' : '먼저 바꿀 곳을 칠해 주세요.'}</p>
-          <button className="primary" disabled={!marked || !text.trim() || blocked} onClick={submit}>
-            {error ? '다시 부탁하기' : 'AI로 다시 그리기'}
-          </button>
+          {request}
         </>
       )}
     </div>
   )
   return {
     layer,
+    required,
+    remaining,
     marks: answer?.wide ? undefined : cut?.marks,
     busy,
     result,
     panel,
+    request,
+    running,
+    dismiss,
     error,
     size,
     mark,
