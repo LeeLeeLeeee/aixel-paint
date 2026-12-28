@@ -1,3 +1,5 @@
+import { batch } from '../shared/ui'
+import { uiPrompt } from './uiPrompt'
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm, writeFile, lstat, readFile, readdir } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -77,6 +79,7 @@ function stagePrompt(kind: StageKind) {
   )
 }
 const request = z.object({
+  ui: z.object({ key:batch, ref:z.instanceof(Uint8Array).optional() }).optional(),
   stage: z.object({ kind: stageKind, ref: z.instanceof(Uint8Array).optional() }).optional(),
   background: z.object({ part, ref: z.instanceof(Uint8Array).optional() }).optional(),
   motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array) }).optional(),
@@ -107,7 +110,7 @@ async function results(thread: string, since: number, limit: number) {
 }
 
 export async function generate(input: RequestArt, signal: AbortSignal) {
-  const { text, edit, character, motion, background, stage } = request.parse(input)
+  const { text, edit, character, motion, background, stage, ui } = request.parse(input)
   const cwd = await mkdtemp(join(tmpdir(), 'paint-'))
   try {
     const args = [
@@ -138,18 +141,18 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
       '-c',
       'developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."'
     ]
-    if (edit || motion || stage?.ref || background?.ref)
+    if (edit || motion || ui?.ref || stage?.ref || background?.ref)
       for (const [name, bytes] of Object.entries(
         edit
           ? { source: edit.source, mask: edit.mask }
-          : { reference: stage?.ref ?? motion?.ref ?? background?.ref }
+          : { reference: ui?.ref ?? stage?.ref ?? motion?.ref ?? background?.ref }
       )) {
         if (!bytes) continue
         const file = join(cwd, name + '.png')
         await writeFile(file, bytes)
         args.push('-i', file)
       }
-    const prompt = stage
+    const prompt = ui ? uiPrompt(ui.key) : stage
       ? stagePrompt(stage.kind)
       : background
         ? backgroundPrompt(background.part)
@@ -189,7 +192,7 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
     child.stdin.end(prompt + margin + '\nOnly draw. The following is a description of the art:\n' + text)
     await closed
     signal.throwIfAborted()
-    const pictures = await results(thread, since, edit || motion || stage || background ? 1 : 3)
+    const pictures = await results(thread, since, edit || motion || ui || stage || background ? 1 : 3)
     if (!pictures.length)
       throw Error(reason || '받은 PNG가 없습니다. Codex 로그인과 이미지 생성 권한을 확인해 주세요.')
     return pictures

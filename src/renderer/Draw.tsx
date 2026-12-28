@@ -55,12 +55,12 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
   const { doc, picture } = s,
     layer = doc.layers[0],
     h = doc.game?.screenHeight ?? 1080
-  const [tool, pick] = useState<Tool>(doc.stage ? 'spark' : 'brush'),
+  const [tool, pick] = useState<Tool>(doc.ui || doc.stage ? 'spark' : 'brush'),
     [size, resize] = useState(14),
     [opacity, fade] = useState(100)
   const [color, tint] = useState(colors[0]),
     [paper, bg] = useState(papers[0])
-  const [zoom, scale] = useState(Math.min(1, 576 / picture.height, 740 / picture.width))
+  const [zoom, scale] = useState(Math.min(doc.ui ? 4 : 1, 576 / picture.height, 740 / picture.width))
   const [tolerance, threshold] = useState(26)
   const [pan, move] = useState([0, 0])
   const ref = useRef<HTMLCanvasElement>(null)
@@ -175,7 +175,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
           ))}
         </div>
         <hr />
-        {doc.stage ? <p>원본에서 고칠 곳을 칠하세요. 크기와 움직임은 ‘게임에서 보기’에서 확인할 수 있습니다.</p> : <>
+        {doc.ui || doc.stage ? <p>원본에서 고칠 곳을 칠하세요. 크기와 움직임은 ‘게임에서 보기’에서 확인할 수 있습니다.</p> : <>
         <h3>
           예시 배경
           <i />
@@ -281,7 +281,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
           <button onClick={() => zoomTo(zoom / 1.2)}>−</button>
           <button
             title="화면에 맞추기"
-            onClick={() => zoomTo(Math.min(1, 576 / picture.height, 740 / picture.width))}
+            onClick={() => zoomTo(Math.min(doc.ui ? 4 : 1, 576 / picture.height, 740 / picture.width))}
           >
             {Math.round(zoom * 100)}%
           </button>

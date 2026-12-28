@@ -1,3 +1,4 @@
+import { dimensions, piece } from '../src/shared/ui'
 import { randomUUID, createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -130,7 +131,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 7, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 8, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -554,4 +555,39 @@ it('saves and reopens two extended cuts without moving any other cut relative to
   doc.revision = reopened.save(doc, {}, bytes)
   expect(() => reopened.send(doc.revision)).toThrow('발 위치')
   reopened.close()
+})
+
+it('opens a v7 kit and sends twelve smooth UI pictures without the preview scene', () => {
+  const { work, doc, dir, bytes } = fixture()
+  doc.kind = 'ui'
+  doc.ui = { parts: {}, text: '달빛', inset: [20, 12, 20, 12] }
+  const pictures: Record<string, Buffer> = {}
+  for (const name of piece.options) {
+    const image = randomUUID()
+    const [width, height] = dimensions[name]
+    const png = new PNG({ width, height })
+    png.data.fill(255)
+    pictures[image] = PNG.sync.write(png)
+    doc.ui.parts[name] = { image, id: randomUUID(), slice: [4, 4, 4, 4] }
+  }
+  doc.revision = work.save(doc, pictures, bytes)
+  const saved = JSON.parse(readFileSync(join(work.dir, 'work.json'), 'utf8'))
+  expect(saved.schemaVersion).toBe(7)
+  expect(readWork(saved).ui).toEqual(doc.ui)
+  work.send(doc.revision)
+  work.close()
+  const asset = JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8'))
+  expect(asset).toMatchObject({
+    kind: 'ui',
+    display: 'smooth',
+    parts: {
+      heart: { full: { file: 'heart-full.png' }, empty: { file: 'heart-empty.png' } },
+      bubble: { tail: { file: 'bubble-tail.png' } },
+      bar: { inset: doc.ui.inset }
+    }
+  })
+  const manifest = JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8'))
+  expect(Object.keys(manifest.files).sort()).toEqual(
+    ['asset.json', ...piece.options.map((name) => name + '.png')].sort()
+  )
 })

@@ -1,3 +1,4 @@
+import { piece, dimensions, type Kit, type Piece } from '../shared/ui'
 import { stageArt } from './stage'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -253,6 +254,35 @@ function stageFiles(doc: Painting, src: Buffer) {
   return { files, kind, motions: {} }
 }
 
+function uiFiles(kit: Kit, pictures: Buffer[]) {
+  const files: Record<string, Buffer> = {}
+  const file = (key: Piece) => ({ file: key + '.png' })
+  const box = (key: Piece) => ({ ...file(key), slice: kit.parts[key]!.slice })
+  for (const [i, key] of piece.options.entries()) {
+    const png = pictures[i],
+      [w, h] = dimensions[key]
+    if (!kit.parts[key] || !png || png.readUInt32BE(16) !== w || png.readUInt32BE(20) !== h)
+      throw Error('한 벌의 그림 수와 크기를 확인해 주세요.')
+    files[file(key).file] = png
+  }
+  const parts = {
+    window: box('window'),
+    dialog: box('dialog'),
+    pointer: file('pointer'),
+    bubble: { ...box('bubble'), tail: file('bubble-tail') },
+    heart: { full: file('heart-full'), empty: file('heart-empty') },
+    bar: { frame: box('bar-frame'), fill: box('bar-fill'), inset: kit.inset },
+    button: {
+      normal: file('button-normal'),
+      hover: file('button-hover'),
+      pressed: file('button-pressed'),
+      slice: kit.parts['button-normal']!.slice
+    }
+  }
+  files['asset.json'] = json({ version: 1, kind: 'ui', display: 'smooth', parts })
+  return { files, kind: 'ui', motions: {} }
+}
+
 export function publish(
   root: string,
   libraryId: string,
@@ -263,7 +293,7 @@ export function publish(
 ) {
   const doc = painting.parse(value),
     { id: key, game } = doc
-  const { files, ...details } = doc.stage
+  const { files, ...details } = doc.ui ? uiFiles(doc.ui,pictures) : doc.stage
     ? stageFiles(doc, src)
     : doc.kind === 'background'
       ? landscape(doc, src, pictures)

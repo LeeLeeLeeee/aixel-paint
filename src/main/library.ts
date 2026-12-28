@@ -1,3 +1,4 @@
+import { piece, dimensions } from '../shared/ui'
 import { edition, publish } from '../core/bundle'
 import { randomUUID } from 'node:crypto'
 import {
@@ -76,7 +77,7 @@ export function libraryInfo(root: string) {
 export function readWork(raw: unknown) {
   if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
     if (
-      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6) ||
+      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6 && raw.schemaVersion !== 7) ||
       !('drawing' in raw)
     )
       throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
@@ -98,8 +99,8 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
     reference: request.stage?.reference,
     part: request.background?.part ?? edit?.part,
     joined: edit?.part ? true : undefined,
-    kind:
-      request.stage?.kind ??
+    ui: request.ui?.key,
+    kind: request.ui ? 'ui' : request.stage?.kind ??
       (request.background || edit?.part
         ? 'background'
         : edit
@@ -353,7 +354,11 @@ export class Work {
       doc,
       read(doc.layers[0].image),
       this.sentVersion(),
-      doc.scene
+      doc.ui ? piece.options.map(k=>{
+        const p=doc.ui?.parts[k]
+        if(!p)throw Error('먼저 한 벌을 완성해 주세요.')
+        return read(p.image)
+      }) : doc.scene
         ? doc.scene.planes.flatMap((p) => (p.image ? [read(p.image)] : []))
         : motionFrames(doc).map((f) => read(f.image))
     )
@@ -372,7 +377,8 @@ export class Work {
     const cuts = motionFrames(doc)
     for (const key of imagesOf(doc)) {
       if (this.known.has(key)) continue
-      const { width, height } = padded(doc, cuts.find(f => f.image === key)?.pad)
+      const part = doc.ui && piece.options.find(k => doc.ui?.parts[k]?.image === key)
+      const { width, height } = part ? {width:dimensions[part][0], height:dimensions[part][1]} : padded(doc, cuts.find(f => f.image === key)?.pad)
       const data = Buffer.from(pictures[key])
       if (
         data.readUInt32BE(0) !== 0x89504e47 ||
@@ -385,7 +391,7 @@ export class Work {
       this.known.add(key)
     }
     doc.revision++
-    const next = JSON.stringify({ schemaVersion: cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next

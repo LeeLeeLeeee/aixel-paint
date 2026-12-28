@@ -1,3 +1,4 @@
+import { piece, type Piece } from '../shared/ui'
 import { imagesOf, type Painting, type Profile, type Edition, type MotionData } from '../shared/model'
 
 export function canvas(width: number, height: number, source?: CanvasImageSource) {
@@ -24,6 +25,7 @@ export async function decode(bytes: Uint8Array) {
 export const message = (e: unknown) => String(e).split('Error: ').pop()!
 type Action = MotionData['kind']
 type Snapshot = {
+  ui: Painting['ui']
   stage: Painting['stage']
   scene: Painting['scene']
   images: Record<string, HTMLCanvasElement>
@@ -92,11 +94,13 @@ export class Session {
     this.notify()
   }
   selected = -1
+  uiKey:Piece='bubble'
+  get selectedPiece(){return this.doc.ui?.parts[this.uiKey]}
   get cut() {
-    return this.motion?.frames[this.selected]?.id ?? this.doc.id
+    return this.selectedPiece?.id ?? this.motion?.frames[this.selected]?.id ?? this.doc.id
   }
   get picture() {
-    return this.frames[this.selected] ?? this.base
+    return this.image(this.selectedPiece?.image) ?? this.frames[this.selected] ?? this.base
   }
   select(index: number) {
     if (this.selected === index) return
@@ -163,6 +167,7 @@ export class Session {
   }
   private snapshot(): Snapshot {
     return {
+      ui: structuredClone(this.doc.ui),
       stage: structuredClone(this.doc.stage),
       scene: structuredClone(this.doc.scene),
       images: this.images,
@@ -182,7 +187,7 @@ export class Session {
   }
   edit(c: HTMLCanvasElement) {
     this.remember()
-    const target = this.motion?.frames[this.selected] ?? this.doc.layers[0]
+    const target = this.selectedPiece ?? this.motion?.frames[this.selected] ?? this.doc.layers[0]
     target.image = this.add(c)
     this.changed()
   }
@@ -191,6 +196,8 @@ export class Session {
     if (!snapshot) return
     // Keep the changed cut, not the one on screen, so going back again shows the change.
     ;(redo ? this.past : this.future).push({ ...this.snapshot(), cut: snapshot.cut })
+    this.doc.ui = snapshot.ui
+    this.uiKey = piece.options.find(k => snapshot.ui?.parts[k]?.id === snapshot.cut) ?? this.uiKey
     this.doc.stage = snapshot.stage
     this.doc.scene = snapshot.scene
     this.images = snapshot.images
@@ -234,7 +241,7 @@ export class Session {
       while (this.pending) {
         this.pending = false
         const doc = structuredClone(this.doc),
-          c = this.base,
+          c = this.image(doc.ui?.parts.window?.image) ?? this.base,
           images = this.images
         if (!doc.name.trim()) throw Error('그림 이름을 적어 주세요.')
         const scale = Math.min(96 / c.width, 96 / c.height)

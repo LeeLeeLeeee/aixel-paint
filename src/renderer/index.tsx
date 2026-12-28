@@ -1,3 +1,7 @@
+import { UiKit, newUi } from './UiKit'
+import { pixels } from './uiScene'
+import { tailGap } from '../core/ui'
+import { piece } from '../shared/ui'
 import { NewStage, Stage } from './Stage'
 import { Background, landscape } from './Background'
 import { Motion } from './Motion'
@@ -124,6 +128,9 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                   {k === 'spark' ? '이펙트' : stageNames[k]}
                 </button>
               ))}
+              <button disabled={drawing} onClick={() => run(async () => start(newUi(target)))}>
+                게임 UI 한 벌
+              </button>
             </>
           ) : (
             <h1>그림을 둘 보관함을 골라 주세요</h1>
@@ -233,10 +240,27 @@ function Thumb({ bytes }: { bytes: Uint8Array }) {
 function Editor({ s, back, works }: { works: Book['works']; s: Session; back: () => void }) {
   useSyncExternalStore(s.subscribe, s.get)
   const [busy, set] = useState(false)
-  const [page, tab] = useState(s.doc.stage ? 'stage' : 'draw'),
+  const [page, tab] = useState(s.doc.ui ? 'ui' : s.doc.stage ? 'stage' : 'draw'),
     [pending, hold] = useState(false)
   const doc = s.doc
   const check = page === 'check'
+  const sent = s.sent?.revision === doc.revision && s.status === '저장됨'
+  async function sendUi() {
+    const { bubble, 'bubble-tail': tail } = doc.ui!.parts
+    if (!bubble || !tail) return
+    const gap = tailGap(pixels(s.image(bubble.image)!), pixels(s.image(tail.image)!), bubble.slice[3])
+    if (gap > 0 && !confirm('말풍선 꼬리가 몸통에서 떨어져 있습니다. 「꼬리 색과 이음 맞추기」로 붙일 수 있습니다. 그대로 보낼까요?')) return
+    hold(true)
+    try {
+      await s.flush()
+      s.sent = await api.send(doc.revision)
+      s.notify()
+    } catch (e) {
+      alert(message(e))
+    } finally {
+      hold(false)
+    }
+  }
   async function leave(close = false) {
     set(true)
     try {
@@ -286,7 +310,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   }, [s, pending])
   return (
     <main inert={busy}>
-      <header inert={!!doc.stage && pending}>
+      <header inert={(!!doc.stage || !!doc.ui) && pending}>
         <button disabled={pending} title="내 그림" onClick={() => leave()}>
           <Icon name="back" />
         </button>
@@ -307,7 +331,13 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           }}
         />
         <i />
-        {doc.stage ? (
+        {doc.ui ? (
+          <>
+            <button disabled={!s.selectedPiece} className={page === 'draw' ? 'active' : ''} onClick={() => tab('draw')}>그리기</button>
+            <button className={page === 'ui' ? 'active' : ''} onClick={() => tab('ui')}>한 벌 맞추기</button>
+            <button className={page === 'preview' ? 'active' : ''} onClick={() => tab('preview')}>게임에서 보기</button>
+          </>
+        ) : doc.stage ? (
           <>
             <strong>{stageNames[doc.stage.kind]}</strong>
             {page === 'draw' && (
@@ -359,7 +389,12 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           <Icon name="redo" />
         </button>
         <span>{s.status}</span>
-        {!doc.stage && !doc.scene && !check && (
+        {doc.ui && (
+          <button className="primary" disabled={pending || sent || piece.options.some(k => !doc.ui?.parts[k])} onClick={sendUi}>
+            {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '한 벌 보내기'}
+          </button>
+        )}
+        {!doc.ui && !doc.stage && !doc.scene && !check && (
           <button className="primary" disabled={pending} onClick={() => preview()}>
             {doc.kind === 'character' && !doc.motions.length
               ? '동작 만들기'
@@ -384,7 +419,14 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           </button>
         </div>
       )}
-      {doc.stage && page !== 'draw' ? (
+      {doc.ui ? (
+        <>
+          <div style={{display:page === 'draw' && s.selectedPiece ? 'none' : 'contents'}}>
+            <UiKit s={s} works={works} preview={page === 'preview'} edit={() => tab('draw')} hold={hold}/>
+          </div>
+          {page === 'draw' && s.selectedPiece && <Draw key={s.cut} s={s} onBusy={hold} />}
+        </>
+      ) : doc.stage && page !== 'draw' ? (
         <Stage
           works={works.filter((w) => w.kind && w.gameId === doc.game?.gameId && w.id !== doc.id)}
           s={s}

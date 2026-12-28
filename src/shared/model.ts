@@ -1,3 +1,4 @@
+import { ui, batch } from './ui'
 import { z } from 'zod'
 
 export const appName = 'aixel Paint'
@@ -63,13 +64,13 @@ const stage=z.object({kind:stageKind,lengths:z.array(z.number().int().min(3).max
   .refine(p=>p.kind==='platform'?p.size<=8:p.size>=16)
 export type StageData=z.infer<typeof stage>
 const documentShape = z.object({
-  kind:z.enum(['prop','character','background','stage']),stage:stage.optional(),scene:scene.optional(),ground:foot.optional(),
+  kind:z.enum(['prop','character','background','stage','ui']),ui:ui.optional(),stage:stage.optional(),scene:scene.optional(),ground:foot.optional(),
   motions:z.array(motion).refine(ms=>new Set(ms.map(m=>m.kind)).size===ms.length), id, name: z.string().trim().min(1).max(80), width: size, height: size,
   outputWidth: size, outputHeight: size, game: profile.optional(), original: id,
   placement:placement.optional(), flat:z.boolean().optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
 })
-export const painting=documentShape.refine(d=>(d.kind==="background")===!!d.scene && (d.kind==="stage")===!!d.stage)
-const oldPainting=documentShape.omit({stage:true,scene:true,kind:true,ground:true,motions:true}).extend({
+export const painting=documentShape.refine(d=>(d.kind==='ui')===!!d.ui && (d.kind==="background")===!!d.scene && (d.kind==="stage")===!!d.stage)
+const oldPainting=documentShape.omit({ui:true,stage:true,scene:true,kind:true,ground:true,motions:true}).extend({
   character:z.boolean().optional(),jump:jump.omit({kind:true}).extend({ground:foot}).optional()
 })
 export function migrate(raw:unknown):Painting{
@@ -84,7 +85,7 @@ export function motionFrames(doc:Painting){
   return doc.motions.flatMap(m=>m.frames.map(f=>f))
 }
 export function imagesOf(doc:Painting){
-  return new Set([doc.original,doc.layers[0].image,...motionFrames(doc).map(f=>f.image),...(doc.scene?.planes.flatMap(p=>p.image?[p.image]:[])??[])])
+  return new Set([...Object.values(doc.ui?.parts??{}).map(p=>p.image),doc.original,doc.layers[0].image,...motionFrames(doc).map(f=>f.image),...(doc.scene?.planes.flatMap(p=>p.image?[p.image]:[])??[])])
 }
 export type Layer = z.infer<typeof layer>
 export type Pictures = Record<string, Uint8Array>
@@ -95,7 +96,7 @@ export interface Book {
 }
 export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:coord})).min(1).max(8)
 export type Crop=z.infer<typeof crops>[number]
-export type RequestArt={stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
@@ -116,8 +117,8 @@ declare global {
   interface Window { studio: Studio }
 }
 
-export const archiveKind=z.enum(['prop','character','sheet','edit','background',...stageKind.options])
+export const archiveKind=z.enum(['ui','prop','character','sheet','edit','background',...stageKind.options])
 export type ArtKind=z.infer<typeof archiveKind>
-export const entry=z.object({id,kind:archiveKind,reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),crops:crops.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
+export const entry=z.object({id,kind:archiveKind,ui:batch.optional(),reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),crops:crops.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
 export type Entry=z.infer<typeof entry>
 export type ArtResult={pictures:Uint8Array[];edit?:{crops?:Crop[];source:Uint8Array;mask:Uint8Array}}
