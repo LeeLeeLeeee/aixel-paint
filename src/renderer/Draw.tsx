@@ -1,0 +1,106 @@
+import {useLayoutEffect,useRef,useState,type PointerEvent} from 'react'
+import {canvas,type Session} from './session'
+import {area} from '../core/resize'
+import {paths} from './icons'
+
+export function Icon({name}:{name:keyof typeof paths}){
+  return <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
+}
+export function Picture({source,height}:{source:HTMLCanvasElement;height?:number}){
+  const ref=useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(()=>{
+    const c=ref.current!,w=source.width,h=source.height
+    c.height=height?Math.max(1,Math.round(height)):h
+    c.width=Math.max(1,Math.round(w*c.height/h))
+    const ctx=c.getContext('2d')!
+    if(c.height===h){ctx.drawImage(source,0,0);return}
+    const pixels=source.getContext('2d')!.getImageData(0,0,w,h).data
+    ctx.putImageData(new ImageData(area(pixels,w,h,c.width,c.height),c.width,c.height),0,0)
+  },[source,height])
+  return <canvas ref={ref}/>
+}
+const tools={brush:'붓',erase:'지우개',drop:'색 집기',hand:'옮기기'}
+type Tool=keyof typeof tools
+const colors=['#482936','#b95b39','#ffedcd','#e8574e','#ffca60','#51c5b4']
+const papers=['#f1eadd','#ffffff','#302939','transparent']
+export function Draw({s}:{s:Session}){
+  const {doc,picture}=s, layer=doc.layers[0], h=doc.game?.screenHeight??1080
+  const [tool,pick]=useState<Tool>('brush'),[size,resize]=useState(14),[opacity,fade]=useState(100)
+  const [color,tint]=useState(colors[0]),[paper,bg]=useState(papers[0])
+  const [zoom,scale]=useState(Math.min(1,576/doc.height,740/doc.width))
+  const [pan,move]=useState([0,0])
+  const ref=useRef<HTMLCanvasElement>(null)
+  const drag=useRef<((e:PointerEvent)=>void)|null>(null)
+  useLayoutEffect(()=>{
+    const c=ref.current!
+    c.width=doc.width;c.height=doc.height
+    c.getContext('2d')!.drawImage(picture,0,0)
+  },[doc,picture])
+  function down(e:PointerEvent<HTMLCanvasElement>){
+    if(e.button!==0||drag.current) return
+    const c=e.currentTarget,ctx=c.getContext('2d')!,r=c.getBoundingClientRect()
+    c.setPointerCapture(e.pointerId)
+    const x=(e.clientX-r.left)*c.width/r.width,y=(e.clientY-r.top)*c.height/r.height
+    if(tool==='hand'){
+      drag.current=m=>move([pan[0]+m.clientX-e.clientX,pan[1]+m.clientY-e.clientY])
+      return
+    }
+    if(!layer.visible)return
+    if(tool==='drop'){
+      const [a,b,d,alpha]=ctx.getImageData(x,y,1,1).data
+      if(alpha) tint('#'+[a,b,d].map(v=>v.toString(16).padStart(2,'0')).join(''))
+      pick('brush');return
+    }
+    if(layer.locked)return
+    ctx.save()
+    ctx.lineWidth=size;ctx.lineCap='round';ctx.lineJoin='round'
+    ctx.strokeStyle=color;ctx.globalAlpha=opacity/100
+    ctx.globalCompositeOperation=tool==='erase'?'destination-out':'source-over'
+    let last=[x,y]
+    drag.current=m=>{
+      const nx=(m.clientX-r.left)*c.width/r.width,ny=(m.clientY-r.top)*c.height/r.height
+      ctx.beginPath();ctx.moveTo(last[0],last[1]);ctx.lineTo(nx,ny);ctx.stroke()
+      last=[nx,ny]
+    }
+    drag.current(e)
+  }
+  function finish(){
+    if(!drag.current)return
+    drag.current=null
+    if(tool==='hand')return
+    const c=ref.current!
+    c.getContext('2d')!.restore()
+    s.edit(canvas(c.width,c.height,c))
+  }
+  function zoomTo(v:number){scale(Math.max(.025,Math.min(8,v)));move([0,0])}
+  return <div className="layout">
+    <aside>
+      <h3><Icon name="pin"/>기준 그림<i/><small>원본</small></h3>
+      <div className="reference"><Picture source={s.original} height={Math.min(188,184*doc.height/doc.width)}/></div>
+      <div className="row palette">{colors.map(c=><button key={c} style={{background:c}} title={c} onClick={()=>{tint(c);pick('brush')}}/>)}</div>
+      <hr/><h3>예시 배경<i/><small>{+(10800/h).toFixed(1)}%로 보기</small></h3>
+      <div className="forest"><div style={{height:doc.outputHeight/h*100+'%'}}>{layer.visible&&<Picture source={picture} height={108*doc.outputHeight/h}/>}</div></div>
+      <p>높이 {doc.outputHeight} px<i/><b>화면의 {Math.round(doc.outputHeight/h*100)}%</b></p>
+      <button className="green" onClick={()=>zoomTo(doc.outputHeight/doc.height/devicePixelRatio)}>출력 크기로 보기 1 : 1</button>
+      <p>배경<i/>{papers.map((v,j)=><button key={v} className={'swatch '+(paper===v?'current':'')} title={['크림','흰색','어두운색','투명'][j]} style={{backgroundColor:v}} onClick={()=>bg(v)}/>)}</p>
+      <hr/><p>원본<i/>{doc.width} × {doc.height} px</p>
+      <p>게임<i/>{Math.round(h*16/9)} × {h} px</p><small>16:9 너비 추정</small>
+    </aside>
+    <section className="stage" style={{backgroundColor:paper}} onWheel={e=>zoomTo(zoom*Math.exp(-e.deltaY*.001))}>
+      <canvas ref={ref} style={{width:doc.width*zoom,height:doc.height*zoom,transform:'translate('+pan[0]+'px,'+pan[1]+'px)',opacity:+layer.visible,cursor:tool==='hand'?'grab':'crosshair'}}
+        onPointerDown={down} onPointerMove={e=>drag.current?.(e)} onLostPointerCapture={finish}/>
+      <nav>{(Object.keys(tools) as Tool[]).map(t=><button key={t} title={tools[t]} className={tool===t?'hot':''} onClick={()=>pick(t)}><Icon name={t}/></button>)}</nav>
+      <nav className="zoom"><button onClick={()=>zoomTo(zoom/1.2)}>−</button><button title="화면에 맞추기" onClick={()=>zoomTo(Math.min(1,576/doc.height,740/doc.width))}>{Math.round(zoom*100)}%</button><button onClick={()=>zoomTo(zoom*1.2)}>＋</button></nav>
+    </section>
+    <aside><h3>레이어</h3><div className="row hot">
+      <button title="그림 표시" onClick={()=>{layer.visible=!layer.visible;s.changed()}}><Icon name="eye"/></button><Picture source={picture}/>{layer.visible?'그림':'숨긴 그림'}<i/>
+      <button title="잠금" style={{opacity:layer.locked?1:.4}} onClick={()=>{layer.locked=!layer.locked;s.changed()}}><Icon name="lock"/></button></div>
+      {layer.locked&&<p>잠금을 풀면 그릴 수 있습니다.</p>}
+      <hr/><h3>{tools[tool]}<i/><small>{size} px</small></h3>
+      <svg viewBox="0 0 220 96" className="sample"><path d="M32 57 Q66 20 110 48 T188 36" strokeLinecap="round" fill="none" strokeWidth={size} stroke={color} opacity={opacity/100}/></svg>
+      <p>색<i/><small>{color}</small><input type="color" value={color} onChange={e=>tint(e.target.value)}/></p>
+      <p>크기<i/><small>{size} px</small></p><input type="range" min="1" max="100" value={size} onChange={e=>resize(+e.target.value)}/>
+      <p>불투명도<i/><small>{opacity}%</small></p><input type="range" min="1" max="100" value={opacity} onChange={e=>fade(+e.target.value)}/>
+    </aside>
+  </div>
+}

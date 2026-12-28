@@ -1,0 +1,53 @@
+import {app, BrowserWindow, dialog} from 'electron'
+import {join} from 'node:path'
+import {existsSync, readFileSync, writeFileSync} from 'node:fs'
+import {appName} from '../shared/model'
+import {Work, book, createLibrary} from './library'
+
+app.setName(appName)
+if (process.env.PAINT_USER_DATA) app.setPath('userData', process.env.PAINT_USER_DATA)
+const recent = join(app.getPath('userData'), 'recent.txt')
+
+function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFileSync(recent,'utf8') : '')) {
+  const win = new BrowserWindow({width:1280,height:800,minWidth:1060,minHeight:710,useContentSize:true,title:appName,
+    webPreferences:{preload:join(__dirname,'../preload/index.js'),sandbox:true,contextIsolation:true,nodeIntegration:false}})
+  const wc = win.webContents
+  wc.setWindowOpenHandler(()=>({action:'deny'}))
+  wc.on('will-navigate', e=>e.preventDefault())
+  let work: Work | undefined
+  function leave() { work?.close(); work = undefined }
+  win.on('closed', leave)
+  wc.on('render-process-gone',leave)
+  win.on('close',e=>{
+    if (wc.isCrashed() || !work) return
+    e.preventDefault()
+    wc.send('flush')
+  })
+  wc.ipc.on('close',()=>win.destroy())
+  wc.ipc.handle('leave',leave)
+  wc.ipc.handle('newWindow',()=>launch(root))
+  wc.ipc.handle('library',async (_, action)=>{
+    if (work) throw Error('먼저 그림을 닫아 주세요.')
+    if (action === 'current') return root ? book(root) : null
+    const {filePaths} = await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']})
+    if (!filePaths.length) return null
+    if (action === 'create') createLibrary(filePaths[0])
+    const next = book(filePaths[0])
+    root = filePaths[0]
+    writeFileSync(recent,root)
+    return next
+  })
+  wc.ipc.handle('open',(_,key)=>{
+    if (work) throw Error('그림이 이미 열려 있습니다.')
+    work = new Work(root,key)
+    try { return work.open() } catch (err) { leave(); throw err }
+  })
+  wc.ipc.handle('save',(_,doc,pictures,thumb)=>{
+    work ??= new Work(root,doc.id,true)
+    return work.save(doc,pictures,thumb)
+  })
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(join(__dirname,'../renderer/index.html'))
+}
+app.whenReady().then(()=>launch())
+app.on('window-all-closed',()=>app.quit())

@@ -1,0 +1,82 @@
+import {useState,useEffect,useSyncExternalStore} from 'react'
+import {createRoot} from 'react-dom/client'
+import {appName,type Book} from '../shared/model'
+import {Session,decode,message,canvas} from './session'
+import {Draw,Icon,Picture} from './Draw'
+import './style.css'
+
+const api=window.studio
+function Home({start}:{start:(s:Session)=>void}){
+  const [book,set]=useState<Book|null>(null), [error,fail]=useState(''), [game,choose]=useState('')
+  const [busy,wait]=useState(false)
+  async function run(action:()=>Promise<void>){
+    wait(true);fail('')
+    try {await action()}catch(e){fail(message(e))}finally{wait(false)}
+  }
+  function library(a:Parameters<typeof api.library>[0]){
+    void run(async()=>{const b=await api.library(a);if(b){set(b);choose(b.games[0]?.gameId??'')}})
+  }
+  useEffect(()=>library('current'),[])
+  const target=book?.games.find(p=>p.gameId===game)
+  function create(name:string,c:HTMLCanvasElement,bytes?:Uint8Array){
+    const s=Session.create(name,c,target,bytes)
+    start(s);s.changed()
+  }
+  return <main><header><strong>{appName}</strong><span>{book?.name}</span><i/>
+    <button onClick={()=>library('create')}>새 보관함</button><button onClick={()=>library('open')}>보관함 열기</button>
+    <button onClick={()=>api.newWindow()}>새 창</button></header>
+    <fieldset disabled={busy}>
+    {error&&<p role="alert">{error}</p>}
+    <h1>{book?'어떤 소품을 그릴까요?':'그림을 둘 보관함을 골라 주세요'}</h1>
+    {!book&&<p>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</p>}
+    {book&&<><div className="row"><label className="primary">PNG 열기<input type="file" accept="image/png" hidden onChange={e=>{
+      const file=e.target.files?.[0];e.target.value=''
+      if(file) void run(async()=>{
+        const bytes=new Uint8Array(await file.arrayBuffer())
+        if(new DataView(bytes.buffer).getUint32(0)!==0x89504e47) throw Error('PNG 파일을 골라 주세요.')
+        create(file.name.replace(/\.png$/i,'').trim()||'새 그림',await decode(bytes),bytes)
+      })
+    }}/></label><button onClick={()=>create('새 그림',canvas(1152,1152))}>빈 그림</button>
+    <select value={game} onChange={e=>choose(e.target.value)}><option value="">기본 1920 × 1080</option>{book.games.map(g=><option value={g.gameId} key={g.gameId}>{g.name||g.folderName||g.gameId}</option>)}</select></div>
+    <h2>내 그림</h2><div className="cards">{book.works.map(w=><button key={w.id} onClick={()=>run(async()=>start(await Session.open(w.id)))}>
+      {w.thumbnail&&<Thumb bytes={w.thumbnail}/>}{w.name}</button>)}</div></>}
+    </fieldset></main>
+}
+function Thumb({bytes}:{bytes:Uint8Array}){
+  const [c,set]=useState<HTMLCanvasElement>()
+  useEffect(()=>{void decode(bytes).then(set).catch(()=>set(undefined))},[bytes])
+  return c?<Picture source={c}/>:null
+}
+function Editor({s,back}:{s:Session;back:()=>void}){
+  useSyncExternalStore(s.subscribe,s.get)
+  const [busy,set]=useState(false)
+  const doc=s.doc
+  async function leave(close=false){
+    set(true)
+    try {await s.flush();await api.leave();if(close) api.close();else back()}catch{set(false)}
+  }
+  useEffect(()=>api.onClose(()=>void leave(true)))
+  useEffect(()=>{
+    function key(e:KeyboardEvent){
+      if(!(e.metaKey||e.ctrlKey)||e.target instanceof HTMLInputElement) return
+      if(e.key.toLowerCase()==='z'){e.preventDefault();s.undo(e.shiftKey)}
+      if(e.key==='s'){e.preventDefault();void s.flush().catch(()=>{})}
+    }
+    window.addEventListener('keydown',key)
+    return ()=>window.removeEventListener('keydown',key)
+  },[s])
+  return <main inert={busy}><header>
+    <button title="내 그림" onClick={()=>leave()}><Icon name="back"/></button><Picture source={s.picture}/>
+    <input aria-label="그림 이름" value={doc.name} maxLength={80} onChange={e=>{doc.name=e.target.value;s.changed()}}/>
+    <i/><strong>그리기</strong><i/>
+    <button title="되돌리기" disabled={!s.past.length} onClick={()=>s.undo()}><Icon name="undo"/></button>
+    <button title="다시 실행" disabled={!s.future.length} onClick={()=>s.undo(true)}><Icon name="redo"/></button>
+    <span>{s.status}</span></header>
+    {s.error&&<div role="alert">{s.error} <button onClick={()=>void s.flush().catch(()=>{})}>다시 저장</button></div>}
+    <Draw s={s}/></main>
+}
+function App(){
+  const [s,set]=useState<Session>()
+  return s?<Editor s={s} back={()=>set(undefined)}/>:<Home start={set}/>
+}
+createRoot(document.getElementById('root')!).render(<App/>)
