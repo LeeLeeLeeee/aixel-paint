@@ -166,3 +166,51 @@ it('tells a slow glow from grain and dots, and warns only when a pattern grows',
   expect(tooNarrow('window', [143, 101, 143, 168])).toBe(true)
   expect(tooNarrow('bar-frame', [108, 20, 119, 23])).toBe(false)
 })
+
+// Rows from the bottom edge up: ink, other colours or paper.
+function lined(paint: (d: number, x: number, y: number) => number[]) {
+  const [w, h] = dimensions.bubble,
+    out = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.set(paint(h - y, x, y), 4 * (y * w + x))
+  return out
+}
+const paper = [218, 206, 251, 255],
+  dark = [60, 28, 26, 255]
+
+it.each([
+  ['thick', 27, (d: number) => (d < 27 ? dark : paper)],
+  ['double', 14, (d: number) => (d < 6 || (d > 10 && d < 14) ? dark : paper)],
+  ['pale', 9, (d: number) => (d < 9 ? [196, 186, 232, 255] : paper)],
+  ['dark paper', 9, (d: number) => (d < 9 ? [20, 18, 40, 255] : [38, 32, 62, 255])],
+  ['dotted paper', 9, (d: number, x: number, y: number) => (d < 9 ? dark : (x % 24) + (y % 24) < 12 ? [90, 60, 160, 255] : paper)],
+  ['striped paper', 9, (d: number, _x: number, y: number) => (d < 9 ? dark : y % 10 < 2 ? [150, 130, 200, 255] : paper)]
+])('covers a %s outline', (_name, overlap, paint) => {
+  expect(tailOverlap(lined(paint))).toBe(overlap)
+})
+
+it('joins a hollow, closed, leaning or low tail and warns before', () => {
+  const body = lined((d) => (d < 9 ? dark : paper)),
+    [w, h] = dimensions['bubble-tail']
+  const make = (paint: (x: number, y: number) => number[] | null, lean = 0) => {
+    const out = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const inside = (1 - y / h) * 41 - Math.abs(x + 0.5 - 42 - lean * y)
+        if (inside > 0) out.set((inside < 5 ? dark : paint(x, y)) ?? [0, 0, 0, 0], 4 * (y * w + x))
+      }
+    return out
+  }
+  const hollow = (rows: number) => make((x, y) => (Math.abs(x - 42) < 30 && y < rows ? null : paper))
+  const closed = make((_x, y) => (y < 4 ? dark : paper))
+  const leaning = make((_x, y) => (y < 3 ? [...paper.slice(0, 3), 60] : paper), 1)
+  const plain = make(() => paper)
+  const low = new Uint8ClampedArray(plain.length)
+  low.set(plain.subarray(0, plain.length - 6 * w * 4), 6 * w * 4)
+  for (const tail of [hollow(4), hollow(14), closed, leaning, low]) {
+    const before = tail.slice()
+    expect(tailShowsThrough(body, tail, 9)).toBe(true)
+    expect(tailShowsThrough(body, matchTail(body, tail, 9), 9)).toBe(false)
+    expect(tail).toEqual(before)
+  }
+  expect(tailShowsThrough(body, plain, 9)).toBe(false)
+})

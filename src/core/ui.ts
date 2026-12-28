@@ -207,45 +207,71 @@ export function guides(key: Piece, data: Uint8ClampedArray): Slice {
   return [l, t, r, b]
 }
 
+const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
+const apart = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]))
+
+// The usual colour of the middle columns of a row. Dots in the paper stay out of it.
+function rowColor({ data, width }: Omit<Pixels, 'height'>, y: number, reach: number) {
+  return [0, 1, 2, 3].map((c) =>
+    middle(Array.from({ length: reach * 2 + 1 }, (_, i) => data[4 * (y * width + width / 2 - reach + i) + c]))
+  )
+}
+function paperAt(data: Pixels['data'], bottom: number) {
+  const [width, h] = dimensions.bubble
+  const rows = Array.from({ length: 12 }, (_, i) => rowColor({ data, width }, h - bottom - 2 - i, 12))
+  return [0, 1, 2, 3].map((c) => middle(rows.map((row) => row[c])))
+}
+
 // Slice guides protect corner art. The tail covers only the outline at the join.
-export function tailOverlap(body: Uint8Array | Uint8ClampedArray) {
-  const [w, h] = dimensions.bubble
-  const depths = []
-  for (let x = w / 2 - 2; x <= w / 2 + 2; x++) {
-    const paper = 4 * ((h - 20) * w + x)
-    for (let d = 1; d <= 64; d++) {
-      const i = 4 * ((h - d) * w + x)
-      if (body[i + 3] < 200) continue
-      if (Math.hypot(body[i] - body[paper], body[i + 1] - body[paper + 1], body[i + 2] - body[paper + 2]) > 35) continue
-      depths.push(d)
-      break
-    }
+// Follow the paper from the inside out: its own shade is not known at a fixed depth when the outline is thick.
+export function tailOverlap(data: Pixels['data']) {
+  const [width, h] = dimensions.bubble
+  let paper = paperAt(data, 52)
+  // Stripes and checks change the paper from row to row.
+  const pattern = Array.from({ length: 24 }, (_, i) => rowColor({ data, width }, h - 54 - i, 12))
+  const outline = []
+  for (let d = 64; d > 0; d--) {
+    const row = rowColor({ data, width }, h - d, 12)
+    const plain = apart(row, paper) <= 15
+    outline[d] = !plain && pattern.every((color) => apart(row, color) > 15)
+    if (plain) paper = paper.map((v, c) => v + (row[c] - v) / 3)
   }
-  return depths.sort((a, b) => a - b)[Math.floor(depths.length / 2)] ?? 1
+  // A double outline has a little paper between its lines.
+  let last = 0
+  for (let d = 1; d <= 64 && d - last <= 16; d++) if (outline[d]) last = d
+  return Math.min(64, last + 1)
+}
+
+// Most of a tail is paper, also when it leans, starts low or has a closed top.
+function tailPaper(tail: Uint8ClampedArray) {
+  const solid: number[] = []
+  for (let i = 0; i < tail.length; i += 4) if (tail[i + 3] > 200) solid.push(i)
+  return [0, 1, 2].map((c) => middle(solid.map((i) => tail[i + c])) ?? 0)
 }
 
 // Explicit edit. Sample the paper at the join, keep the ink and its antialiasing.
 export function matchTail(body: Uint8ClampedArray, tail: Uint8ClampedArray, bottom: number) {
-  const [w, h] = dimensions.bubble,
-    [tw, th] = dimensions['bubble-tail']
-  const base = 4 * ((h - bottom - 4) * w + w / 2),
-    paper = body.slice(base, base + 3)
+  const [tw, th] = dimensions['bubble-tail'],
+    paper = paperAt(body, bottom)
   const out = new Uint8ClampedArray(tail.length)
   const top = tail.findIndex((v, i) => i % 4 === 3 && v > 128)
   if (top < 0) return out
-  const first = Math.floor(top / (tw * 4))
-  const sample = 4 * ((first + Math.floor((th - first) / 3)) * tw + tw / 2)
+  let first = Math.floor(top / (tw * 4))
+  const old = tailPaper(tail)
+  // Start where the middle is solid paper. Rows above it are a soft or hollow edge, or a line that closes the top.
+  for (let y = first; y < (first + th) / 2; y++) {
+    const [r, g, b, a] = rowColor({ data: tail, width: tw }, y, 6)
+    if (a <= 200 || apart([r, g, b], old) > 60) continue
+    first = y
+    break
+  }
   const tinted = tail.slice(first * tw * 4)
   for (let i = 0; i < tinted.length; i += 4) {
-    const d = Math.hypot(
-      tinted[i] - tail[sample],
-      tinted[i + 1] - tail[sample + 1],
-      tinted[i + 2] - tail[sample + 2]
-    )
+    const d = apart([...tinted.subarray(i, i + 3)], old)
     let amount = Math.max(0, Math.min(1, (180 - d) / 140))
-    // Opaque paper hides the outline underneath. Keep the antialiasing on the ink.
+    // Opaque paper hides the outline underneath. Keep the antialiasing on the ink and on the outside.
     const inside = i + 4 * tw * 2
-    if (i < 4 * tw * bottom && tinted[i + 3] && amount > 0.4 && tinted[inside + 3] > 200) {
+    if (i < 4 * tw * bottom && tinted[i + 3] && amount > 0.4 && [-8, 0, 8].every((side) => tinted[inside + side + 3] > 200)) {
       tinted[i + 3] = 255
       amount = 1
     }
@@ -296,21 +322,27 @@ export function tailGap(body: Uint8ClampedArray, tail: Uint8ClampedArray, bottom
   return Math.max(0, gap)
 }
 
-// Check the middle five columns, away from the ink on the sides of the tail.
+// Lay the tail over the body as the game does. In the middle, away from the ink on its sides,
+// every row at the join must look like the paper of one or the other.
 export function tailShowsThrough(body: Uint8ClampedArray, tail: Uint8ClampedArray, bottom: number) {
   const [w, h] = dimensions.bubble,
     [tw] = dimensions['bubble-tail']
-  for (let y = 0; y < bottom; y++) {
-    let visible = 0
-    for (let dx = -2; dx <= 2; dx++) {
-      const t = 4 * (y * tw + tw / 2 + dx)
-      const i = 4 * ((h - bottom + y) * w + w / 2 + dx)
-      const paper = i - 4 * w * (y + 4)
-      if (tail[t + tw * 8 + 3] < 200 || body[i + 3] < 128) continue
-      const contrast = Math.hypot(body[i] - body[paper], body[i + 1] - body[paper + 1], body[i + 2] - body[paper + 2])
-      if (contrast * (1 - tail[t + 3] / 255) > 15) visible++
+  const papers = [paperAt(body, bottom), [...tailPaper(tail), 255]]
+  const reach = 2,
+    width = reach * 2 + 2
+  for (let y = 0; y < bottom + 8; y++) {
+    const row = new Uint8ClampedArray(width * 4)
+    for (let x = 0; x < width; x++) {
+      const t = 4 * (y * tw + tw / 2 - reach + x),
+        under = 4 * ((h - bottom + y) * w + w / 2 - reach + x)
+      const a = tail[t + 3] / 255,
+        rest = y < bottom ? (body[under + 3] / 255) * (1 - a) : 0
+      if (a + rest === 0) continue
+      for (let c = 0; c < 3; c++) row[x * 4 + c] = (tail[t + c] * a + (rest && body[under + c] * rest)) / (a + rest)
+      row[x * 4 + 3] = 255 * (a + rest)
     }
-    if (visible >= 3) return true
+    const seen = rowColor({ data: row, width }, 0, reach)
+    if (papers.every((paper) => apart(seen, paper) > 15)) return true
   }
   return false
 }

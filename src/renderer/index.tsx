@@ -1,6 +1,6 @@
 import { UiKit, newUi } from './UiKit'
 import { pixels } from './uiScene'
-import { tailGap, tailOverlap, tailShowsThrough } from '../core/ui'
+import { matchTail, tailGap, tailOverlap, tailShowsThrough } from '../core/ui'
 import { piece } from '../shared/ui'
 import { NewStage, Stage } from './Stage'
 import { Background, landscape } from './Background'
@@ -254,9 +254,12 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
     const warning = tailGap(body, tip, overlap) > 0
       ? '말풍선 꼬리가 몸통에서 떨어져 있습니다.'
       : tailShowsThrough(body, tip, overlap)
-        ? '말풍선 꼬리 안쪽에 몸통 선이 비칠 수 있습니다.'
+        ? '말풍선과 꼬리가 만나는 곳에 선이나 빈틈이 보일 수 있습니다.'
         : ''
-    if (warning && !confirm(warning + ' 「꼬리 색과 이음 맞추기」로 고칠 수 있습니다. 그대로 보낼까요?')) return
+    const help = warning && tailShowsThrough(body, matchTail(body, tip, overlap), overlap)
+      ? ' 꼬리나 말풍선을 다시 부탁해 주세요.'
+      : ' 「꼬리 색과 이음 맞추기」로 고칠 수 있습니다.'
+    if (warning && !confirm(warning + help + ' 그대로 보낼까요?')) return
     hold(true)
     try {
       await s.flush()
