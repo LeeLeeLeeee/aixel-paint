@@ -54,13 +54,16 @@ it('exports an installable v2, keeps hashes and tracks sent edits separately', (
     display: 'smooth',
     anchor: [1, 3]
   })
+  expect(JSON.parse(readFileSync(join(dir, 'prop.json'), 'utf8'))).not.toHaveProperty('bakedShadow')
   work.close()
   const again = new Work(root, doc.id)
   expect(again.open().sent).toEqual({ version: 1, revision: 1 })
+  doc.flat = true
   doc.name = '소나무'
   doc.revision = again.save(doc, {}, bytes)
   expect(() => again.send(1)).toThrow()
   expect(again.send(2)).toEqual({ version: 2, revision: 2 })
+  expect(JSON.parse(readFileSync(join(dir, 'prop.json'), 'utf8')).bakedShadow).toBe(true)
   writeFileSync(join(again.dir, 'work.json'), '{}')
   expect(() => again.save(doc, {}, bytes)).toThrow('밖에서')
   expect(() => again.send(2)).toThrow('바뀌었습니다')

@@ -23,7 +23,7 @@ export type Edition={version:number;revision?:number}
 export const painting = z.object({
   id, name: z.string().trim().min(1).max(80), width: size, height: size,
   outputWidth: size, outputHeight: size, game: profile.optional(), original: id,
-  placement:placement.optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
+  placement:placement.optional(), flat:z.boolean().optional(), layers: z.array(layer).length(1), revision: z.number().int().nonnegative()
 })
 export type Painting = z.infer<typeof painting>
 export type Layer = z.infer<typeof layer>

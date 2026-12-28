@@ -4,7 +4,9 @@ export function canvas(width: number, height: number, source?: CanvasImageSource
   const c = document.createElement('canvas')
   c.width = width
   c.height = height
-  if (source) c.getContext('2d')!.drawImage(source, 0, 0, width, height)
+  // Use the same CPU rounding for decoded PNGs and edited ImageData.
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  if (source) ctx.drawImage(source, 0, 0, width, height)
   return c
 }
 export function png(c: HTMLCanvasElement) {

@@ -249,6 +249,18 @@ export function Check({ s, onBusy }: { s: Session; onBusy: (value: boolean) => v
             <label>
               <input
                 type="checkbox"
+                checked={!!d.flat}
+                onChange={(e) => {
+                  d.flat = e.target.checked
+                  s.changed()
+                }}
+              />{' '}
+              바닥에 납작하게 놓기
+            </label>
+            {d.flat && <p>게임에서 그림자를 덧그리지 않습니다.</p>}
+            <label>
+              <input
+                type="checkbox"
                 checked={p.anchorSet && p.boxSet}
                 onChange={(e) => {
                   d.placement = { ...p, anchorSet: e.target.checked, boxSet: e.target.checked }

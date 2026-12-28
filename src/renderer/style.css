@@ -94,8 +94,21 @@ fieldset{width:min(1100px,96vw);margin:20px auto}
 .decision button{padding:15px 26px;font-size:16px}
 .edit p{line-height:1.5;overflow-wrap:anywhere}
 .edit textarea{width:100%;height:102px;resize:none;border:1px solid #d4cabb;border-radius:8px;padding:10px}
+.conflict button{flex:1;background:white;border:1px solid #ad9186;font-weight:bold;padding:11px}
+.conflict button:hover{background:#fff1e7;border-color:#cf432e}
+.conflict button[aria-pressed=true]{background:#bd3926;border-color:#bd3926;color:white}
 .edit>button{width:100%}
 .edit input[type=range]{margin-bottom:14px}
 .mask,.compare{pointer-events:none;position:absolute}
 .compare div,.compare canvas{width:100%;height:100%}
 .compare span{position:absolute;background:#fff;top:0;bottom:0;width:2px;box-shadow:0 0 4px #30293999}
+.cut-mark {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #ffcf52;
+  box-shadow: 0 0 0 1px #512a18, inset 0 0 0 1px #512a18;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}

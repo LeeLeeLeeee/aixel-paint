@@ -1,12 +1,17 @@
 import { useMemo, useRef, useState } from 'react'
 import { canvas, decode, message, png, type Session } from './session'
-import { selectedChanges } from '../core/pixels'
+import { selectedChanges, clearEditHaze, clippedChanges } from '../core/pixels'
 import { Running } from './Running'
 
 function read(c: HTMLCanvasElement) {
   return c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
 }
-type Answer = { base: HTMLCanvasElement; proposal: HTMLCanvasElement; mask: Uint8ClampedArray }
+type Answer = {
+  base: Uint8ClampedArray
+  proposal: Uint8ClampedArray
+  mask: Uint8ClampedArray
+  cut?: ReturnType<typeof clippedChanges>
+}
 export function useRedraw(s: Session, brush: () => void) {
   const { picture } = s,
     { width, height } = picture
@@ -53,7 +58,10 @@ export function useRedraw(s: Session, brush: () => void) {
       const [bytes] = await window.studio.generate({ text, edit: { source, mask: stencil } })
       const generated = await decode(bytes)
       if (cancelled.current) throw Error('그리기를 멈췄습니다.')
-      set({ base: picture, proposal: canvas(width, height, generated), mask })
+      const base = read(picture),
+        proposal = read(canvas(width, height, generated))
+      clearEditHaze(base, proposal)
+      set({ base, proposal, mask, cut: clippedChanges(base, proposal, mask, width) })
     } catch (e) {
       fail(message(e))
     } finally {
@@ -62,11 +70,10 @@ export function useRedraw(s: Session, brush: () => void) {
   }
   const result = useMemo(() => {
     if (!answer) return
-    const words = (c: HTMLCanvasElement) => new Uint32Array(read(c).buffer)
     const merged = selectedChanges(
-      words(answer.base),
-      words(picture),
-      words(answer.proposal),
+      new Uint32Array(answer.base.buffer),
+      new Uint32Array(read(picture).buffer),
+      new Uint32Array(answer.proposal.buffer),
       answer.mask,
       pick === 'ai'
     )
@@ -82,6 +89,7 @@ export function useRedraw(s: Session, brush: () => void) {
     write('')
     brush()
   }
+  const cut = answer?.cut
   const blocked = s.doc.layers[0].locked || !s.doc.layers[0].visible
   const panel = (
     <div className="edit">
@@ -108,16 +116,31 @@ export function useRedraw(s: Session, brush: () => void) {
           <input type="range" aria-label="전후 비교" value={split} onChange={(e) => slide(+e.target.value)} />
           <b>✓ 선택 밖 변경 없음</b>
           <p>바뀔 곳 {result.changed.toLocaleString()}픽셀</p>
+          {cut && (
+            <>
+              <p>선택 경계에서 선이 잘릴 수 있는 곳이 {cut.marks.length}곳 있습니다.</p>
+              <button
+                className="hot"
+                onClick={() => {
+                  set({ ...answer, mask: cut.mask, cut: undefined })
+                  choose(undefined)
+                  slide(0)
+                }}
+              >
+                잘린 곳까지 넓히기
+              </button>
+            </>
+          )}
           {result.conflicts > 0 && (
             <>
               <p role="alert">
                 손으로 고친 {result.conflicts.toLocaleString()}픽셀이 겹칩니다. 어느 쪽을 남길까요?
               </p>
-              <div className="row">
-                <button className={pick === 'mine' ? 'hot' : ''} onClick={() => choose('mine')}>
+              <div className="row conflict" role="group" aria-label="겹친 곳에 남길 그림">
+                <button aria-pressed={pick === 'mine'} onClick={() => choose('mine')}>
                   내 그림
                 </button>
-                <button className={pick === 'ai' ? 'hot' : ''} onClick={() => choose('ai')}>
+                <button aria-pressed={pick === 'ai'} onClick={() => choose('ai')}>
                   AI 그림
                 </button>
               </div>
@@ -171,5 +194,5 @@ export function useRedraw(s: Session, brush: () => void) {
       )}
     </div>
   )
-  return { layer, busy, result, panel, error, size, mark, split }
+  return { layer, marks: cut?.marks, busy, result, panel, error, size, mark, split }
 }

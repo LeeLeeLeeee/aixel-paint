@@ -53,7 +53,14 @@ export function publish(root: string, libraryId: string, value: Painting, src: B
   const tileSize = game?.tileSize?.width ?? 64
   if (tileSize < 8 || tileSize > 64 || w > 8 * tileSize)
     throw Error('바닥 너비가 8칸을 넘습니다. 출력 크기를 줄여 주세요.')
-  const prop = { display: 'smooth', tileSize, footprint: [Math.ceil(w / tileSize), 1], anchor, collision }
+  const prop = {
+    display: 'smooth',
+    ...(doc.flat ? { bakedShadow: true } : {}),
+    tileSize,
+    footprint: [Math.ceil(w / tileSize), 1],
+    anchor,
+    collision
+  }
   const img = PNG.sync.read(src)
   if (img.width !== doc.width || img.height !== doc.height) throw Error('저장된 그림의 크기가 다릅니다.')
   const png = new PNG({ width: w, height: h })

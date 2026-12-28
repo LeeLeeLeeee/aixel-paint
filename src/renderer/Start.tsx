@@ -12,7 +12,7 @@ export function Start({
 }: {
   busy: boolean
   wait: (v: boolean) => void
-  create: (name: string, c: HTMLCanvasElement, bytes: Uint8Array) => void
+  create: (name: string, c: HTMLCanvasElement, bytes: Uint8Array, draft: boolean) => void
   game?: Profile
 }) {
   const [description, write] = useState(''),
@@ -95,7 +95,7 @@ export function Start({
           {current.picture.width} × {current.picture.height} px
           {drawings.length < 3 && <span>세 장 중 {drawings.length}장만 도착했습니다.</span>}
           <i />
-          <button className="primary" onClick={() => create(title, current.picture, current.bytes)}>
+          <button className="primary" onClick={() => create(title, current.picture, current.bytes, true)}>
             기준 그림으로 고르기 →
           </button>
         </div>

@@ -1,3 +1,4 @@
+import { clearDraftHaze } from '../core/pixels'
 import { Start } from './Start'
 import { useState, useEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -37,8 +38,17 @@ function Home({ start }: { start: (s: Session) => void }) {
   }
   useEffect(() => library('current'), [])
   const target = book?.games.find((p) => p.gameId === game)
-  function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array) {
+  function create(name: string, c: HTMLCanvasElement, bytes?: Uint8Array, draft = false) {
     const s = Session.create(name, c, target, bytes)
+    if (draft) {
+      const copy = canvas(c.width, c.height, c)
+      const ctx = copy.getContext('2d')!
+      const image = ctx.getImageData(0, 0, c.width, c.height)
+      if (clearDraftHaze(image.data, c.width)) {
+        ctx.putImageData(image, 0, 0)
+        s.edit(copy)
+      }
+    }
     start(s)
     s.changed()
   }

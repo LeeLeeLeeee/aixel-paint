@@ -77,7 +77,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
     const c = ref.current!
     c.width = doc.width
     c.height = doc.height
-    c.getContext('2d')!.drawImage(picture, 0, 0)
+    c.getContext('2d', { willReadFrequently: true })!.drawImage(picture, 0, 0)
   }, [doc, picture])
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (e.button !== 0 || drag.current || preview) return
@@ -249,6 +249,16 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
               <Picture source={preview.next} />
             </div>
             <span style={{ left: redraw.split + '%' }} />
+            {redraw.marks?.map(({ x, y }) => (
+              <i
+                key={x + ',' + y}
+                className="cut-mark"
+                style={{
+                  left: ((x + 0.5) * 100) / picture.width + '%',
+                  top: ((y + 0.5) * 100) / picture.height + '%'
+                }}
+              />
+            ))}
           </div>
         ) : (
           <nav>
@@ -323,7 +333,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
             {tool === 'clear' ? (
               <>
                 <h3>배경 지우기</h3>
-                <p>그림에서 지울 배경을 눌러 주세요. 이어진 비슷한 색만 투명해집니다.</p>
+                <p>이어진 비슷한 색만 지웁니다. 구멍 안쪽은 한 번 더 눌러 주세요.</p>
                 <p>
                   색 차이 허용
                   <i />
