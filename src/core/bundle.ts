@@ -18,7 +18,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
 import { id, names, motionKey, motionNames, motionName, attackName, painting, padded, footLimit, type Padding, type Painting } from '../shared/model'
-import { wash } from './landscape'
+import { standingRow, wash } from './landscape'
 import { clearDraftHaze } from './pixels'
 import { area, type SamplingGrid } from './resize'
 
@@ -199,19 +199,19 @@ function landscape(doc: Painting, src: Buffer, pictures: Buffer[]) {
   if (!scene || pictures.length !== 4 || scene.planes.some((p) => !p.image))
     throw Error('네 겹을 다 그려 주세요.')
   if (scene.planes.some((p) => p.speed && !p.joined)) throw Error('움직이는 겹의 양 끝을 이어 주세요.')
-  function panorama(bytes: Buffer, amount: number) {
-    const pic = scaled(doc, bytes, width, height)
-    wash(pic.data, amount)
-    return PNG.sync.write(pic)
-  }
-  const files: Record<string, Buffer> = { 'background.png': panorama(src, 0) }
-  const layers = scene.planes.map(({ part: id, speed, wash }, index) => {
+  const files: Record<string, Buffer> = { 'background.png': PNG.sync.write(scaled(doc, src, width, height)) }
+  const layers = scene.planes.map(({ part: id, speed, wash: amount, standingY: line }, index) => {
     const file = 'layer-' + id + '.png'
-    const bytes = panorama(pictures[index], wash)
+    const pic = scaled(doc, pictures[index], width, height)
+    wash(pic.data, amount)
+    const standingY = id === 'land' ? line ?? standingRow(pic.data, width) : undefined
+    if (standingY !== undefined && standingY >= height) throw Error('서는 선을 바닥 그림 안에 놓아 주세요.')
+    const bytes = PNG.sync.write(pic)
     files[file] = bytes
     return {
       id,
       name: names[id],
+      standingY,
       file,
       sha256: createHash('sha256').update(bytes).digest('hex'),
       speed,

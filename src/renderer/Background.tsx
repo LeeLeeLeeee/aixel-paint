@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { part, names, type Book, type Profile, type Part } from '../shared/model'
 import { clearDraftHaze } from '../core/pixels'
-import { filledStrip, joinStrip, wash } from '../core/landscape'
+import { filledStrip, joinStrip, standingRow, wash } from '../core/landscape'
 import { Session, canvas, decode, png, message } from './session'
 import { Running } from './Running'
 import { History } from './History'
@@ -86,14 +86,8 @@ async function fit(bytes: Uint8Array, part: Part, w: number, h: number, source?:
     if (!empty) throw Error('바탕이 투명하지 않습니다. 이 겹만 다시 그려 주세요.')
   }
   if (part !== 'land') return canvas(w, h, src)
-  // Anchor the first solid row, ignoring isolated blades above the path.
-  let row = 0
-  for (; row < height; row++) {
-    let count = 0
-    for (let x = 0; x < width; x++) if (pixels.data[(row * width + x) * 4 + 3] > 180) count++
-    if (count >= width * 0.85) break
-  }
-  if (row === height) throw Error('땅이 양 끝까지 이어지지 않습니다. 땅을 다시 그려 주세요.')
+  const row = standingRow(pixels.data, width)
+  if (row === undefined) throw Error('땅이 양 끝까지 이어지지 않습니다. 땅을 다시 그려 주세요.')
   const out = canvas(w, h),
     g = out.getContext('2d')!
   const foot = Math.round((h * 8) / 9)
@@ -130,6 +124,14 @@ export function Background({
   const stopped = useRef(false)
   const slide = useRef<{ key: string; from: Session['past'][number] }>(null)
   const active = planes[pick]
+  const land = planes.find((p) => p.part === 'land')!
+  const ground = s.image(land.image)
+  const detected = useMemo(() => {
+    if (ground) return standingRow(ground.getContext('2d')!.getImageData(0, 0, w, h).data, w)
+  }, [ground, w, h])
+  const foot = land.standingY ?? detected ?? Math.round((h * 8) / 9)
+  const editingLine = active === land && !!ground && !busy
+  const drag = useRef(0)
   const done = planes.filter((p) => p.image).length
   const unjoined = planes.find((p) => p.speed && p.image && !p.joined)
   const sent = s.sent?.revision === d.revision && s.status === '저장됨'
@@ -168,9 +170,9 @@ export function Background({
     })
     if (ref && hero && !solo) {
       const width = (hero.height * ref.width) / ref.height
-      ctx.drawImage(ref, (w - width) / 2, Math.round((h * 8) / 9) - hero.foot, width, hero.height)
+      ctx.drawImage(ref, (w - width) / 2, foot - hero.foot, width, hero.height)
     }
-  }, [images, ref, hero, w, h, solo, x, pick, planes])
+  }, [images, ref, hero, w, h, solo, x, pick, planes, foot])
   function change(i: number, patch: Partial<typeof active>, picture?: HTMLCanvasElement) {
     // One drag of a slider is one step back, however many values it passes.
     const key = picture ? '' : i + Object.keys(patch)[0]
@@ -190,9 +192,13 @@ export function Background({
     }
     s.changed()
   }
-  async function apply(i: number, bytes: Uint8Array, source?: Uint8Array) {
+  async function apply(i: number, bytes: Uint8Array, source?: Uint8Array, keepLine = false) {
     const image = await fit(bytes, planes[i].part, w, h, source)
-    change(i, { joined: !!source }, image)
+    change(i, { joined: !!source, standingY: keepLine ? scene.planes[i].standingY : undefined }, image)
+  }
+  function setLine(y: number) {
+    const next = Math.max(0, Math.min(h - 1, Math.round(y)))
+    if (next !== foot) change(pick, { standingY: next })
   }
   async function draw(indices: number[], onlyJoin = false) {
     fail('')
@@ -220,7 +226,7 @@ export function Background({
         if (stopped.current || !original) break
         wait(names[part] + ' 양 끝 잇기')
         const { answer, source } = await connect(original, part)
-        await apply(i, answer, source)
+        await apply(i, answer, source, true)
         await s.flush()
       }
     } catch (e) {
@@ -286,10 +292,43 @@ export function Background({
         <div className="row">
           <b>{solo ? names[active.part] : '게임 화면'}</b>
           <i />
-          {done} / 4겹
+          {editingLine && (
+            <>
+              {land.standingY !== undefined ? '직접 맞춘 선' : detected !== undefined ? '자동으로 찾은 선' : '예상 위치'}
+              {' · 끌어서 조절 · ↑↓ 1px'}
+              {land.standingY !== undefined && (
+                <button onClick={() => change(pick, { standingY: undefined })}>자동으로</button>
+              )}
+            </>
+          )}
+          <span>{done} / 4겹</span>
         </div>
-        <div className="scenery">
+        <div className="scenery" style={{ maxWidth: `calc((100vh - 236px) * ${w / h})` }}>
           <canvas ref={view} width={w} height={h} />
+          {editingLine && (
+            <button
+              className="standing-line"
+              style={{ top: `${(100 * foot) / h}%` }}
+              aria-label="서는 선"
+              onPointerDown={(e) => {
+                drag.current = e.clientY - foot * (view.current!.getBoundingClientRect().height / h)
+                e.currentTarget.setPointerCapture(e.pointerId)
+              }}
+              onPointerMove={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId))
+                  setLine(((e.clientY - drag.current) * h) / view.current!.getBoundingClientRect().height)
+              }}
+              onLostPointerCapture={() => (slide.current = null)}
+              onBlur={() => (slide.current = null)}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+                e.preventDefault()
+                setLine(foot + (e.key === 'ArrowDown' ? 1 : -1))
+              }}
+            >
+              <b>↕ 서는 선 {foot}px</b>
+            </button>
+          )}
           {!done && !hero && <b>오른쪽에 풍경을 적어 주세요</b>}
         </div>
         <div className="row">
@@ -394,7 +433,9 @@ export function Background({
             ? names[unjoined.part] + ' 겹을 고르고 양 끝을 이어 주세요.'
             : done < 4
               ? '움직이는 겹마다 AI가 한 번 더 그려 양 끝을 잇습니다.'
-              : `방에서 네 겹을 가져오고 바닥은 ‘그리지 않음’으로 두세요. 그림 위에서 ${Math.round((h * 8) / 9)}px가 발판입니다.`}
+              : land.speed !== 1
+                ? `바닥 겹이 ${land.speed ? Math.round(land.speed * 100) + '%' : '고정'}입니다. 걸을 때 발과 땅이 함께 움직이려면 이동 속도를 100%로 맞추세요.`
+                : `바닥 겹에서 서는 선(${foot}px)을 조절하고 방 그림에서 ‘서는 선 맞추기’를 눌러 주세요.`}
         </p>
         <button className="primary" disabled={done < 4 || !!unjoined || !!busy || sent} onClick={send}>
           {busy === '보내는 중'

@@ -1,3 +1,13 @@
+// First solid row in this layer's own PNG, ignoring isolated blades above the path.
+export function standingRow(data: Uint8ClampedArray | Uint8Array, width: number) {
+  const height = data.length / (4 * width)
+  for (let y = 0; y < height; y++) {
+    let count = 0
+    for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 3] > 180) count++
+    if (count >= width * 0.85) return y
+  }
+}
+
 // A pale warm wash changes contrast without reducing opacity over other layers.
 export function wash(data: Uint8ClampedArray | Uint8Array, amount: number) {
   if (!amount) return

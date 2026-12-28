@@ -82,7 +82,7 @@ export type Jump=z.infer<typeof jump>
 export const part=z.enum(['sky','hills','trees','land'])
 export type Part=z.infer<typeof part>
 export const names={sky:'바탕',hills:'먼 풍경',trees:'가까운 풍경',land:'바닥'}
-const plane=z.object({part,image:id.optional(),joined:z.boolean().optional(),speed:z.number().min(0).max(1),wash:z.number().int().min(0).max(80)})
+const plane=z.object({part,image:id.optional(),standingY:z.number().int().nonnegative().optional(),joined:z.boolean().optional(),speed:z.number().min(0).max(1),wash:z.number().int().min(0).max(80)})
 const scene=z.object({text:z.string().max(1200),planes:z.array(plane).length(4).refine(ps=>ps.every((p,i)=>p.part===part.options[i]))})
 export type Scene=z.infer<typeof scene>
 export const stageKind=z.enum(['platform','item','spark','dust'])

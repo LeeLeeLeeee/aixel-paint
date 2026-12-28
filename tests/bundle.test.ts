@@ -8,7 +8,7 @@ import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
 import { stageArt } from '../src/core/stage'
-import { filledStrip, joinStrip } from '../src/core/landscape'
+import { filledStrip, joinStrip, standingRow } from '../src/core/landscape'
 import { heightWarnings } from '../src/core/standing'
 import { dropPlainStacks, firstSentence, part, type Painting } from '../src/shared/model'
 
@@ -330,6 +330,16 @@ it('opens the single jump from version 2 with the same base, motion and cut iden
   expect(readWork({ schemaVersion: 4, drawing: got })).toEqual(got)
 })
 
+it('finds the first ground row with at least 85% coverage below scattered details', () => {
+  const pixels = new Uint8Array(100 * 3 * 4)
+  pixels.fill(255, 0, 4)
+  pixels.fill(255, 400, 400 + 84 * 4)
+  pixels.fill(180, 800)
+  expect(standingRow(pixels, 100)).toBeUndefined()
+  pixels.fill(181, 800, 800 + 85 * 4)
+  expect(standingRow(pixels, 100)).toBe(2)
+})
+
 it('keeps one screen of landscape and lists layer hashes only inside asset.json', () => {
   const { work, dir, doc, root, bytes } = fixture()
   doc.kind = 'background'
@@ -354,6 +364,7 @@ it('keeps one screen of landscape and lists layer hashes only inside asset.json'
   const layers = JSON.parse(read('asset.json').toString()).layers
   expect(layers.map((p: { id: string }) => p.id)).toEqual(part.options)
   expect(layers[0]).not.toHaveProperty('repeat')
+  expect(layers.map((p: { standingY?: number }) => p.standingY)).toEqual([undefined, undefined, undefined, 0])
   for (const layer of layers) {
     if (layer.speed) expect(layer.repeat).toBe('x')
     expect(layer.sha256).toBe(createHash('sha256').update(read(layer.file)).digest('hex'))
@@ -367,9 +378,11 @@ it('keeps one screen of landscape and lists layer hashes only inside asset.json'
   doc.revision = next
   doc.scene.planes[2].joined = true
   doc.scene.planes[2].wash = 30
+  doc.scene.planes[3].standingY = 5
   const retry = again.save(doc, {}, bytes)
   expect(again.send(retry).version).toBe(2)
   const updated = JSON.parse(read('asset.json').toString()).layers
+  expect(updated[3].standingY).toBe(5)
   for (const [i, layer] of layers.entries()) {
     expect(updated[i].sha256 !== layer.sha256).toBe(layer.id === 'trees')
   }
