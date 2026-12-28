@@ -135,7 +135,7 @@ async function main() {
     console.log(perf)
     fs.writeFileSync(path.join(output, 'perf.json'), JSON.stringify(perf, null, 2))
     await open('도토리 우체통')
-    await p.getByText('기준점과 충돌 설정').click()
+    await p.getByText('보내기 설정').click()
     await p.getByText('2 : 1', { exact: true }).click()
     for (const [selector, dx, dy] of [
       ['.anchor', 1, 0],
