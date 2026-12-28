@@ -7,6 +7,23 @@ import { Running } from './Running'
 function read(c: HTMLCanvasElement) {
   return c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
 }
+// A long bar often comes back squeezed. Keep its actual pixels centred in a square.
+function square(image: HTMLCanvasElement, margin: number, mask = false) {
+  if (!margin) return image
+  const out = canvas(image.width, image.width)
+  const ctx = out.getContext('2d')!
+  if (mask) ctx.fillRect(0, 0, out.width, out.height)
+  ctx.drawImage(image, 0, margin)
+  return out
+}
+
+function strip(image: HTMLCanvasElement, margin: number) {
+  if (!margin) return image
+  const out = canvas(image.width, image.height - 2 * margin)
+  out.getContext('2d')!.drawImage(image, 0, -margin)
+  return out
+}
+
 type Answer = {
   cutId: string
   base: Uint8ClampedArray
@@ -18,6 +35,7 @@ type Answer = {
 export function useRedraw(s: Session, brush: () => void) {
   const { picture } = s,
     { width, height } = picture
+  const margin = s.selectedPiece && (s.uiKey === 'bar-frame' || s.uiKey === 'bar-fill') ? (width - height) / 2 : 0
   const cancelled = useRef(false)
   const layer = useRef<HTMLCanvasElement>(null)
   const [text, write] = useState(''),
@@ -58,10 +76,10 @@ export function useRedraw(s: Session, brush: () => void) {
     try {
       const cut = s.cut
       await s.flush()
-      const [source, stencil] = await Promise.all([png(picture), png(selection)])
+      const [source, stencil] = await Promise.all([png(square(picture, margin)), png(square(selection, margin, true))])
       if (cancelled.current) throw Error('그리기를 멈췄습니다.')
       const [bytes] = await window.studio.generate({ text, edit: { cut, source, mask: stencil } })
-      await present(cut, bytes, picture, mask)
+      await present(cut, bytes, picture, mask, margin)
     } catch (e) {
       fail(message(e))
     } finally {
@@ -72,14 +90,16 @@ export function useRedraw(s: Session, brush: () => void) {
     cut: string,
     bytes: Uint8Array,
     picture: HTMLCanvasElement,
-    mask: Uint8ClampedArray
+    mask: Uint8ClampedArray,
+    padding: number
   ) {
     const generated = await decode(bytes)
     if (cancelled.current) throw Error('그리기를 멈췄습니다.')
-    if (Math.abs((generated.width * height) / (generated.height * width) - 1) > 0.01)
+    const sentHeight = height + 2 * padding
+    if (Math.abs((generated.width * sentHeight) / (generated.height * width) - 1) > 0.01)
       throw Error('받은 그림의 가로세로 비율이 달라 겹칠 수 없습니다. 다시 부탁해 주세요.')
     const base = read(picture),
-      proposal = read(canvas(width, height, generated))
+      proposal = read(strip(canvas(width, sentHeight, generated), padding))
     clearEditHaze(base, proposal)
     if (s.cut !== cut) throw Error('원래 컷에서 제안을 확인해 주세요.')
     set({ cutId: cut, base, proposal, mask, cut: clippedChanges(base, proposal, mask, width) })
@@ -192,16 +212,18 @@ export function useRedraw(s: Session, brush: () => void) {
             load={async (m, res) => {
               if (!res.edit || m.cut !== s.cut) return
               const source = await decode(res.edit.source)
-              if (source.width !== width || source.height !== height)
+              // Older bar edits were sent without padding.
+              const padding = source.height === height ? 0 : margin
+              if (source.width !== width || source.height !== height + 2 * padding)
                 throw Error('이 제안을 받은 뒤 컷에 여백이 붙었거나 빠졌습니다. 그때 그림으로 되돌린 뒤 열어 주세요.')
               cancelled.current = false
-              const binary = read(await decode(res.edit.mask))
+              const binary = read(strip(await decode(res.edit.mask), padding))
               for (let i = 0; i < binary.length; i += 4) binary[i + 3] = binary[i]
               fail('')
               choose(undefined)
               slide(50)
               write(m.text)
-              await present(m.cut, res.pictures[0], source, binary)
+              await present(m.cut, res.pictures[0], strip(source, padding), binary, padding)
             }}
           />
           <p>바꿀 곳만 칠하세요. 보라색은 그림에 남지 않습니다.</p>
