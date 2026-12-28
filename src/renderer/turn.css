@@ -68,3 +68,6 @@
 .turnLine.mirror canvas{transform:scaleX(-1)}
 .turnLine button:hover,.turnLine button:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
 .turnLine small{grid-column:2/-1;align-self:center}
+.directions{display:flex;gap:4px}
+.directions button[aria-pressed=true]{color:var(--accent);background:var(--selected)}
+.cells.mirror canvas{transform:scaleX(-1)}

@@ -1,3 +1,4 @@
+import { useCutPaint } from './CutPaint'
 import { walkRepair } from './jump'
 import { headSpan, turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -74,7 +75,6 @@ export function Turn({
     s.changed()
   }
   const screen = doc.game?.screenHeight ?? 1080
-  const sent = s.sent?.revision === doc.revision && s.status === '저장됨'
   const split = !moving && side && compare
   const scale = (motion?.scale ?? 100) / 100
   const height = Math.round(turnHeight(doc.outputHeight) * scale)
@@ -100,6 +100,21 @@ export function Turn({
     const timer = window.setTimeout(() => s.select((index + 1) % frames.length), frame.ms)
     return () => clearTimeout(timer)
   }, [s, play, frames, busy, index, frame])
+  const paint = useCutPaint(s, hold, !!frame && !busy && !play && !mirror)
+  useEffect(() => {
+    if (!frames || !moving || busy || paint.busy || overview) return
+    function key(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
+      if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,dialog')) return
+      if (e.code === 'Space' && !e.repeat) animate(!play)
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        pick(index + (e.key === 'ArrowLeft' ? -1 : 1))
+      } else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
   function choose(v: View) {
     s.dir = v.dir
     s.selected = moving && (find(v) || v.flip) ? index : -1
@@ -129,20 +144,6 @@ export function Turn({
     } finally {
       hold(false)
       running('')
-    }
-  }
-  async function send() {
-    hold(true)
-    running('보내는 중')
-    try {
-      await s.flush()
-      s.sent = await window.studio.send(doc.revision)
-      s.notify()
-    } catch (e) {
-      fail(message(e))
-    } finally {
-      running('')
-      hold(false)
     }
   }
   // The game draws every cut at its own anchor. Follow it during playback,
@@ -217,18 +218,53 @@ export function Turn({
     s.select(frames ? index : -1)
     tab('draw')
   }
-  return (
-    <>
+  function pick(i: number) {
+    if (!frames) return
+    animate(false)
+    s.select((i + frames.length) % frames.length)
+  }
+  const sum = (n: number) => frames?.slice(0, n).reduce((total, f) => total + f.ms, 0)
+  function cutName(i: number) {
+    if (walking) return beats[i]
+    if (motion?.kind === 'attack') return i === motion.strike ? '타격' : i < motion.strike ? '준비' : '거두기'
+    return (
+      kind === 'hit'
+        ? ['움찔', '밀림', '반동', '버팀', '회복', '복귀']
+        : ['움찔', '휘청', '주저앉기', '기울기', '넘어짐', '끝']
+    )[i]
+  }
+  const directions = (
+    <div className="directions">
+      {' '}
+      {views.map((v) => (
+        <button
+          key={v.dir}
+          aria-pressed={v === view}
+          disabled={!!paint.editor && (!find(v) || v.flip)}
+          onClick={() => choose(v)}
+        >
+          {labels[v.dir]}
+        </button>
+      ))}
+    </div>
+  )
+  function surface() {
+    if (paint.editor) return paint.editor
+    return (
       <div className="layout turn">
         <div className="rail" inert={busy}>
           <button aria-pressed={panel === 'props'} onClick={() => setTool('props')}>
             <ToolIcon name="gear" />
             {moving ? '컷 속성' : '방향 속성'}
           </button>
-          <button disabled={mirror || (moving && !frames)} onClick={() => edit()}>
-            <ToolIcon name="brush" />
-            {moving ? '컷 고치기' : '그림 수정'}
-          </button>
+          {moving ? (
+            paint.buttons
+          ) : (
+            <button disabled={mirror} onClick={() => edit()}>
+              <ToolIcon name="brush" />
+              그림 수정
+            </button>
+          )}
           <button aria-pressed={panel === 'ref'} title="기준 그림과 게임 화면" onClick={() => setTool('ref')}>
             <ToolIcon name="image" />
             기준 그림
@@ -307,12 +343,7 @@ export function Turn({
         <section className={'turnBoard' + (dark ? ' night' : '')} inert={busy}>
           <div className="row">
             <h3>{title}</h3>
-            {moving &&
-              views.map((v) => (
-                <button key={v.dir} className={v === view ? 'green' : ''} onClick={() => choose(v)}>
-                  {labels[v.dir]}
-                </button>
-              ))}
+            {moving && !frames && directions}
             <i />
             {moving && done > 0 && (
               <button
@@ -344,14 +375,7 @@ export function Turn({
             )}
           </div>
           <div className="row">
-            {frames ? (
-              <button className="soft" onClick={() => animate(!play)}>
-                <ToolIcon name={play ? 'stop' : 'play'} />
-                {play ? '멈추기' : '재생'}
-              </button>
-            ) : (
-              <small>{moving ? '그리기 전 서기 모습입니다.' : '발 표시를 끌어 옮길 수 있습니다.'}</small>
-            )}
+            {!frames && <small>{moving ? '그리기 전 서기 모습입니다.' : '발 표시를 끌어 옮길 수 있습니다.'}</small>}
             <i />
             {motion && !walking && !mirror && (
               <>
@@ -521,13 +545,13 @@ export function Turn({
                 {action === 'attack' ? '은' : '는'} {['', '한', '두', '세'][count]} 방향만 그려 이번에 빠집니다.
               </small>
             ))}
-          {moving && ready && (
-            <button className="primary" disabled={sent} onClick={send}>
-              {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '게임에 보내기'}
-            </button>
-          )}
         </aside>
       </div>
+    )
+  }
+  return (
+    <>
+      {surface()}
       {error && <p role="alert">{error}</p>}
       {!busy &&
         Object.entries(s.notes).map(
@@ -578,36 +602,54 @@ export function Turn({
             )
           })}
       </dialog>
-      <div className={moving && mirror ? 'turnStrip mirror' : 'turnStrip'} inert={busy}>
-        {moving
-          ? (frames?.map((f, i) => (
+      {frames ? (
+        <div className="strip" inert={busy || paint.busy}>
+          <div className="row">
+            <button title="이전 컷" onClick={() => pick(index - 1)}>
+              <ToolIcon name="cut_prev" />
+            </button>
+            <button title={play ? '멈춤' : '재생'} onClick={() => animate(!play)}>
+              <ToolIcon name={play ? 'stop' : 'play'} />
+            </button>
+            <button title="다음 컷" onClick={() => pick(index + 1)}>
+              <ToolIcon name="cut_next" />
+            </button>
+            <b>
+              {sum(index)} / {sum(frames.length)} ms
+            </b>
+            {directions}
+            <i />
+            <small>
+              {index + 1}컷 · {cutName(index)} · {frame!.ms} ms
+            </small>
+          </div>
+          <div className={mirror ? 'cells mirror' : 'cells'}>
+            {frames.map((f, i) => (
               <button
                 key={f.id}
-                className={index === i ? 'green' : ''}
+                className={index === i ? 'chosen' : ''}
                 style={{ flex: f.ms }}
-                title={`${i + 1}컷 · ${f.ms} ms`}
-                onClick={() => {
-                  animate(false)
-                  s.select(i)
-                }}
+                title={`${i + 1}컷 · ${cutName(i)} · ${f.ms} ms`}
+                onClick={() => pick(i)}
               >
-                <Picture source={s.image(f.image)!} height={180} />
+                <Picture source={s.image(f.image)!} height={150} />
                 <span>
-                  {i + 1}　
-                  {walking
-                    ? beats[i]
-                    : motion?.kind === 'attack' && i === motion.strike
-                      ? '타격 · ' + f.ms + ' ms'
-                      : f.ms + ' ms'}
+                  {cutName(i) === '타격' ? <strong className="impact">타격</strong> : cutName(i)}
+                  {index === i && <span className="cellValue">{f.ms} ms</span>}
                 </span>
               </button>
-            )) ?? (
-              <small>
-                방향마다 {walking ? '여덟' : '여섯'} 컷을 그립니다. {labels.s} 방향을 먼저 그리면 나머지 방향의 박자
-                기준이 됩니다.
-              </small>
-            ))
-          : views.map((v) => (
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="turnStrip" inert={busy}>
+          {moving ? (
+            <small>
+              방향마다 {walking ? '여덟' : '여섯'} 컷을 그립니다. {labels.s} 방향을 먼저 그리면 나머지 방향의 박자
+              기준이 됩니다.
+            </small>
+          ) : (
+            views.map((v) => (
               <button
                 key={v.dir}
                 className={(v.flip ? 'mirror ' : '') + (v === view ? 'green' : '')}
@@ -619,8 +661,10 @@ export function Turn({
                   {v.flip ? ' · 뒤집기' : ''}
                 </span>
               </button>
-            ))}
-      </div>
+            ))
+          )}
+        </div>
+      )}
     </>
   )
 }

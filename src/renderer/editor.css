@@ -6,7 +6,7 @@ header>canvas{height:32px;width:32px}
 .tabs button{height:100%;padding:0 15px;color:var(--muted);border-bottom:2px solid transparent;border-radius:0;font-size:13px}
 .tabs .active{color:var(--text);background:none;border-bottom-color:var(--accent)}
 button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.drawEditor{display:grid;flex:1;min-height:0;grid-template-columns:var(--rail) minmax(0,1fr) var(--inspector);grid-template-rows:minmax(0,1fr) var(--status)}
+.drawEditor{display:grid;flex:1;min-height:0;grid-template-columns:var(--rail) minmax(0,1fr) var(--inspector);grid-template-rows:minmax(0,1fr)}
 .rail{border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;padding:10px 3px;align-items:center;overflow-y:auto}
 .rail button{color:var(--subtle);font-size:11px;flex-direction:column;width:68px;min-height:50px;gap:4px;padding:4px}
 .rail button[aria-pressed=true]{background:var(--selected);color:var(--text)}
@@ -37,3 +37,6 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
   .options{gap:5px;padding-inline:8px}
   .drawEditor{grid-template-columns:var(--rail) minmax(0,1fr) 280px}
 }
+.drawEditor~footer.status{order:1;flex:none}
+.neighbor{position:absolute;pointer-events:none;overflow:hidden}
+.neighbor canvas{inset:0;width:100%;height:100%}

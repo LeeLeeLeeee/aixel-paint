@@ -44,12 +44,28 @@ const icons = {
 } as const
 const colors = ['#482936', '#b95b39', '#ffedcd', '#e8574e', '#ffca60', '#51c5b4']
 const papers = ['#f1eadd', '#ffffff', '#302939', 'transparent']
-export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Session; onBusy: (v: boolean) => void }) {
+export function Draw({
+  s,
+  onBusy,
+  eraseAt,
+  start,
+  onion,
+  controls
+}: {
+  eraseAt?: [number, number]
+  s: Session
+  onBusy: (v: boolean) => void
+  start?: Tool
+  onion?: boolean
+  controls?: React.ReactNode
+}) {
   const { doc, picture } = s,
     layer = doc.layers[0],
     h = doc.game?.screenHeight ?? 1080
   const shownHeight = doc.turn ? Math.round(turnHeight(doc.outputHeight)) : doc.outputHeight
-  const [tool, pick] = useState<Tool>(eraseAt ? 'erase' : doc.ui || doc.stage || doc.turn ? 'spark' : 'brush'),
+  const [tool, pick] = useState<Tool>(
+      start ?? (eraseAt ? 'erase' : doc.ui || doc.stage || doc.turn ? 'spark' : 'brush')
+    ),
     [size, resize] = useState(eraseAt ? 4 : 14),
     [opacity, fade] = useState(100)
   const [color, tint] = useState(colors[0]),
@@ -73,6 +89,9 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
   )
   const ref = useRef<HTMLCanvasElement>(null)
   const redraw = useRedraw(s, () => pick('brush'))
+  useLayoutEffect(() => {
+    redraw.mark(false)
+  }, [s.cut])
   const selecting = tool === 'spark'
   const preview = redraw.result
   useLayoutEffect(() => onBusy(redraw.busy || !!preview), [redraw.busy, preview, onBusy])
@@ -169,10 +188,41 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
     scale(v === undefined ? undefined : Math.max(0.025, Math.min(8, v)))
     move([0, 0])
   }
+  function neighbor(delta: number) {
+    const frames = s.motion!.frames
+    const current = frames[s.selected]
+    let i = s.selected + delta
+    if (s.active === 'walk') i = (i + frames.length) % frames.length
+    const frame = frames[i]
+    if (!frame) return null
+    const source = s.frames[i]
+    const dx =
+      ((current.foot[0] - frame.foot[0]) * doc.width) / doc.outputWidth +
+      (current.pad?.left ?? 0) -
+      (frame.pad?.left ?? 0)
+    const dy =
+      ((current.foot[1] - frame.foot[1]) * doc.height) / doc.outputHeight +
+      (current.pad?.top ?? 0) -
+      (frame.pad?.top ?? 0)
+    return (
+      <div className={'neighbor ' + (delta < 0 ? 'prev' : 'next')} style={{ ...placement }}>
+        <div
+          style={{
+            width: source.width * zoom,
+            height: source.height * zoom,
+            transform: 'translate(' + dx * zoom + 'px,' + dy * zoom + 'px)'
+          }}
+        >
+          <Picture source={source} />
+        </div>
+      </div>
+    )
+  }
   const cut = s.selected < 0 ? '기준 그림' : motionNames[s.active] + ' ' + (s.selected + 1) + '컷'
-  return (
+  const editor = (
     <div className="drawEditor">
       <div className="rail" inert={!!preview}>
+        {controls}
         {(Object.keys(tools) as Tool[]).map((t) => (
           <button
             key={t}
@@ -230,6 +280,12 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
           style={{ backgroundColor: paper }}
           onWheel={(e) => zoomTo(zoom * Math.exp(-e.deltaY * 0.001))}
         >
+          {onion && !preview && (
+            <>
+              {neighbor(-1)}
+              {neighbor(1)}
+            </>
+          )}
           <canvas
             ref={ref}
             style={{
@@ -253,6 +309,7 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
             onLostPointerCapture={finish}
           />
           <canvas
+            key={s.cut}
             className="mask"
             width={picture.width}
             height={picture.height}
@@ -415,7 +472,13 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
           )}
         </details>
       </aside>
+    </div>
+  )
+  return (
+    <>
+      {editor}
       <footer className="status">
+        {controls && <span>← →　컷 이동</span>}
         {!preview && <span>B　붓　　 E　지우개　　 I　색 집기</span>}
         <i />
         <output ref={coords}>X —　Y —</output>
@@ -429,6 +492,6 @@ export function Draw({ s, onBusy, eraseAt }: { eraseAt?: [number, number]; s: Se
           <ToolIcon name="zoom_in" />
         </button>
       </footer>
-    </div>
+    </>
   )
 }

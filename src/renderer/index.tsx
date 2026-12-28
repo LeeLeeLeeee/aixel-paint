@@ -11,7 +11,7 @@ import { clearDraftHaze } from '../core/pixels'
 import { Start } from './Start'
 import { useState, useEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { appName, motionNames, stageNames, type StageKind, type Book } from '../shared/model'
+import { appName, readyMotions, motionNames, stageNames, type StageKind, type Book } from '../shared/model'
 import { Session, decode, message, canvas, png } from './session'
 import { Check } from './Check'
 import { ToolIcon as Icon } from './common/ToolIcon'
@@ -284,9 +284,9 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   const doc = s.doc
   const check = page === 'check'
   const sent = s.sent?.revision === doc.revision && s.status === '저장됨'
-  async function sendUi() {
+  function confirmParts() {
     const { bubble, 'bubble-tail': tail } = doc.ui!.parts
-    if (!bubble || !tail) return
+    if (!bubble || !tail) return false
     const body = pixels(s.image(bubble.image)!)
     const tip = pixels(s.image(tail.image)!)
     const overlap = tailOverlap(body)
@@ -300,8 +300,11 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
       warning && tailShowsThrough(body, matchTail(body, tip, overlap), overlap)
         ? ' 꼬리나 말풍선을 다시 부탁해 주세요.'
         : ' 「꼬리 색과 이음 맞추기」로 고칠 수 있습니다.'
-    if (warning && !confirm(warning + help + ' 그대로 보낼까요?')) return
-    hold(true)
+    return !warning || confirm(warning + help + ' 그대로 보낼까요?')
+  }
+  async function send() {
+    if (doc.ui && !confirmParts()) return
+    set(true)
     try {
       await s.flush()
       s.sent = await api.send(doc.revision)
@@ -309,7 +312,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
     } catch (e) {
       alert(message(e))
     } finally {
-      hold(false)
+      set(false)
     }
   }
   async function leave(close = false) {
@@ -489,11 +492,16 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         <button title="다시 실행" disabled={pending || !s.future.length} onClick={() => s.undo(true)}>
           <Icon name="redo" />
         </button>
-        {doc.ui && (
+        {(doc.ui || doc.turn) && (
           <button
             className="primary"
-            disabled={pending || sent || piece.options.some((k) => !doc.ui?.parts[k])}
-            onClick={sendUi}
+            disabled={
+              pending ||
+              sent ||
+              (doc.turn ? !readyMotions(doc.turn).ready : piece.options.some((k) => !doc.ui?.parts[k]))
+            }
+            title={doc.turn && !readyMotions(doc.turn).ready ? '네 방향을 모두 그린 동작이 필요합니다' : undefined}
+            onClick={send}
           >
             {sent ? s.sent?.version + '판 보냄' : s.sent ? '다시 보내기' : '게임에 보내기'}
           </button>
@@ -540,15 +548,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
       ) : page === 'draw' ? (
         <Draw key={s.cut} s={s} onBusy={hold} eraseAt={eraseAt} />
       ) : doc.kind === 'character' ? (
-        <Motion
-          s={s}
-          check={check}
-          edit={() => {
-            if (s.selected < 0) s.select(0)
-            tab('draw')
-          }}
-          hold={hold}
-        />
+        <Motion s={s} check={check} hold={hold} />
       ) : (
         <Check s={s} onBusy={set} />
       )}

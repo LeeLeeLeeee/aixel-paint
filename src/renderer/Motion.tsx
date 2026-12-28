@@ -1,3 +1,4 @@
+import { useCutPaint } from './CutPaint'
 import { scaledStride, walkTimes } from '../core/walk'
 import { edges } from '../core/repair'
 import { repair } from './repair'
@@ -82,8 +83,8 @@ function NumberBox({
     />
   )
 }
-type Props = { s: Session; check: boolean; edit: () => void; hold: (busy: boolean) => void }
-export function Motion({ s, check, edit, hold }: Props) {
+type Props = { s: Session; check: boolean; hold: (busy: boolean) => void }
+export function Motion({ s, check, hold }: Props) {
   const d = s.doc,
     j = s.motion,
     walk = s.active === 'walk',
@@ -225,7 +226,6 @@ export function Motion({ s, check, edit, hold }: Props) {
       actions={actions}
       s={s}
       check={check}
-      edit={edit}
       hold={hold}
       disabled={busy}
       request={request}
@@ -239,7 +239,6 @@ function Timeline({
   actions,
   s,
   check,
-  edit,
   hold,
   disabled: drawing,
   request
@@ -270,8 +269,7 @@ function Timeline({
     h = d.outputHeight
   const [tool, setTool] = useState<'cut' | 'ref' | 'ask'>('cut')
   const [playing, play] = useState(false),
-    [repeat, loop] = useState(true),
-    [onion, show] = useState(true)
+    [repeat, loop] = useState(true)
   const [elapsed, seek] = useState(0),
     [error, fail] = useState(''),
     [sending, wait] = useState(false)
@@ -359,7 +357,12 @@ function Timeline({
       wait(false)
     }
   }
-  const disabled = drawing || repairing
+  const paint = useCutPaint(
+    s,
+    hold,
+    !playing && !drawing && !repairing && !check && !proposal && !batch.active && !sending
+  )
+  const disabled = drawing || repairing || paint.busy
   const scale = j.scale / 100
   const screen = d.game?.screenHeight ?? 1080
   function position(i: number, floor = 0) {
@@ -632,8 +635,9 @@ function Timeline({
         <p>제자리에 착지하면 마지막 컷을 {frames[4].ms} ms 보여 줍니다.</p>
       </>
     )
-  return (
-    <div className="motion">
+  function surface() {
+    if (paint.editor) return paint.editor
+    return (
       <div className="layout">
         <div className="rail" inert={disabled || sending || batch.active || !!proposal}>
           <button aria-pressed={side === 'cut'} onClick={() => setTool('cut')}>
@@ -642,20 +646,7 @@ function Timeline({
           </button>
           {!check && (
             <>
-              <button
-                disabled={playing}
-                title="이 컷을 그리기 화면에서 엽니다"
-                onClick={() => {
-                  s.select(index)
-                  edit()
-                }}
-              >
-                <ToolIcon name="brush" />컷 고치기
-              </button>
-              <button aria-pressed={onion} disabled={playing} title="앞뒤 컷 겹쳐 보기" onClick={() => show(!onion)}>
-                <ToolIcon name="overlay" />
-                겹쳐 보기
-              </button>
+              {paint.buttons}
               <button disabled={playing} title="여러 컷 고치기" onClick={batch.start}>
                 <ToolIcon name="stack" />
                 여러 컷
@@ -784,8 +775,8 @@ function Timeline({
               <div className="groundline">
                 <small>발 위치</small>
               </div>
-              {!check && !playing && onion && stamp(index - 1, 'prev')}
-              {!check && !playing && onion && stamp(index + 1, 'next')}
+              {!check && !playing && paint.onion && stamp(index - 1, 'prev')}
+              {!check && !playing && paint.onion && stamp(index + 1, 'next')}
               {!playing && (fit || alignment) && d.ground && <Outline base={s.base} foot={d.ground} w={w} h={h} />}
               {stamp(index, 'now')}
               {!check && !playing && (
@@ -987,6 +978,11 @@ function Timeline({
           )}
         </aside>
       </div>
+    )
+  }
+  return (
+    <div className="motion">
+      {surface()}
       <div className="strip" inert={disabled || sending || batch.busy}>
         <div className="row">
           {batch.active ? (
@@ -1103,17 +1099,19 @@ function Timeline({
           ))}
         </div>
       </div>
-      <div className="status">
-        {!batch.active && <span>Space　재생·멈춤　　 ← →　컷 이동</span>}
-        <i />
-        <output>
-          {index + 1} / {frames.length} 컷
-        </output>
-        <output>
-          발 X {f.foot[0]}　Y {f.foot[1]}
-        </output>
-        <span>동작 배율 {j.scale}%</span>
-      </div>
+      {!paint.editor && (
+        <div className="status">
+          {!batch.active && <span>Space　재생·멈춤　　 ← →　컷 이동</span>}
+          <i />
+          <output>
+            {index + 1} / {frames.length} 컷
+          </output>
+          <output>
+            발 X {f.foot[0]}　Y {f.foot[1]}
+          </output>
+          <span>동작 배율 {j.scale}%</span>
+        </div>
+      )}
     </div>
   )
 }
