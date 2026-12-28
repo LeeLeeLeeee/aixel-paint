@@ -572,7 +572,7 @@ function Timeline({
       {alignment && (
         <>
           <div className="row">
-            서기와 {alignment.pixels} px 차이
+            서기보다 {alignment.pixels < 0 ? '왼쪽' : '오른쪽'} {Math.abs(alignment.pixels)}px
             <i />
             <button
               className="alignBody"

@@ -44,7 +44,7 @@ it('suggests centering the standing feet only if it fixes the measured drift', (
   const check = (x: number) => bodyShift(motion, 256, 211, x, mark, () => 141.75)
   expect(check(146)).toEqual({ pixels: 19, ground: 129 })
   expect(check(129)).toBeUndefined()
-  expect(check(100)).toEqual({ pixels: 27, ground: 129 })
+  expect(check(100)).toEqual({ pixels: -27, ground: 129 })
   expect(motion.frames[0].foot).toEqual([144, 236])
   expect(bodyShift({ ...motion, kind: 'jump', airMs: 500 }, 256, 211, 146, mark, () => 160)).toBeUndefined()
 })
@@ -69,7 +69,7 @@ it('avoids aligning a lunge, a missing pose, or a shift that would leave the can
   expect(check(undefined, 90)).toBeUndefined()
   expect(check(140, 140)).toBeUndefined()
   expect(check(155, 155)).toBeUndefined()
-  expect(check(115, 115)).toEqual({ pixels: 15, shift: -15 })
+  expect(check(115, 115)).toEqual({ pixels: -15, shift: -15 })
 })
 it('moves the shared standing foot only when that leaves fewer motions off', () => {
   const make = (kind: 'hit' | 'defeat' | 'walk', x: number) =>

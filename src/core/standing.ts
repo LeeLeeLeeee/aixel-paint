@@ -83,7 +83,7 @@ export function bodyShift(
     offsets.some((d) => Math.abs(d - diff) > tolerance)
   )
     return
-  const pixels = Math.round(Math.abs(diff))
+  const pixels = Math.sign(diff) * Math.round(Math.abs(diff))
   if (base.stance !== undefined && Math.abs(diff + base.stance - groundX) <= tolerance)
     return { pixels, ground: base.stance }
   // Preserve the relative positions of the entire motion and its strides.
