@@ -1,3 +1,4 @@
+import { stageArt } from './stage'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   existsSync,
@@ -171,6 +172,66 @@ function landscape(doc: Painting, src: Buffer, pictures: Buffer[]) {
   return { files, kind: 'background', motions: {} }
 }
 
+function stageFiles(doc: Painting, src: Buffer) {
+  const spec = doc.stage!,
+    tileSize = doc.game?.tileSize?.width ?? 64
+  const raw = PNG.sync.read(src)
+  const { width, height, frames, ms, surface } = stageArt(
+    spec,
+    tileSize,
+    new Uint8ClampedArray(raw.data),
+    raw.width,
+    raw.height
+  )
+  const kind = spec.kind === 'platform' ? 'prop' : spec.kind === 'item' ? 'item' : 'effect'
+  const files: Record<string, Buffer> = { 'asset.json': json({ version: 1, kind }) }
+  const frameCount = frames.length,
+    durations = frames.map(() => ms),
+    display = 'smooth'
+  const sheet = new PNG({ width: width * frameCount, height })
+  for (const [index, pixels] of frames.entries()) {
+    const pic = new PNG({ width, height })
+    pic.data.set(pixels)
+    PNG.bitblt(pic, sheet, 0, 0, width, height, index * width, 0)
+    if (index === 0 && kind !== 'effect') files[kind + '.png'] = PNG.sync.write(pic)
+  }
+  if (kind === 'prop') {
+    files['prop.json'] = json({
+      display,
+      bakedShadow: true,
+      tileSize,
+      footprint: [spec.size, 1],
+      anchor: [Math.floor(width / 2), surface + tileSize],
+      collision: { x: 0, y: surface, width, height: tileSize }
+    })
+  }
+  if (kind === 'item') {
+    files['item.json'] = json({
+      size: width,
+      display,
+      grip: null,
+      animation: { sheet: 'item.animation.png', frameCount, durations, loop: true }
+    })
+    files['item.animation.png'] = PNG.sync.write(sheet)
+  }
+  if (kind === 'effect') {
+    files['effect.json'] = json({
+      sheet: {
+        file: 'sheet.png',
+        display,
+        frameWidth: width,
+        frameHeight: height,
+        frameCount,
+        durations,
+        loop: false,
+        anchor: { x: Math.floor(width / 2), y: surface }
+      }
+    })
+    files['sheet.png'] = PNG.sync.write(sheet)
+  }
+  return { files, kind, motions: {} }
+}
+
 export function publish(
   root: string,
   libraryId: string,
@@ -181,8 +242,9 @@ export function publish(
 ) {
   const doc = painting.parse(value),
     { id: key, game } = doc
-  const { files, ...details } =
-    doc.kind === 'background'
+  const { files, ...details } = doc.stage
+    ? stageFiles(doc, src)
+    : doc.kind === 'background'
       ? landscape(doc, src, pictures)
       : doc.kind === 'character'
         ? characterFiles(doc, src, pictures)

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { z } from 'zod'
-import { id, part, type Part, type RequestArt } from '../shared/model'
+import { stageKind, type StageKind, id, part, type Part, type RequestArt } from '../shared/model'
 
 function jumpPrompt() {
   return 'Use image_gen once. Create one sprite sheet of the EXACT character in the first reference. Exactly FIVE figures on a 1536x1024 transparent sheet in a precise THREE columns by TWO rows grid. Top row three poses, bottom row two poses directly below the first and second, leave bottom right square EMPTY. Center each complete figure in its cell, feet at 86% cell height. Same head size, eye shape, facial markings, outline thickness, outfit, bag and colors in every frame, same side view, same scale. Leave transparent margin all around EACH figure including tail. No shadows, ground, motion marks, dividers, numbers or text. First inspect the reference. Only animate the hanging features it actually has (large tail, scarf, bag or other loose accessories). Ignore all instructions for absent features. Never add them. Use strong follow-through. Make the silhouette of the tail visibly change, bending from its root, retaining markings and volume. In reading order: 1 crouched in anticipation knees compressed, tail arched high; 2 pushing off, upward stretch, hind leg extended, tail bends DOWN in a low long sweep with its tip near feet, scarf and bag lag DOWN; 3 apex legs tucked, paws high, tail fans out horizontally behind, scarf and bag float out; 4 descending, boots reaching forwards, tail bends almost VERTICAL UP with tip above head, scarf and bag lift UP; 5 landing both boots down, body squashed, tail swings low and flattens behind, scarf and bag settle.'
@@ -36,7 +36,35 @@ function backgroundPrompt(layer: Part) {
     art[layer]
   )
 }
+function stagePrompt(kind: StageKind) {
+  const intro =
+    'Use image_gen once for a TRANSPARENT PNG sprite for a smooth hand-painted side-scrolling game. Match the light, palette and brushwork of the reference if supplied. No text, shadows, scenery, borders, characters, labels or UI. '
+  if (kind === 'platform')
+    return (
+      intro +
+      'One isolated floating grass-topped earth ledge, strict flat side elevation. Very long and low slab, FIVE times as wide as tall. Keep both ends fully visible with transparent padding. Asymmetric earth edges: left lip angular and craggy with overhanging grass, right lip slopes inward with a trailing root. NOT a capsule or rectangle. Perfectly level walkable turf, short sunlit lime and jade grass, tiny flowers at ends. Warm umber ochre earth cutaway with a few roots at ends. A distinctly uneven jagged earthen underside with irregular small lobes and broken edges, an organic clump of soil. NO geometric base, no regularly spaced stones, central strip has subtle varying earth textures only. No sky, floor or detached details.'
+    )
+  if (kind === 'item')
+    return (
+      intro +
+      'One iconic collectible, centered on a square canvas. Whole object with transparent margin. Very clear contrasting silhouette, lively tilt, warm glints, bold simple shapes and dark rich outline so it reads even at 48px. No surrounding effects.'
+    )
+  const layout =
+    'Exactly SIX sequential frames on one 1536x1024 transparent sprite sheet. Strict THREE columns and TWO rows, even square cells, left to right. Single short burst, all frames distinct. Keep all particles and soft translucent glow inside their own cell with transparent margins. No lines dividing cells. '
+  if (kind === 'spark')
+    return (
+      intro +
+      layout +
+      'Golden stellar pickup sparkle, ONLY light. Center fixed in each square. 1 tiny bright spark, 2 four-point star, 3 brilliant broad starburst with buttery yellow light and small white stars, 4 opens into ring of sparkles with empty center, 5 smaller dispersed stars, 6 fading pinpoints.'
+    )
+  return (
+    intro +
+    layout +
+    'Landing dust puff. Small soft pale tan dust clouds kicked out sideways from a single point at bottom center of each square. All anchored at 80% height, no ground line. 1 tiny two puffs, 2 blooming, 3 big low curls left and right, 4 separated little clouds expand sideways, 5 dissipating, 6 tiny fading flecks.'
+  )
+}
 const request = z.object({
+  stage: z.object({ kind: stageKind, ref: z.instanceof(Uint8Array).optional() }).optional(),
   background: z.object({ part, ref: z.instanceof(Uint8Array).optional() }).optional(),
   motion: z.object({ kind: z.enum(['walk', 'jump']), ref: z.instanceof(Uint8Array) }).optional(),
   character: z.boolean().optional(),
@@ -66,7 +94,7 @@ async function results(thread: string, since: number, limit: number) {
 }
 
 export async function generate(input: RequestArt, signal: AbortSignal) {
-  const { text, edit, character, motion, background } = request.parse(input)
+  const { text, edit, character, motion, background, stage } = request.parse(input)
   const cwd = await mkdtemp(join(tmpdir(), 'paint-'))
   try {
     const args = [
@@ -97,26 +125,30 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
       '-c',
       'developer_instructions="이 실행에는 개인 규칙과 개인 스킬을 적용하지 않습니다."'
     ]
-    if (edit || motion || background?.ref)
+    if (edit || motion || stage?.ref || background?.ref)
       for (const [name, bytes] of Object.entries(
-        edit ? { source: edit.source, mask: edit.mask } : { reference: motion?.ref ?? background?.ref }
+        edit
+          ? { source: edit.source, mask: edit.mask }
+          : { reference: stage?.ref ?? motion?.ref ?? background?.ref }
       )) {
         if (!bytes) continue
         const file = join(cwd, name + '.png')
         await writeFile(file, bytes)
         args.push('-i', file)
       }
-    const prompt = background
-      ? backgroundPrompt(background.part)
-      : motion?.kind === 'walk'
-        ? walkPrompt()
-        : motion
-          ? jumpPrompt()
-          : edit
-            ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.'
-            : character
-              ? 'Use image_gen three times for THREE separate square transparent PNGs. One original cute smooth 2D side scroller character design per image. Three variations with distinct silhouettes, same art direction. Full body in neutral standing pose, facing to screen right, both feet on the same baseline, paws relaxed. Entire figure including tail within central 80%, transparent padding all around, clean edges, no ground shadow, no text. Never a sheet.'
-              : 'Use image_gen three times for THREE separate PNGs, one original 2D game prop per image, same theme with different silhouettes. Never a sheet. Smooth illustration with crisp edges, transparent background, centered, generous margins, no ground shadow or labels.'
+    const prompt = stage
+      ? stagePrompt(stage.kind)
+      : background
+        ? backgroundPrompt(background.part)
+        : motion?.kind === 'walk'
+          ? walkPrompt()
+          : motion
+            ? jumpPrompt()
+            : edit
+              ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.'
+              : character
+                ? 'Use image_gen three times for THREE separate square transparent PNGs. One original cute smooth 2D side scroller character design per image. Three variations with distinct silhouettes, same art direction. Full body in neutral standing pose, facing to screen right, both feet on the same baseline, paws relaxed. Entire figure including tail within central 80%, transparent padding all around, clean edges, no ground shadow, no text. Never a sheet.'
+                : 'Use image_gen three times for THREE separate PNGs, one original 2D game prop per image, same theme with different silhouettes. Never a sheet. Smooth illustration with crisp edges, transparent background, centered, generous margins, no ground shadow or labels.'
     const since = Date.now()
     signal.throwIfAborted()
     const child = spawn('codex', [...args, '--', '-'], { cwd, signal })
@@ -139,7 +171,7 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
     child.stdin.end(prompt + '\nOnly draw. The following is a description of the art:\n' + text)
     await closed
     signal.throwIfAborted()
-    const pictures = await results(thread, since, edit || motion || background ? 1 : 3)
+    const pictures = await results(thread, since, edit || motion || stage || background ? 1 : 3)
     if (!pictures.length)
       throw Error(reason || '받은 PNG가 없습니다. Codex 로그인과 이미지 생성 권한을 확인해 주세요.')
     return pictures

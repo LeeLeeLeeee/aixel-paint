@@ -13,7 +13,7 @@ export function wash(data: Uint8ClampedArray | Uint8Array, amount: number) {
 
 // Select a continuous cut through matching paint on either side of the join.
 // Compare premultiplied colours so invisible RGB never steers the cut.
-export function joinStrip(base: Uint8ClampedArray, edit: Uint8ClampedArray, w: number) {
+export function joinStrip(base: Uint8ClampedArray, edit: Uint8ClampedArray, w: number, toEnd = false) {
   const h = base.length / (4 * w)
   function path(start: number, end: number) {
     const n = end - start
@@ -43,10 +43,12 @@ export function joinStrip(base: Uint8ClampedArray, edit: Uint8ClampedArray, w: n
     }
     return line
   }
-  const left = path(Math.round(0.38 * w), Math.round(0.48 * w))
-  const right = path(Math.round(0.52 * w), Math.round(0.62 * w))
+  const left = toEnd
+    ? path(Math.round(0.44 * w), Math.round(0.56 * w))
+    : path(Math.round(0.38 * w), Math.round(0.48 * w))
+  const right = toEnd ? null : path(Math.round(0.52 * w), Math.round(0.62 * w))
   for (let y = 0; y < h; y++) {
     const begin = 4 * (y * w + left[y])
-    base.set(edit.subarray(begin, 4 * (y * w + right[y])), begin)
+    base.set(edit.subarray(begin, 4 * (y * w + (right ? right[y] : w))), begin)
   }
 }

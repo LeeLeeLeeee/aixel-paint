@@ -74,7 +74,10 @@ export function libraryInfo(root: string) {
 // Keep the document nested so a versionless app cannot silently strip animation data.
 export function readWork(raw: unknown) {
   if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
-    if ((raw.schemaVersion !== 2 && raw.schemaVersion !== 3) || !('drawing' in raw))
+    if (
+      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4) ||
+      !('drawing' in raw)
+    )
       throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
     return raw.schemaVersion === 2 ? migrate(raw.drawing) : painting.parse(raw.drawing)
   }
@@ -91,10 +94,12 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
   const { edit, text } = request
   const meta = entry.parse({
     id: randomUUID(),
+    reference: request.stage?.reference,
     part: request.background?.part ?? edit?.part,
     joined: edit?.part ? true : undefined,
     kind:
-      request.background || edit?.part
+      request.stage?.kind ??
+      (request.background || edit?.part
         ? 'background'
         : edit
           ? 'edit'
@@ -102,7 +107,7 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
             ? 'sheet'
             : request.character
               ? 'character'
-              : 'prop',
+              : 'prop'),
     motion: request.motion?.kind,
     cut: edit?.part ? undefined : edit?.cut,
     text,
@@ -151,10 +156,10 @@ export function recall(root: string, key: string) {
 
 export function reference(root: string, key: string) {
   const dir = join(root, 'paintings', id.parse(key))
-  if (!lstatSync(dir).isDirectory()) throw Error('캐릭터 폴더를 확인해 주세요.')
+  if (!lstatSync(dir).isDirectory()) throw Error('그림 폴더를 확인해 주세요.')
   const doc = readWork(read(join(dir, 'work.json')))
   const file = join(dir, doc.layers[0].image + '.png')
-  if (doc.kind !== 'character' || !lstatSync(file).isFile()) throw Error('캐릭터 기준 그림을 확인해 주세요.')
+  if (!lstatSync(file).isFile()) throw Error('기준 그림을 확인해 주세요.')
   return readFileSync(file)
 }
 
@@ -169,10 +174,14 @@ export function book(root: string): Book {
     const dir = join(root, 'paintings', entry.name)
     if (!existsSync(join(dir, 'work.json'))) continue
     let name = '열지 못한 그림',
-      hero
+      hero,
+      kind,
+      gameId
     try {
       const doc = readWork(read(join(dir, 'work.json')))
       name = doc.name
+      kind = doc.kind
+      gameId = doc.game?.gameId
       if (doc.kind === 'character')
         hero = { height: doc.outputHeight, foot: doc.ground?.[1] ?? doc.outputHeight }
     } catch {
@@ -182,6 +191,8 @@ export function book(root: string): Book {
     works.push({
       id: entry.name,
       hero,
+      kind,
+      gameId,
       name,
       thumbnail: existsSync(thumb) && lstatSync(thumb).isFile() ? readFileSync(thumb) : undefined
     })
@@ -300,7 +311,7 @@ export class Work {
       this.known.add(key)
     }
     doc.revision++
-    const next = JSON.stringify({ schemaVersion: 3, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: 4, drawing: doc })
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next
