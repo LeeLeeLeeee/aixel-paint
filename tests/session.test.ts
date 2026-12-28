@@ -48,3 +48,20 @@ it('replaces the underlying picture and moves hidden annotations by the change i
     vi.unstubAllGlobals()
   }
 })
+
+it('keeps an attack request typed after the step being undone', () => {
+  vi.stubGlobal('window', { setTimeout: () => 0 })
+  vi.stubGlobal('clearTimeout', () => {})
+  const { s } = session(1)
+  const attack = { id: 'a', kind: 'attack', name: '센 주먹', scale: 100, strike: 3, planned: 6, frames: [] }
+  s.doc.motions = [attack] as unknown as Painting['motions']
+  s.active = 'attack'
+  s.remember()
+  s.attack!.strike = 4
+  s.attack!.text = '위로 올려 친다'
+  s.undo()
+  expect(s.attack).toMatchObject({ strike: 3, text: '위로 올려 친다' })
+  s.undo(true)
+  expect(s.attack).toMatchObject({ strike: 4, text: '위로 올려 친다' })
+  vi.unstubAllGlobals()
+})

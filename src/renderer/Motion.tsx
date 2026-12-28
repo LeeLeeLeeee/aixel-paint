@@ -365,7 +365,7 @@ function Timeline({
   })) : [], [s, check, s.pictureRevision])
   const included = d.motions.filter(m => m.kind !== 'attack' || !missing.includes(m))
   async function send(only?: string) {
-    if (!confirmHeights(s)) return
+    if (!confirmHeights(s, included.filter(m => !only || m.id === only))) return
     hold(true)
     wait(true)
     fail('')
