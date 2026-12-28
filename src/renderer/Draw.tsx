@@ -524,7 +524,10 @@ export function Draw({
         ) : (
           <>
             {redraw.busy && redraw.panel}
-            <LayerPanel s={s} busy={selection.active || redraw.busy} />
+            <LayerPanel key={s.layer?.id ?? s.cut} s={s} busy={selection.active || redraw.busy} preview={opacity => {
+              if (merged.current && s.stack) compose(s, merged.current, s.stack.map(l => l === s.layer ? { ...l, opacity } : l))
+              else if (ref.current) ref.current.style.opacity = layer.visible ? String(opacity / 100) : '0'
+            }} />
           </>
         )}
         <div className="references">

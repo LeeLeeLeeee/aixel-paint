@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { hex, rgb } from '../core/color'
 import { fillRegion, limitFill, type FillArea } from '../core/pixels'
 import { motionNames, type MotionData } from '../shared/model'
+import { compose, layer } from './layers'
 import { canvas, type Session } from './session'
 import { facingLabels } from './turnSheet'
 
@@ -15,31 +16,56 @@ export type Fill = {
   region?: FillArea
 }
 
-export type Paste = { draw: (ctx: CanvasRenderingContext2D, pad: Cut['pad']) => void; original?: HTMLCanvasElement }
+export type Paste = {
+  draw: (ctx: CanvasRenderingContext2D, pad: Cut['pad']) => void
+  original?: { cut: string; picture: HTMLCanvasElement; layer?: string }
+}
 type Cut = MotionData['frames'][number]
-function prepare(current: HTMLCanvasElement, action: Fill | Paste, pad: Cut['pad']) {
+
+function prepare(s: Session, cut: Cut, action: Fill | Paste, copies: Map<string, HTMLCanvasElement>) {
+  const current = s.image(cut.image)!
   const { width, height } = current
-  if ('draw' in action && action.original === current) return
+  const { pad } = cut
+  const stack = s.doc.stacks?.[cut.id]
   const result = canvas(width, height)
   const ctx = result.getContext('2d')!
   const before = new Uint32Array(current.getContext('2d')!.getImageData(0, 0, width, height).data.buffer)
+  let ink, item
   if ('draw' in action) {
+    const origin = action.original
+    if (origin?.cut === cut.id && (origin.picture === current || stack?.some(l => s.image(l.image) === origin.picture))) return
+    // Identical, immutable overlays share one PNG until a cut is edited.
+    const key = [width, height, pad?.left ?? 0, pad?.top ?? 0].join(',')
+    ink = copies.get(key)
+    if (!ink) {
+      ink = canvas(width, height)
+      action.draw(ink.getContext('2d')!, pad)
+      copies.set(key, ink)
+    }
     ctx.drawImage(current, 0, 0)
-    action.draw(ctx, pad)
+    ctx.drawImage(ink, 0, 0)
   } else {
-    // Recompute from the original so partial opacity is applied once.
-    const source = current === action.after ? action.before : current
+    const active = s.layer
+    item = active?.group ? stack?.find(l => l.group === active.group) : stack?.[0]
+    if (active && !active.group && active !== s.stack?.[0]) item = cut.id === s.cut ? active : undefined
+    if (!item && (active?.group || active !== s.stack?.[0])) return
+    if (item && (item.locked || !item.visible || !item.opacity)) return
+    const raw = item ? s.image(item.image)! : current
+    const source = raw === action.after ? action.before : raw
     const image = source.getContext('2d')!.getImageData(0, 0, width, height)
     if (!fillRegion(image.data, width, action.source, action.tolerance, rgb(action.color), action.opacity)) return
     if (action.region) {
       const area = action.region
-      limitFill(new Uint32Array(image.data.buffer), before, width, {
+      const previous = item ? new Uint32Array(raw.getContext('2d')!.getImageData(0, 0, width, height).data.buffer) : before
+      limitFill(new Uint32Array(image.data.buffer), previous, width, {
         ...area,
         x: area.x + (pad?.left ?? 0),
         y: area.y + (pad?.top ?? 0)
       })
     }
-    ctx.putImageData(image, 0, 0)
+    ink = item ? canvas(width, height) : result
+    ink.getContext('2d')!.putImageData(image, 0, 0)
+    if (item && stack) compose(s, result, stack, ink, item)
   }
   const image = ctx.getImageData(0, 0, width, height)
   const pixels = new Uint32Array(image.data.buffer)
@@ -53,7 +79,7 @@ function prepare(current: HTMLCanvasElement, action: Fill | Paste, pad: Cut['pad
   const scale = Math.min(1, 460 / Math.max(width, height))
   const mask = canvas(width, height)
   mask.getContext('2d')!.putImageData(image, 0, 0)
-  return { result, highlight: canvas(Math.round(width * scale), Math.round(height * scale), mask) }
+  return { result, ink, item, highlight: canvas(Math.round(width * scale), Math.round(height * scale), mask) }
 }
 
 function Thumb({ image, highlight }: { image: HTMLCanvasElement; highlight?: HTMLCanvasElement }) {
@@ -88,6 +114,7 @@ export function BatchCuts({
   const [all, scope] = useState(false)
   const [mode, display] = useState('바꾼 모습')
   const [skip, exclude] = useState<string[]>([])
+  const copies = useRef(new Map<string, HTMLCanvasElement>())
   const [ready, update] = useState(new Map<Cut, ReturnType<typeof prepare>>())
   const { turn } = s.doc
   const labels = facingLabels(s.doc.game?.camera === 'quarter')
@@ -107,14 +134,31 @@ export function BatchCuts({
     const next = left[0]
     if (!next) return
     const timer = setTimeout(() => {
-      const choice = prepare(s.image(next.image)!, action, next.pad)
+      const choice = prepare(s, next, action, copies.current)
       update(new Map(ready).set(next, choice))
     }, 0)
     return () => clearTimeout(timer)
   }, [left[0], action, s])
   function apply() {
     s.remember()
-    for (const f of selected) f.image = s.add(ready.get(f)!.result)
+    const group = crypto.randomUUID()
+    const shared = new Map<HTMLCanvasElement, string>()
+    const origin = 'draw' in action && action.original
+    if (origin && origin.layer) {
+      const source = s.doc.stacks?.[origin.cut]?.find(l => l.id === origin.layer)
+      if (source && !source.group && s.image(source.image) === origin.picture) source.group = group
+    }
+    for (const f of selected) {
+      const { result, ink, item } = ready.get(f)!
+      if ('draw' in action) {
+        const image = shared.get(ink) ?? s.add(ink)
+        shared.set(ink, image)
+        const next = { ...layer(image, '붙인 그림'), group }
+        s.ensureStack(f).push(next)
+        s.picked[f.id] = next.id
+      } else if (item) item.image = s.add(ink)
+      f.image = s.add(result)
+    }
     s.changed()
     close(true)
   }
@@ -148,7 +192,7 @@ export function BatchCuts({
         ))}
       </div>
       <p>
-        {fill?.region ? '각 컷에서 선택한 위치 안의 같은 색만 바뀝니다.' : fill ? '다른 부분도 같은 색이면 함께 바뀝니다.' : '같은 자리에 복사한 그림을 붙입니다.'} 뺄 컷은 체크를 풀어
+        {fill?.region ? '각 컷에서 선택한 위치 안의 같은 색만 바뀝니다.' : fill ? '다른 부분도 같은 색이면 함께 바뀝니다.' : '복사한 그림을 새 레이어로 붙입니다.'} 뺄 컷은 체크를 풀어
         주세요. {turn?.some((v) => v.flip) && '좌우 반전한 방향은 원래 방향을 따릅니다.'}
       </p>
       <div className="batchCuts">

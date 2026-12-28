@@ -2,13 +2,14 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import type { Padding } from '../shared/model'
 import type { FillArea } from '../core/pixels'
 import type { Fill, Paste } from './BatchFill'
+import { inkBounds } from './layers'
 import { ToolIcon } from './common/ToolIcon'
 import { canvas, type Session } from './session'
 
 type Point = { x: number; y: number }
 type Box = Point & { w: number; h: number; angle: number }
 type Patch = { patch: HTMLCanvasElement; box: Box; path: string }
-type Copy = { source: Patch; box: Box; pad?: Padding; original?: HTMLCanvasElement }
+type Copy = { source: Patch; box: Box; pad?: Padding; original?: Paste['original'] }
 const clipboard = new WeakMap<Session, Copy>()
 // Clipboard coordinates are relative to the original cut, before extra margins.
 function rebase(box: Box, from?: Padding, to?: Padding): Box {
@@ -117,7 +118,11 @@ export function useSelection(
   function copy() {
     if (!part || !box) return
     const { patch, box: original, path } = part
-    clipboard.set(s, { source: { patch, box: original, path }, box, pad: frame?.pad, original: changed ? undefined : picture })
+    const wholeLayer = s.layer && s.layer !== s.stack?.[0] && !inkBounds(part.base)
+    clipboard.set(s, {
+      source: { patch, box: original, path }, box, pad: frame?.pad,
+      original: changed ? undefined : { cut: s.cut, picture, layer: wholeLayer ? s.layer?.id : undefined }
+    })
     if (!changed) end(false)
     else set({ ...part })
   }

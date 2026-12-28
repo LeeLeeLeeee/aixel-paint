@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { motionFrames } from '../shared/model'
 import { ToolIcon } from './common/ToolIcon'
 import { inkBounds, layer } from './layers'
 import { canvas, message, type Session } from './session'
@@ -17,9 +18,10 @@ function Mini({ image }: { image: HTMLCanvasElement }) {
   return <canvas ref={ref} />
 }
 
-export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
+export function LayerPanel({ s, busy, preview }: { s: Session; busy: boolean; preview: (opacity: number) => void }) {
   const list = useRef<HTMLDivElement>(null)
-  const sliding = useRef(false)
+  const [sliding, slide] = useState<number>()
+  const [scope, applyTo] = useState<string>()
   const [notice, tell] = useState('')
   const [menu, open] = useState(false)
   useLayoutEffect(() => {
@@ -31,6 +33,9 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
   const items = s.stack ?? [{ ...s.doc.layers[0], image: s.target.image, id: s.cut, opacity: 100, clip: false }]
   const current = s.layer ?? items[0]
   const index = items.indexOf(current)
+  const group = current.group
+  const linked = group ? motionFrames(s.doc).filter(t => s.doc.stacks?.[t.id]?.some(l => l.group === group)) : []
+  const all = !!group && group === scope && linked.length > 1
   useLayoutEffect(() => {
     const el = list.current!
     const row = el.children[items.length - 1 - index] as HTMLElement
@@ -44,34 +49,49 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
     localStorage.setItem('layerNotice', '1')
   }, [!!s.doc.stacks])
   function change(op: 'duplicate' | 'add' | 'remove' | 'lock' | 'show' | 'move' | 'opacity', at = index, value = 0) {
-    if (!sliding.current) s.remember()
-    const stack = s.ensureStack(s.target)
-    const item = stack[at]
-    if (op === 'duplicate') {
-      const next = { ...item, id: crypto.randomUUID(), group: undefined, name: item.name.slice(0, 24) + ' 사본', locked: false }
-      stack.splice(at + 1, 0, next)
-      s.picked[s.cut] = next.id
+    const targets = all && at === index && ['show','move','remove','opacity'].includes(op) ? linked : [s.target]
+    if (op === 'remove' && targets.some(t => {
+      const stack = s.doc.stacks?.[t.id]
+      return stack?.length === 1 || (all && stack?.some(l => l.group === group && l.locked))
+    })) {
+      tell('잠긴 레이어나 마지막 한 겹은 삭제할 수 없습니다.')
+      return
     }
-    if (op === 'add') {
-      const { width, height } = s.picture
-      const next = layer(s.add(canvas(width, height)), '레이어 ' + (stack.length + 1))
-      stack.splice(at + 1, 0, next)
-      s.picked[s.cut] = next.id
+    const visible = !items[at].visible
+    s.remember()
+    for (const t of targets) {
+      const stack = s.ensureStack(t)
+      const i = t.id === s.cut ? at : stack.findIndex(l => l.group === group)
+      const item = stack[i]
+      if (op === 'duplicate' || op === 'add') {
+        const { width, height } = s.picture
+        const next = op === 'add'
+          ? layer(s.add(canvas(width, height)), '레이어 ' + (stack.length + 1))
+          : { ...item, id: crypto.randomUUID(), group: undefined, name: item.name.slice(0, 24) + ' 사본', locked: false }
+        stack.splice(i + 1, 0, next)
+        s.picked[t.id] = next.id
+      }
+      if (op === 'remove') {
+        stack.splice(i, 1)
+        s.picked[t.id] = stack[Math.max(0, i - 1)].id
+      }
+      if (op === 'lock') item.locked = !item.locked
+      if (op === 'show') item.visible = visible
+      if (op === 'move') {
+        if (!stack[i + value]) continue
+        stack.splice(i, 1)
+        stack.splice(i + value, 0, item)
+        s.picked[t.id] = item.id
+      }
+      if (op === 'opacity') item.opacity = value
+      if (op !== 'lock') s.refresh(t)
     }
-    if (op === 'remove') {
-      stack.splice(at, 1)
-      s.picked[s.cut] = stack[Math.max(0, at - 1)].id
-    }
-    if (op === 'lock') item.locked = !item.locked
-    if (op === 'show') item.visible = !item.visible
-    if (op === 'move') {
-      stack.splice(at, 1)
-      stack.splice(at + value, 0, item)
-      s.picked[s.cut] = item.id
-    }
-    if (op === 'opacity') item.opacity = value
-    if (op !== 'lock') s.refresh(s.target)
     s.changed()
+  }
+  function commitOpacity() {
+    if (sliding === undefined) return
+    change('opacity', index, sliding)
+    slide(undefined)
   }
   async function copy() {
     open(false)
@@ -100,6 +120,10 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
         {menu && <button className="layerCopy" disabled={!s.doc.stacks} title="옛 앱에서 열 수 있는 한 장짜리 사본" onClick={copy}>합친 사본 저장</button>}
       </div>
     </div>
+    {linked.length > 1 && <div className="row layerScope">
+      <button aria-pressed={!all} onClick={() => applyTo(undefined)}>이 컷만</button>
+      <button aria-pressed={all} onClick={() => applyTo(group)}>모든 컷 ({linked.length})</button>
+    </div>}
     <div className="layerList" ref={list}>
       {items.map((item, i) =>
         <div className={'row' + (index === i ? ' active' : '')} key={item.id}>
@@ -107,9 +131,9 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
             <ToolIcon name={item.visible ? 'eye' : 'eye_off'} />
           </button>
           <button className="layerPick" onClick={() => { s.picked[s.cut] = item.id; s.notify() }}>
-            <Mini image={s.image(item.image)!} />{item.name}
+            <Mini image={s.image(item.image)!} />{item.group && <span title="여러 컷에 붙인 그림">∞</span>}{item.name}
           </button>
-          <small>{item.opacity}%</small>
+          <small>{index === i ? sliding ?? item.opacity : item.opacity}%</small>
           <button title={item.locked ? '잠금 해제' : '잠금'} onClick={() => change('lock', i)}>
             <ToolIcon name={item.locked ? 'lock' : 'unlock'} />
           </button>
@@ -117,11 +141,13 @@ export function LayerPanel({ s, busy }: { s: Session; busy: boolean }) {
       ).reverse()}
     </div>
     <div className="row">
-      <label>불투명도<input type="range" min="0" max="100" value={current.opacity}
+      <label>불투명도<input type="range" min="0" max="100" value={sliding ?? current.opacity}
         onChange={e => {
-          change('opacity', index, e.currentTarget.valueAsNumber)
-          sliding.current = e.currentTarget.matches(':active')
-        }} onPointerUp={() => sliding.current = false} onPointerCancel={() => sliding.current = false} onBlur={() => sliding.current = false} /></label>
+          const value = e.currentTarget.valueAsNumber
+          if (!e.currentTarget.matches(':active')) return change('opacity', index, value)
+          slide(value)
+          preview(value)
+        }} onPointerUp={commitOpacity} onPointerCancel={commitOpacity} onBlur={commitOpacity} /></label>
     </div>
     {notice && <small role="status" onClick={() => tell('')}>{notice}</small>}
   </div>

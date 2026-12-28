@@ -115,3 +115,5 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .drawEditor .layerPanel{display:flex;flex-direction:column;min-height:118px;flex:1}
 .drawEditor .layerList{flex:1;min-height:36px}
 .layerPanel small[role=status]{bottom:32px;pointer-events:none}
+.layerScope button{flex:1}
+.layerScope button[aria-pressed=true],.layerPick span{background:var(--selected);color:var(--accent)}
