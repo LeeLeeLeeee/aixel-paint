@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'nod
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
-import { joinStrip } from '../src/core/landscape'
+import { filledStrip, joinStrip } from '../src/core/landscape'
 import { part, type Painting } from '../src/shared/model'
 
 function fixture(alpha = 255) {
@@ -308,4 +308,17 @@ it('uses only the centre strip, meeting the source on matching paint', () => {
   joinStrip(base, patch, w)
   for (let y = 0; y < 5; y++)
     for (let x = 0; x < w; x++) expect(base[4 * (y * w + x)]).toBe(x > 39 + y && x < 54 + y ? 255 : 0)
+})
+it('notices a join answer that fills the clear air behind a layer', () => {
+  const w = 100,
+    trees = new Uint8ClampedArray(w * 4 * 5),
+    answer = trees.slice().fill(255)
+  for (let i = 3; i < 4 * w; i += 4) trees[i] = 255
+  expect(filledStrip(trees, answer, w)).toBe(true)
+  // Clear pixels outside the strip do not reach the picture.
+  answer.fill(0, 0, 4 * 30)
+  expect(filledStrip(trees, answer, w)).toBe(true)
+  answer[4 * (3 * w + 50) + 3] = 5
+  expect(filledStrip(trees, answer, w)).toBe(false)
+  expect(filledStrip(trees.slice().fill(255), trees.slice().fill(255), w)).toBe(false)
 })

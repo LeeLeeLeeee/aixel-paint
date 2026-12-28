@@ -11,6 +11,18 @@ export function wash(data: Uint8ClampedArray | Uint8Array, amount: number) {
   }
 }
 
+// The strip between the cuts must stay see-through where the layer was. Faint haze still counts as clear.
+export function filledStrip(base: Uint8ClampedArray, edit: Uint8ClampedArray, w: number) {
+  const clear = (data: Uint8ClampedArray) => {
+    for (let i = 3; i < data.length; i += 4) {
+      const x = ((i - 3) / 4) % w
+      if (x >= 0.38 * w && x < 0.62 * w && data[i] <= 8) return true
+    }
+    return false
+  }
+  return clear(base) && !clear(edit)
+}
+
 // Select a continuous cut through matching paint on either side of the join.
 // Compare premultiplied colours so invisible RGB never steers the cut.
 export function joinStrip(base: Uint8ClampedArray, edit: Uint8ClampedArray, w: number, toEnd = false) {

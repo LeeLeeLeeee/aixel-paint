@@ -196,7 +196,8 @@ export class Session {
   }
   changed() {
     const used = imagesOf(this.doc)
-    for (const key of Object.keys(this.images)) if (!used.has(key)) delete this.images[key]
+    // A save may still be encoding the old table, so leave that one whole.
+    this.images = Object.fromEntries(Object.entries(this.images).filter(([key]) => used.has(key)))
     // Quick strokes keep pushing the timer back, so save at least every two seconds.
     if (!this.pending) this.since = Date.now()
     this.pending = true

@@ -515,8 +515,8 @@ function Timeline({
           )}
           {!!cropped.length && (
             <p className="warn">
-              {cropped.map((i) => names[i]).join(', ')} 그림이 칸 끝에서 잘렸습니다. 컷을 고치거나 점프를 다시
-              그려 주세요.
+              {cropped.map((i) => i + 1 + '번째 ' + namesForMotion[i]).join(', ')} 그림이 칸 끝에서 잘렸습니다. 컷을
+              고치거나 {label}를 다시 그려 주세요.
             </p>
           )}
           {ground && <p className="warn">준비와 착지의 발이 어긋납니다. 발 위치를 맞춰 주세요.</p>}

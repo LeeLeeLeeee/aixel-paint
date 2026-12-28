@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { part, names, type Book, type Profile, type Part } from '../shared/model'
 import { clearDraftHaze } from '../core/pixels'
-import { joinStrip, wash } from '../core/landscape'
+import { filledStrip, joinStrip, wash } from '../core/landscape'
 import { Session, canvas, decode, png, message } from './session'
 import { Running } from './Running'
 import { History } from './History'
@@ -21,13 +21,18 @@ export function landscape(game?: Profile) {
   s.changed()
   return s
 }
+// Moving one slider must not wash the other layers again.
+const washed = new WeakMap<HTMLCanvasElement, { amount: number; copy: HTMLCanvasElement }>()
 function soften(c: HTMLCanvasElement, amount: number) {
   if (!amount) return c
+  const last = washed.get(c)
+  if (last?.amount === amount) return last.copy
   const copy = canvas(c.width, c.height, c),
     ctx = copy.getContext('2d')!
   const pix = ctx.getImageData(0, 0, c.width, c.height)
   wash(pix.data, amount)
   ctx.putImageData(pix, 0, 0)
+  washed.set(c, { amount, copy })
   return copy
 }
 async function connect(src: HTMLCanvasElement, part: Part) {
@@ -64,9 +69,14 @@ async function fit(bytes: Uint8Array, part: Part, w: number, h: number, source?:
     { width, height } = src
   const pixels = ctx.getImageData(0, 0, width, height)
   if (source) {
-    const edited = canvas(width, height, await decode(bytes))
+    const answer = await decode(bytes)
+    if (Math.abs(answer.width / answer.height / (width / height) - 1) > 0.04)
+      throw Error('이어 그린 그림의 비율이 원래 그림과 다릅니다. 양 끝을 다시 이어 주세요.')
+    const edited = canvas(width, height, answer)
       .getContext('2d')!
       .getImageData(0, 0, width, height)
+    if (part !== 'sky' && filledStrip(pixels.data, edited.data, width))
+      throw Error('이어 그린 자리의 바탕이 투명하지 않습니다. 양 끝을 다시 이어 주세요.')
     joinStrip(pixels.data, edited.data, width)
   }
   if (part !== 'sky') {
@@ -118,6 +128,7 @@ export function Background({
   const [x, move] = useState(0),
     [play, run] = useState(false)
   const stopped = useRef(false)
+  const slide = useRef<{ key: string; from: Session['past'][number] }>(null)
   const active = planes[pick]
   const done = planes.filter((p) => p.image).length
   const unjoined = planes.find((p) => p.speed && p.image && !p.joined)
@@ -161,7 +172,12 @@ export function Background({
     }
   }, [images, ref, hero, w, h, solo, x, pick, planes])
   function change(i: number, patch: Partial<typeof active>, picture?: HTMLCanvasElement) {
-    s.remember()
+    // One drag of a slider is one step back, however many values it passes.
+    const key = picture ? '' : i + Object.keys(patch)[0]
+    if (!key || slide.current?.key !== key || slide.current.from !== s.past.at(-1)) {
+      s.remember()
+      slide.current = { key, from: s.past.at(-1)! }
+    }
     if (picture) patch.image = s.add(picture)
     scene.planes = scene.planes.with(i, { ...scene.planes[i], ...patch })
     if (picture || patch.wash !== undefined) {
@@ -335,6 +351,8 @@ export function Background({
         <input
           type="range"
           aria-label="이동 속도"
+          onPointerUp={() => (slide.current = null)}
+          onBlur={() => (slide.current = null)}
           disabled={!!busy || active.part === 'sky'}
           value={Math.round(active.speed * 100)}
           onChange={(e) => change(pick, { speed: +e.target.value / 100 })}
@@ -347,6 +365,8 @@ export function Background({
         <input
           type="range"
           aria-label="대비 낮추기"
+          onPointerUp={() => (slide.current = null)}
+          onBlur={() => (slide.current = null)}
           disabled={!!busy}
           value={active.wash}
           max={80}
