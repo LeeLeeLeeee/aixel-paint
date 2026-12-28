@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, type PointerEvent } from 'react'
 import type { Book, Profile } from '../shared/model'
 import { piece, labels, sliced, guideKey, type Piece, type Batch } from '../shared/ui'
-import { barInset, guides, matchTail, splitUi, uneven } from '../core/ui'
+import { barInset, fillChoice, middleScale, guides, matchTail, splitUi, uneven } from '../core/ui'
 import { canvas, decode, message, png, Session } from './session'
 import { History } from './History'
 import { Running } from './Running'
@@ -48,7 +48,10 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
       </div>
     )
   const edges = inset ? kit.inset : part.slice
-  const [x, y] = inset ? [-1, -1] : uneven(key, pixels(c), edges)
+  const data = pixels(c)
+  const seam = inset ? [-1, -1] : uneven(key, data, edges)
+  const [x, y] = seam
+  const choice = fillChoice(key, data, part.slice, seam)
   const max = Math.min(207 / c.width, 129 / c.height)
   function move(e: PointerEvent<HTMLButtonElement>, i: number) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
@@ -68,7 +71,13 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
   return (
     <>
       <div className="slice">
-        <div style={{ width: c.width * max, height: c.height * max, position: 'relative' }}>
+        <div
+          style={{
+            width: c.width * max,
+            height: c.height * max,
+            position: 'relative'
+          }}
+        >
           <Picture source={c} />
           {edges.map((v, i) => (
             <button
@@ -91,23 +100,51 @@ function Lines({ s, inset }: { s: Session; inset: boolean }) {
       <div className="row">
         <small className={x >= 0 || y >= 0 ? 'warn' : ''}>
           {x >= 0 || y >= 0
-            ? '빨간 곳에서 선이 어긋납니다'
+            ? part.stretch
+              ? '선의 턱을 줄이려 늘였습니다'
+              : '빨간 곳에서 선이 어긋납니다'
             : inset
               ? '채울 범위를 끌어 맞춥니다'
-              : '점선 사이만 반복합니다'}
+              : choice.stretch === !!part.stretch
+                ? choice.reason
+                : choice.stretch
+                  ? '늘이면 이음새가 줄어듭니다'
+                  : '되풀이해도 잘 맞습니다'}
         </small>
         <i />
         <button
           onClick={() => {
             s.remember()
-            if (inset) kit.inset = barInset(pixels(c))
-            else part.slice = guides(key, pixels(c))
+            if (inset) kit.inset = barInset(data)
+            else {
+              part.slice = guides(key, data)
+              part.stretch = fillChoice(key, data, part.slice).stretch
+            }
             s.changed()
           }}
         >
           자동
         </button>
       </div>
+      {!inset && (
+        <nav>
+          {['되풀이', '늘이기'].map((label, i) => (
+            <button
+              key={label}
+              aria-pressed={!!part.stretch === !!i}
+              className={!!part.stretch === !!i ? 'on' : ''}
+              onClick={() => {
+                if (!!part.stretch === !!i) return
+                s.remember()
+                part.stretch = !!i
+                s.changed()
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
     </>
   )
 }
@@ -169,6 +206,13 @@ export function UiKit({
     [s, s.get(), scene, dark, share, width, speech, zoom]
   )
   const handle = boxes.find((b) => b.key === key && sizes[key])
+  const layout = kit.parts[guideKey(k)]
+  const target = boxes.find((b) => b.key === key)
+  const [left, top, right, padBottom] = k === 'bar-fill' ? kit.inset : [0, 0, 0, 0]
+  const scale =
+    layout?.stretch && target
+      ? middleScale(k, layout.slice, target.w - left - right, target.h - top - padBottom)
+      : 1
   function select(next: Piece, target = sceneFor(next)) {
     s.uiKey = next
     show(target)
@@ -192,7 +236,8 @@ export function UiKit({
     s.remember()
     for (const { name, width, height, data, slice } of results) {
       const image = s.add(fromPixels(width, height, data))
-      kit.parts[name] = { id: crypto.randomUUID(), image, slice }
+      const stretch = sliced(name) && guideKey(name) === name && fillChoice(name, data, slice).stretch
+      kit.parts[name] = { id: crypto.randomUUID(), image, slice, stretch }
       if (name === 'bar-frame') kit.inset = barInset(data)
     }
     if (batch !== 'all') select(batch)
@@ -297,7 +342,9 @@ export function UiKit({
         />
         <hr />
         <h3>
-          {s.doc.game?.name || '게임 장면'}
+          <span className="sceneName" title={s.doc.game?.name}>
+            {s.doc.game?.name || '게임 장면'}
+          </span>
           <i />
           <label className="load">
             장면 바꾸기
@@ -374,7 +421,10 @@ export function UiKit({
             <button
               className="pull"
               aria-label="너비 조절"
-              style={{ left: (handle.x + handle.w) / 16 + '%', top: (handle.y + handle.h / 2) / 9 + '%' }}
+              style={{
+                left: (handle.x + handle.w) / 16 + '%',
+                top: (handle.y + handle.h / 2) / 9 + '%'
+              }}
               onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
               onPointerMove={drag}
             >
@@ -391,12 +441,14 @@ export function UiKit({
               {error} ×
             </button>
           ) : (
-            <small>
-              {preview
-                ? '게임에 보이는 모양 · 조절선 숨김'
-                : handle
-                  ? '↔ 오른쪽 손잡이를 끌어 너비를 바꿔 보세요.'
-                  : '그림을 눌러 바꿀 곳을 고르세요.'}
+            <small className={scale > 16 ? 'warn' : ''}>
+              {scale > 16
+                ? '점선 사이가 ' + scale.toFixed(1) + '배로 늘어나 테두리 무늬가 흐려질 수 있습니다'
+                : preview
+                  ? '게임에 보이는 모양 · 조절선 숨김'
+                  : handle
+                    ? '↔ 오른쪽 손잡이를 끌어 너비를 바꿔 보세요.'
+                    : '그림을 눌러 바꿀 곳을 고르세요.'}
             </small>
           )}
           <i />

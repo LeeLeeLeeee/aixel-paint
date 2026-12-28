@@ -11,14 +11,20 @@ export function sceneFor(key: Piece): Scene {
 }
 export const pixels = (c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
 
-// Copy at source resolution. Only the last repeat is clipped, even for a 1% bar.
-function cuts(n: number, start: number, end: number, size: number) {
+// The corners are always copied 1:1. A short target clips the last corner.
+export function cuts(n: number, start: number, end: number, size: number, stretch = false) {
   const a = Math.min(size, start),
     b = Math.min(end, size - a)
-  const list = [[0, 0, a]]
-  const step = n - start - end
-  for (let i = a; i < size - b; i += step) list.push([start, i, Math.min(step, size - b - i)])
-  list.push([n - b, size - b, b])
+  const list = [[0, 0, a, a]]
+  const step = n - start - end,
+    length = size - a - b
+  if (stretch && length > 0) list.push([start, a, step, length])
+  else
+    for (let i = a; i < size - b; i += step) {
+      const part = Math.min(step, size - b - i)
+      list.push([start, i, part, part])
+    }
+  list.push([n - b, size - b, b, b])
   return list.filter((r) => r[2] > 0)
 }
 export function ink(c: HTMLCanvasElement, [l, t, r, b]: Slice) {
@@ -77,9 +83,10 @@ export function uiScene(
     if (k !== 'bar-fill') boxes.push({ key: k, x, y, w, h })
     const slice = border(k),
       [l, t, r, b] = slice
-    const rows = cuts(src.height, t, b, h)
-    for (const [sx, dx, a] of cuts(src.width, l, r, w))
-      for (const [sy, dy, bh] of rows) g.drawImage(src, sx, sy, a, bh, x + dx, y + dy, a, bh)
+    const stretch = kit.parts[guideKey(k)]?.stretch
+    const rows = cuts(src.height, t, b, h, stretch)
+    for (const [sx, dx, a, dw] of cuts(src.width, l, r, w, stretch))
+      for (const [sy, dy, bh, dh] of rows) g.drawImage(src, sx, sy, a, bh, x + dx, y + dy, dw, dh)
     if (title) text(title, x + w / 2, y + h / 2, ink(src, slice))
   }
   if (scene === '플레이' || scene === '대화') {

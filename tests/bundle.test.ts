@@ -131,7 +131,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 8, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 9, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -575,7 +575,6 @@ it('opens a v7 kit and sends twelve smooth UI pictures without the preview scene
   expect(saved.schemaVersion).toBe(7)
   expect(readWork(saved).ui).toEqual(doc.ui)
   work.send(doc.revision)
-  work.close()
   const asset = JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8'))
   expect(asset).toMatchObject({
     kind: 'ui',
@@ -586,6 +585,22 @@ it('opens a v7 kit and sends twelve smooth UI pictures without the preview scene
       bar: { inset: doc.ui.inset }
     }
   })
+  expect(asset.parts.window.stretch).toBeUndefined()
+  doc.ui.parts.window!.stretch = true
+  doc.ui.parts['button-normal']!.stretch = true
+  doc.ui.parts['bar-fill']!.stretch = true
+  doc.revision = work.save(doc, {}, bytes)
+  const updated = JSON.parse(readFileSync(join(work.dir, 'work.json'), 'utf8'))
+  expect(updated.schemaVersion).toBe(8)
+  expect(readWork(updated).ui).toEqual(doc.ui)
+  work.send(doc.revision)
+  work.close()
+  const { parts } = JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8'))
+  expect(parts.window.stretch).toBe(true)
+  expect(parts.button.stretch).toBe(true)
+  expect(parts.bar.fill.stretch).toBe(true)
+  expect(parts.bar.frame.stretch).toBeUndefined()
+  expect(parts.dialog.stretch).toBeUndefined()
   const manifest = JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8'))
   expect(Object.keys(manifest.files).sort()).toEqual(
     ['asset.json', ...piece.options.map((name) => name + '.png')].sort()

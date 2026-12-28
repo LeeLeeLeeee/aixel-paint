@@ -1,5 +1,6 @@
 import { it, expect } from 'vitest'
-import { barClip, splitUi, tailGap, matchTail, guides, uneven } from '../src/core/ui'
+import { cuts } from '../src/renderer/uiScene'
+import { fillChoice, middleScale, barClip, splitUi, tailGap, matchTail, guides, uneven } from '../src/core/ui'
 import { piece, dimensions, type Piece } from '../src/shared/ui'
 
 function solid(key: Piece) {
@@ -31,6 +32,7 @@ it('avoids a one-pixel step even at a partial repeat, flags a manual cut through
   const slice = guides('bubble', data)
   expect(uneven('bubble', data, slice)).toEqual([-1, -1])
   expect(uneven('bubble', data, [40, 40, 40, 20])[1]).toBe(116)
+  expect(fillChoice('bubble', data, [40, 40, 40, 20]).stretch).toBe(true)
 })
 
 it('cuts three columns by shape, leaves the source intact and rejects a merged sheet', () => {
@@ -52,4 +54,34 @@ it('cuts three columns by shape, leaves the source intact and rejects a merged s
   data.fill(255)
   expect(() => splitUi(source, 'all')).toThrow('그림 수')
   expect(splitUi(source, 'heart-empty')).toHaveLength(1)
+})
+
+it('stretches a gradient, repeats flat paper with textured trim and ignores transparent RGB', () => {
+  const data = solid('window')
+  for (let x = 0; x < 288; x++) data[4 * x] = x % 32
+  expect(fillChoice('window', data, [124, 112, 52, 76]).stretch).toBe(false)
+  for (let i = 0; i < data.length; i += 4) data[i] = Math.floor(i / 4 / 288 / 4)
+  expect(fillChoice('window', data, [132, 116, 116, 96]).stretch).toBe(true)
+  for (let i = 3; i < data.length; i += 4) data[i] = 0
+  expect(fillChoice('window', data, [132, 116, 116, 96]).stretch).toBe(false)
+  expect(middleScale('window', [132, 116, 116, 96], 864, 684)).toBe(15.4)
+})
+
+it('keeps the corners pixel for pixel in both modes and clips a short end', () => {
+  expect(cuts(10, 2, 3, 13)).toEqual([
+    [0, 0, 2, 2],
+    [2, 2, 5, 5],
+    [2, 7, 3, 3],
+    [7, 10, 3, 3]
+  ])
+  expect(cuts(10, 2, 3, 13, true)).toEqual([
+    [0, 0, 2, 2],
+    [2, 2, 5, 8],
+    [7, 10, 3, 3]
+  ])
+  for (const stretch of [false, true])
+    expect(cuts(10, 2, 3, 4, stretch)).toEqual([
+      [0, 0, 2, 2],
+      [8, 2, 2, 2]
+    ])
 })

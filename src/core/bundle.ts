@@ -257,7 +257,11 @@ function stageFiles(doc: Painting, src: Buffer) {
 function uiFiles(kit: Kit, pictures: Buffer[]) {
   const files: Record<string, Buffer> = {}
   const file = (key: Piece) => ({ file: key + '.png' })
-  const box = (key: Piece) => ({ ...file(key), slice: kit.parts[key]!.slice })
+  const layout = (key: Piece) => {
+    const { slice, stretch } = kit.parts[key]!
+    return stretch ? { slice, stretch } : { slice }
+  }
+  const box = (key: Piece) => ({ ...file(key), ...layout(key) })
   for (const [i, key] of piece.options.entries()) {
     const png = pictures[i],
       [w, h] = dimensions[key]
@@ -276,7 +280,7 @@ function uiFiles(kit: Kit, pictures: Buffer[]) {
       normal: file('button-normal'),
       hover: file('button-hover'),
       pressed: file('button-pressed'),
-      slice: kit.parts['button-normal']!.slice
+      ...layout('button-normal')
     }
   }
   files['asset.json'] = json({ version: 1, kind: 'ui', display: 'smooth', parts })

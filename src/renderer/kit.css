@@ -8,7 +8,7 @@
 .kit aside {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   padding: 14px 17px;
   min-height: 0;
 }
@@ -64,6 +64,7 @@
   white-space: normal;
 }
 .kit .load {
+  white-space: nowrap;
   color: #766b81;
   font-size: 13px;
   cursor: pointer;
@@ -238,4 +239,9 @@
   color: white;
   width: 18px;
   border-radius: 50%;
+}
+.kit .sceneName {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

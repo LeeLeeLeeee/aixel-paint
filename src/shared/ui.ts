@@ -59,7 +59,15 @@ export const ui = z
   .object({
     text: z.string().max(1200),
     reference: z.uuid().optional(),
-    parts: z.partialRecord(piece, z.object({ id: z.uuid(), image: z.uuid(), slice })),
+    parts: z.partialRecord(
+      piece,
+      z.object({
+        id: z.uuid(),
+        image: z.uuid(),
+        slice,
+        stretch: z.boolean().optional()
+      })
+    ),
     inset: slice
   })
   .refine(({ parts, inset }) => {

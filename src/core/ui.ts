@@ -1,7 +1,11 @@
 import { dimensions, pieces, sliced, type Piece, type Slice, type Batch } from '../shared/ui'
 import { area } from './resize'
 
-type Pixels = { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
+type Pixels = {
+  width: number
+  height: number
+  data: Uint8Array | Uint8ClampedArray
+}
 
 // Pieces can drift past a grid line. Follow each opaque shape, then sort rows.
 function shapes({ data, width: w, height: h }: Pixels, count: number) {
@@ -216,4 +220,46 @@ export function tailGap(body: Uint8ClampedArray, tail: Uint8ClampedArray, bottom
     gap = Math.min(gap, h - bottom + y - last - 1)
   }
   return Math.max(0, gap)
+}
+
+// A seam crosses the whole image. Compare the inner colours separately so
+// patterned borders don't hide a slow gradient or force flat paper to stretch.
+export function fillChoice(
+  key: Piece,
+  data: Uint8ClampedArray,
+  slice: Slice,
+  seam = uneven(key, data, slice)
+) {
+  const [w, h] = dimensions[key]
+  let center = 0,
+    edge = 0
+  for (const axis of [0, 1]) {
+    const length = axis ? h : w,
+      span = axis ? w : h
+    const first = slice[axis],
+      last = length - slice[axis + 2] - 1
+    const sum = [0, 0],
+      count = [0, 0]
+    for (let v = 0; v < span; v++) {
+      const i = 4 * (axis ? first * w + v : v * w + first),
+        j = 4 * (axis ? last * w + v : v * w + last)
+      const band = v < slice[1 - axis] || v >= span - slice[3 - axis] ? 1 : 0
+      let delta = Math.abs(data[i + 3] - data[j + 3])
+      for (let c = 0; c < 3; c++)
+        delta = Math.max(delta, Math.abs(data[i + c] * data[i + 3] - data[j + c] * data[j + 3]) / 255)
+      sum[band] += delta
+      count[band]++
+    }
+    center = Math.max(center, sum[0] / count[0])
+    edge = Math.max(edge, sum[1] / (count[1] || 1))
+  }
+  if (center >= 6) return { stretch: true, reason: '안쪽 색이 변해 늘였습니다' }
+  if (seam.some((x) => x >= 0)) return { stretch: true, reason: '옆선에 턱이 생겨 늘였습니다' }
+  if (edge >= 7) return { stretch: true, reason: '테두리 색이 변해 늘였습니다' }
+  return { stretch: false, reason: '이음이 고르게 맞아 되풀이합니다' }
+}
+
+export function middleScale(key: Piece, [l, t, r, b]: Slice, w: number, h: number) {
+  const [width, height] = dimensions[key]
+  return Math.max((w - l - r) / (width - l - r), (h - t - b) / (height - t - b))
 }
