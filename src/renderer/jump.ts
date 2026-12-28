@@ -3,8 +3,11 @@ import { clearNeighbours, fitSwings, landmarks, timings, walkMark, walkSteps } f
 import { sharedShift, upright } from '../core/standing'
 import { clearDraftHaze } from '../core/pixels'
 
-import type { MotionData } from '../shared/model'
+import type { MotionData, Padding, Painting } from '../shared/model'
 export type Sheet = { motion: MotionData; frames: HTMLCanvasElement[]; ground: [number, number] }
+export function originalPixels(c: HTMLCanvasElement, doc: Painting, pad?: Padding) {
+  return c.getContext('2d')!.getImageData(pad?.left ?? 0, pad?.top ?? 0, doc.width, doc.height).data
+}
 export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
   const source = await decode(bytes)
   const kind = s.active,
@@ -38,8 +41,8 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
     pen.drawImage(tile, (w - span) / 2, (h - span) / 2, span, span)
     return c
   })
-  const measure = (c: HTMLCanvasElement, planted?: number) => {
-    const { data } = c.getContext('2d')!.getImageData(0, 0, w, h)
+  const measure = (c: HTMLCanvasElement, planted?: number, pad?: Padding) => {
+    const data = originalPixels(c, s.doc, pad)
     const mark = landmarks(data, w, h, outputWidth, outputHeight, planted)
     if (!mark) throw Error('빈 그림이 있습니다. 기준 그림과 각 컷을 확인해 주세요.')
     return mark
@@ -50,18 +53,18 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
   const old = s.motion,
     ground = s.doc.ground ?? standing(measure(s.base))
   const stands = kind === 'attack' || kind === 'hit'
-  const walked = (cuts: HTMLCanvasElement[]) =>
+  const walked = (cuts: HTMLCanvasElement[], prior?: MotionData) =>
     walkSteps(
-      cuts.map((c) =>
-        walkMark(c.getContext('2d')!.getImageData(0, 0, w, h).data, w, h, outputWidth, outputHeight)
+      cuts.map((c, i) =>
+        walkMark(originalPixels(c, s.doc, prior?.frames[i].pad), w, h, outputWidth, outputHeight)
       ),
       outputWidth
     )
-  const placed = (cuts: HTMLCanvasElement[]) => {
+  const placed = (cuts: HTMLCanvasElement[], prior?: MotionData) => {
     let planted: number | undefined,
       offset = 0
     return cuts.map((c, i) => {
-      const mark = measure(c, planted)
+      const mark = measure(c, planted, prior?.frames[i].pad)
       const foot = !stands && upright[kind].includes(i) ? standing(mark) : mark.foot
       // Track one sole, keeping the initial distance from that sole to the stance midpoint.
       if (stands && i === 0) offset = (mark.stance ?? foot[0]) - foot[0]
@@ -76,7 +79,7 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
     if (!old) return
     let before: [number, number][]
     try {
-      before = walk ? walked(s.frames).map((f) => f.foot) : placed(s.frames)
+      before = walk ? walked(s.frames, old).map((f) => f.foot) : placed(s.frames, old)
     } catch {
       return // An erased cut has no foot to compare.
     }

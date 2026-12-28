@@ -1,3 +1,6 @@
+import { edges } from '../core/repair'
+import { repair } from './repair'
+import type { ArtResult } from '../shared/model'
 import { useBatch } from './Batch'
 import { memo, useEffect, useRef, useMemo, useState } from 'react'
 import { Picture, Icon } from './Draw'
@@ -5,7 +8,7 @@ import { History } from './History'
 import { Running } from './Running'
 import { canvas, message, png, type Session } from './session'
 import { motionKind, motionNames } from '../shared/model'
-import { readSheet, type Sheet } from './jump'
+import { originalPixels, readSheet, type Sheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
 import { silhouette, standingHeight, alignment as align, upright } from '../core/standing'
 import './motion.css'
@@ -242,7 +245,7 @@ function Timeline({
   check,
   edit,
   hold,
-  disabled,
+  disabled: drawing,
   request
 }: Props & {
   propose: (sheet: Sheet) => void
@@ -279,6 +282,8 @@ function Timeline({
   const mark = useRef<{ x: number; y: number; pos: [number, number]; ratio: number }>(null)
   const [work, working] = useState(false)
   const batch = useBatch(s, hold, propose)
+  const [repairing, repairingNow] = useState(false)
+  const stopRepair = useRef(false)
   const game = check || !work
   const [previous, keep] = useState<number[]>([])
   const offered = proposal?.motion.frames.flatMap((f, i) => (f.image === j.frames[i].image ? [] : [i])) ?? []
@@ -358,8 +363,15 @@ function Timeline({
       wait(false)
     }
   }
+  const disabled = drawing || repairing
   const scale = j.scale / 100
   const screen = d.game?.screenHeight ?? 1080
+  function position(i: number, floor = 0) {
+    const { foot, pad } = frames[i]
+    const x = ((foot[0] * d.width) / w + (pad?.left ?? 0)) / images[i].width
+    const y = ((foot[1] * d.height) / h + (pad?.top ?? 0)) / images[i].height
+    return 'translate(' + -100 * x + '%,' + 100 * (floor - y) + '%)'
+  }
   const stamp = (i: number, cls: string) => {
     if (walk) i = (i + frames.length) % frames.length
     const frame = frames[i]
@@ -368,10 +380,13 @@ function Timeline({
       <div
         key={i}
         className={'pose ' + cls}
-        style={{
-          transform: 'translate(' + (-100 * frame.foot[0]) / w + '%,' + (-100 * frame.foot[1]) / h + '%)',
-          aspectRatio: w + '/' + h
-        }}
+        style={
+          {
+            transform: position(i),
+            '--size': (scale * images[i].height) / d.height,
+            aspectRatio: images[i].width + '/' + images[i].height
+          } as React.CSSProperties
+        }
       >
         <Image source={images[i]} height={560} />
       </div>
@@ -383,28 +398,66 @@ function Timeline({
     () =>
       !jump
         ? []
-        : images.map((c) =>
-            landmarks(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, w, h)
-          ),
+        : images.map((c, i) => landmarks(originalPixels(c, d, frames[i].pad), d.width, d.height, w, h)),
     [imageIds, w, h, jump]
   )
   const { ground, air } = 'airMs' in j ? misalignment(j, marks, w, h) : { ground: false, air: [] }
+  const [ignored, ignore] = useState<string[]>([])
   const cropped = useMemo(
     () =>
-      images.flatMap((c, i) =>
-        clipped(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height) ? [i] : []
-      ),
+      images.flatMap((c, i) => {
+        const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+        const cut = frames[i].pad
+          ? Object.values(edges(data, c.width, c.height)).some(Boolean)
+          : clipped(data, c.width, c.height)
+        return cut ? [i] : []
+      }),
     [imageIds]
-  )
+  ).filter((i) => !ignored.includes(frames[i].image))
+  const pair = useMemo(() => {
+    if (!proposal) return
+    const pics = [s.frames[index], proposal.frames[index]]
+    const pivots = [j.frames[index], proposal.motion.frames[index]].map((f) => ({
+      x: Math.round((f.foot[0] * d.width) / w) + (f.pad?.left ?? 0),
+      y: Math.round((f.foot[1] * d.height) / h) + (f.pad?.top ?? 0)
+    }))
+    const x = Math.max(...pivots.map((a) => a.x)),
+      y = Math.max(...pivots.map((a) => a.y))
+    const width = x + Math.max(...pics.map((c, i) => c.width - pivots[i].x))
+    const height = y + Math.max(...pics.map((c, i) => c.height - pivots[i].y))
+    return pics.map((c, i) => {
+      if (c.width === width && c.height === height) return c
+      const out = canvas(width, height)
+      out.getContext('2d')!.drawImage(c, x - pivots[i].x, y - pivots[i].y)
+      return out
+    })
+  }, [proposal, index])
+  const broken = cropped.includes(index) ? index : cropped[0]
+  async function extend(archive?: ArtResult) {
+    pick(broken)
+    stopRepair.current = false
+    hold(true)
+    repairingNow(true)
+    fail('')
+    try {
+      const sheet = await repair(s, broken, () => stopRepair.current, archive)
+      propose(sheet)
+    } catch (e) {
+      fail(message(e))
+      hold(false)
+    } finally {
+      repairingNow(false)
+    }
+  }
   const measurements = useMemo(() => {
     if (check || proposal || jump) return
-    const measure = (c: HTMLCanvasElement) => {
-      const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
-      return { shape: silhouette(data, c.width, h), mark: landmarks(data, c.width, c.height, w, h) }
+    const measure = (c: HTMLCanvasElement, i?: number) => {
+      const data = originalPixels(c, d, i === undefined ? undefined : frames[i].pad)
+      return { shape: silhouette(data, d.width, h), mark: landmarks(data, d.width, d.height, w, h) }
     }
     return {
       base: measure(s.base),
-      poses: images.map((c, i) => (upright[j.kind].includes(i) ? measure(c) : undefined))
+      poses: images.map((c, i) => (upright[j.kind].includes(i) ? measure(c, i) : undefined))
     }
   }, [check, proposal, j.kind, imageIds, s.base, h, w])
   const fit =
@@ -413,24 +466,17 @@ function Timeline({
   const alignment =
     measurements?.base.mark &&
     d.ground &&
-    align(
-      d.motions,
-      j,
-      w,
-      measurements.base.shape.height,
-      d.ground[0],
-      measurements.base.mark,
-      (m, i) => {
-        if (m.kind === j.kind) return measurements.poses[i]?.mark?.body
-        const c = s.image(m.frames[i].image)!
-        if (!bodies.has(c)) {
-          const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
-          bodies.set(c, landmarks(data, c.width, c.height, w, h)?.body)
-        }
-        return bodies.get(c)
+    align(d.motions, j, w, measurements.base.shape.height, d.ground[0], measurements.base.mark, (m, i) => {
+      if (m.kind === j.kind) return measurements.poses[i]?.mark?.body
+      const c = s.image(m.frames[i].image)!
+      if (!bodies.has(c)) {
+        const data = originalPixels(c, d, m.frames[i].pad)
+        bodies.set(c, landmarks(data, d.width, d.height, w, h)?.body)
       }
-    )
+      return bodies.get(c)
+    })
   const target = d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정 · 공용 보관함'
+  const panel = repairing ? <Running onStop={() => { stopRepair.current = true }} /> : batch.panel
   const clock =
     j.kind !== 'jump' && j.kind !== 'walk' ? (
       <>
@@ -549,8 +595,8 @@ function Timeline({
           <div className="forest">
             <div
               style={{
-                height: size * scale + '%',
-                transform: 'translate(' + (-f.foot[0] / w) * 100 + '%,' + (1 - f.foot[1] / h) * 100 + '%)'
+                height: (size * scale * pic.height) / d.height + '%',
+                transform: position(index, 1)
               }}
             >
               <Image source={pic} height={100} />
@@ -564,7 +610,7 @@ function Timeline({
           {!check && !batch.active && !proposal && (
             <>
               <hr />
-              <div inert={playing} className="makeJump">
+              <div inert={playing || repairing} className="makeJump">
                 <button className="hot" disabled={disabled} onClick={batch.start}>
                   여러 컷 고치기
                 </button>
@@ -592,7 +638,7 @@ function Timeline({
                       )
                     }
                   >
-                    <Image source={next ? proposal.frames[index] : s.frames[index]} height={520} />
+                    <Image source={pair![Number(next)]} height={520} />
                     <b>
                       {accept(index) === next ? '✓ ' : ''}
                       {next ? '새 그림' : '이전 그림'}
@@ -637,7 +683,12 @@ function Timeline({
                   aria-label="발 위치 옮기기"
                   onPointerDown={(e) => {
                     const box = e.currentTarget.parentElement!.querySelector('.now')!.getBoundingClientRect()
-                    mark.current = { x: e.clientX, y: e.clientY, pos: f.foot, ratio: w / box.width }
+                    mark.current = {
+                      x: e.clientX,
+                      y: e.clientY,
+                      pos: f.foot,
+                      ratio: (w * pic.width) / d.width / box.width
+                    }
                     e.currentTarget.setPointerCapture(e.pointerId)
                   }}
                   onPointerMove={(e) => {
@@ -661,9 +712,9 @@ function Timeline({
           ))}
         <aside
           className={batch.active ? 'pickPanel batchPanel' : proposal ? 'pickPanel' : ''}
-          inert={disabled || sending}
+          inert={(disabled && !repairing) || sending}
         >
-          {batch.panel ??
+          {panel ??
             (proposal ? (
               <>
                 <h3>컷마다 그림 고르기</h3>
@@ -827,10 +878,28 @@ function Timeline({
               </>
             ))}
           {!batch.active && !!cropped.length && (
-            <p className="warn">
-              {cropped.map((i) => i + 1 + '번째 ' + namesForMotion[i]).join(', ')} 그림이 칸 끝에서
-              잘렸습니다. 컷을 고치거나 {label}{j.kind === 'attack' ? '을' : '를'} 다시 그려 주세요.
-            </p>
+            <div className="warn">
+              {cropped.map((i) => i + 1 + '번째 ' + namesForMotion[i]).join(', ')} 그림이 칸 끝에 닿았습니다.
+              {!proposal && !check && !repairing && (
+                <>
+                  <button className="green" disabled={playing} onClick={() => void extend()}>
+                    {cropped.length > 1 && broken + 1 + '번째 · '}여백을 늘려 이어 그리기
+                  </button>
+                  <button disabled={playing} onClick={() => ignore([...ignored, frames[broken].image])}>
+                    이 컷은 그대로 두기
+                  </button>
+                  <History
+                    kind="edit"
+                    cut={j.id}
+                    repair={frames[broken].id}
+                    busy={disabled}
+                    load={(_, result) => extend(result)}
+                    fail={fail}
+                  />
+                  {error && <p role="alert">{error}</p>}
+                </>
+              )}
+            </div>
           )}
           {!batch.active && ground && (
             <p className="warn">준비와 착지의 발이 어긋납니다. 발 위치를 맞춰 주세요.</p>

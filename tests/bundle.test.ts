@@ -130,7 +130,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 6, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 7, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()
@@ -487,4 +487,52 @@ it('keeps combat cut ids when moving the strike, and exports only attack intents
   attack.strike = 6
   expect(() => work.save(doc, {}, bytes)).toThrow()
   work.close()
+})
+
+it('saves and reopens two extended cuts without moving any other cut relative to its feet', () => {
+  const { doc, work, root, bytes, dir } = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 2]
+  const frames = Array.from({ length: 6 }, () => ({
+    id: randomUUID(),
+    image: randomUUID(),
+    foot: [1, 2] as [number, number],
+    ms: 60
+  }))
+  doc.motions.push({ kind: 'hit', id: randomUUID(), scale: 100, frames })
+  doc.revision = work.save(doc, Object.fromEntries(frames.map((f) => [f.image, bytes])), bytes)
+  work.send(doc.revision)
+  const read = () => PNG.sync.read(readFileSync(join(dir, '맞기.png')))
+  const old = read()
+  const pictures: Record<string, Buffer> = {}
+  for (const i of [1, 3]) {
+    const left = i === 1 ? 3 : 0
+    const pic = new PNG({ width: 6 + left, height: 12 })
+    pic.data.fill(0)
+    PNG.bitblt(PNG.sync.read(bytes), pic, 0, 0, 6, 9, left, 3)
+    pic.data.fill(255, 4 * left, 4 * (left + 3))
+    const f = doc.motions[0].frames[i]
+    f.pad = { left, top: 3, bottom: 0, right: 0 }
+    f.image = randomUUID()
+    pictures[f.image] = PNG.sync.write(pic)
+  }
+  doc.revision = work.save(doc, pictures, bytes)
+  work.close()
+  const reopened = new Work(root, doc.id)
+  expect(reopened.open().doc).toEqual(doc)
+  reopened.send(doc.revision)
+  const after = read()
+  expect(JSON.parse(readFileSync(join(dir, 'asset.json'), 'utf8')).motions.맞기).toMatchObject({
+    directionGroundY: 3,
+    frameWidth: 4,
+    frameHeight: 4
+  })
+  for (let i = 0; i < 6; i++) {
+    const cell = new PNG({ width: 2, height: 3 })
+    PNG.bitblt(after, cell, 4 * i + 1, 1, 2, 3, 0, 0)
+    expect(cell.data.every((v) => v === 255)).toBe(true)
+    expect(after.data[4 * (4 * i + 1) + 3]).toBe(i === 1 || i === 3 ? 85 : 0)
+  }
+  expect(old.width).toBe(12)
+  reopened.close()
 })

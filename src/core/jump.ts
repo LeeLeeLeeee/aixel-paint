@@ -1,3 +1,4 @@
+import { edges } from './repair'
 import type { Jump } from '../shared/model'
 import { flood } from './pixels'
 
@@ -172,18 +173,7 @@ export function clearNeighbours(data: Uint8ClampedArray, width: number, columns:
 
 // Each pose came from a square cell in the middle of the frame. Ink on its edge continues outside.
 export function clipped(data: Uint8ClampedArray, w: number, h: number) {
-  const span = Math.min(w, h),
-    l = Math.floor((w - span) / 2),
-    t = Math.floor((h - span) / 2)
-  const sides = [0, 0, 0, 0]
-  const ink = (x: number, y: number) => +(data[4 * (y * w + x) + 3] > 64)
-  for (let i = 0; i < span; i++) {
-    sides[0] += ink(l + i, t)
-    sides[1] += ink(l + i, t + span - 1)
-    sides[2] += ink(l, t + i)
-    sides[3] += ink(l + span - 1, t + i)
-  }
-  return sides.some((n) => n > 2)
+  return Object.values(edges(data, w, h, true)).some(Boolean)
 }
 
 // Face right. The leading outline of the head is more stable than the centre

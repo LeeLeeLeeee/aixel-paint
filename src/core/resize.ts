@@ -1,12 +1,13 @@
+export type SamplingGrid={dx:number;dy:number;x:number;y:number;left:number;top:number}
 // Accumulate covered area in premultiplied alpha, then return straight RGBA.
-export function area(src:Uint8Array|Uint8ClampedArray, w:number,h:number,width:number,height:number){
+export function area(src:Uint8Array|Uint8ClampedArray, w:number,h:number,width:number,height:number,grid?:SamplingGrid){
   const out=new Uint8ClampedArray(width*height*4)
-  if(w===width&&h===height){out.set(src);return out}
-  const dx=w/width,dy=h/height
+  if(!grid&&w===width&&h===height){out.set(src);return out}
+  const {dx,dy,x:ox,y:oy,left,top}=grid??{dx:w/width,dy:h/height,x:0,y:0,left:0,top:0}
   for(let y=0;y<height;y++){
-    const t=y*dy,b=Math.min(h,(y+1)*dy)
+    const t=Math.max(0,top+(y-oy)*dy),b=Math.min(h,top+(y-oy+1)*dy)
     for(let x=0;x<width;x++){
-      const l=x*dx,r=Math.min(w,(x+1)*dx)
+      const l=Math.max(0,left+(x-ox)*dx),r=Math.min(w,left+(x-ox+1)*dx)
       let red=0,green=0,blue=0,a=0
       for(let j=Math.floor(t);j<b;j++){
         const weight=Math.min(b,j+1)-Math.max(t,j)

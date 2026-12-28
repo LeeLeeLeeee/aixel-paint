@@ -21,7 +21,13 @@ const placement=z.object({
 export type Placement=z.infer<typeof placement>
 export type Edition={version:number;revision?:number;changed?:number[]}
 const foot = z.tuple([coord,coord])
-const cut=z.object({id,image:id,foot,ms:z.number().int().min(20).max(2000)})
+const padding=z.object({left:coord,top:coord,right:coord,bottom:coord})
+export type Padding=z.infer<typeof padding>
+export function padded(doc:{width:number;height:number}, pad?:Padding){
+  if(!pad)return {width:doc.width,height:doc.height}
+  return {width:doc.width+pad.left+pad.right,height:doc.height+pad.top+pad.bottom}
+}
+const cut=z.object({id,image:id,pad:padding.optional(),foot,ms:z.number().int().min(20).max(2000)})
 const jump=z.object({
   id,kind:z.literal('jump'),scale:z.number().int().min(60).max(140),airMs:z.number().int().min(1).max(10000),
   frames:z.array(cut).length(5)
@@ -80,7 +86,7 @@ export interface Book {
   games: Profile[]
   works: {id: string; name: string; kind?:Painting['kind']; gameId?:string; hero?:{height:number;foot:number;x?:number}; thumbnail?: Uint8Array}[]
 }
-export type RequestArt={stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
@@ -103,6 +109,6 @@ declare global {
 
 export const archiveKind=z.enum(['prop','character','sheet','edit','background',...stageKind.options])
 export type ArtKind=z.infer<typeof archiveKind>
-export const entry=z.object({id,kind:archiveKind,reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
+export const entry=z.object({id,kind:archiveKind,reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
 export type Entry=z.infer<typeof entry>
 export type ArtResult={pictures:Uint8Array[];edit?:{source:Uint8Array;mask:Uint8Array}}

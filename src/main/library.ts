@@ -16,6 +16,7 @@ import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import {
+  padded,
   migrate,
   entry,
   type RequestArt,
@@ -75,7 +76,7 @@ export function libraryInfo(root: string) {
 export function readWork(raw: unknown) {
   if (raw && typeof raw === 'object' && 'schemaVersion' in raw) {
     if (
-      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5) ||
+      (raw.schemaVersion !== 2 && raw.schemaVersion !== 3 && raw.schemaVersion !== 4 && raw.schemaVersion !== 5 && raw.schemaVersion !== 6) ||
       !('drawing' in raw)
     )
       throw Error('이 작업 파일의 형식은 지원하지 않습니다.')
@@ -109,6 +110,7 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
               ? 'character'
               : 'prop'),
     motion: request.motion?.kind,
+    repair: edit?.repair,
     cut: edit?.part ? undefined : edit?.cut,
     text,
     count: pictures.length,
@@ -366,20 +368,23 @@ export class Work {
     const prev: Painting | null = this.last ? readWork(JSON.parse(this.last)) : null
     if (doc.revision !== (prev?.revision ?? 0) || (prev && doc.original !== prev.original))
       throw Error('원본이나 저장 순서가 달라졌습니다.')
+    const cuts = motionFrames(doc)
     for (const key of imagesOf(doc)) {
       if (this.known.has(key)) continue
+      const { width, height } = padded(doc, cuts.find(f => f.image === key)?.pad)
       const data = Buffer.from(pictures[key])
       if (
         data.readUInt32BE(0) !== 0x89504e47 ||
-        data.readUInt32BE(16) !== doc.width ||
-        data.readUInt32BE(20) !== doc.height
+        width > 4096 || height > 4096 ||
+        data.readUInt32BE(16) !== width ||
+        data.readUInt32BE(20) !== height
       )
         throw Error('레이어의 그림 크기가 다릅니다.')
       atomic(join(this.dir, key + '.png'), data)
       this.known.add(key)
     }
     doc.revision++
-    const next = JSON.stringify({ schemaVersion: 5, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
     atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next

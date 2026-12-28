@@ -14,9 +14,9 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { PNG } from 'pngjs'
 import { z } from 'zod'
-import { id, names, motionNames, painting, type Painting } from '../shared/model'
+import { id, names, motionNames, painting, padded, type Padding, type Painting } from '../shared/model'
 import { wash } from './landscape'
-import { area } from './resize'
+import { area, type SamplingGrid } from './resize'
 
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2))
 const previous = z.object({ libraryId: id, assetId: id, exportVersion: z.number().int().positive() })
@@ -45,11 +45,19 @@ export function edition(root: string, libraryId: string, key: string) {
   return { version: m.exportVersion }
 }
 
-function scaled(doc: Painting, src: Buffer, w: number, h: number) {
+function scaled(
+  doc: Painting,
+  src: Buffer,
+  w: number,
+  h: number,
+  border?: { pad: Padding; grid: SamplingGrid }
+) {
   const img = PNG.sync.read(src)
-  if (img.width !== doc.width || img.height !== doc.height) throw Error('저장된 그림의 크기가 다릅니다.')
+  const expected = padded(doc, border?.pad)
+  if (img.width !== expected.width || img.height !== expected.height)
+    throw Error('저장된 그림의 크기가 다릅니다.')
   const png = new PNG({ width: w, height: h })
-  png.data.set(area(img.data, img.width, img.height, w, h))
+  png.data.set(area(img.data, img.width, img.height, w, h, border?.grid))
   if (!png.data.some((v, i) => i % 4 === 3 && v > 0)) throw Error('그림 전체가 투명합니다.')
   return png
 }
@@ -90,13 +98,23 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
     !doc.layers[0].visible
   )
     throw Error('기준 그림과 동작을 확인해 주세요.')
-  function cell([x, y]: number[], scale: number) {
+  function cell([x, y]: number[], scale: number, pad?: Padding) {
     if (x >= w || y >= h) throw Error('발 위치를 그림 안에 두세요.')
+    const width = Math.round(w * scale),
+      height = Math.round(h * scale)
+    const base = { x: Math.round(x * scale), y: Math.round(y * scale), width, height }
+    if (!pad) return { ...base, border: undefined }
+    // Keep the sampling grid anchored at the old cell, including fractional scales.
+    const dx = doc.width / width,
+      dy = doc.height / height
+    const left = Math.ceil(pad.left / dx),
+      top = Math.ceil(pad.top / dy)
     return {
-      x: Math.round(x * scale),
-      y: Math.round(y * scale),
-      width: Math.round(w * scale),
-      height: Math.round(h * scale)
+      x: base.x + left,
+      y: base.y + top,
+      width: width + left + Math.ceil(pad.right / dx),
+      height: height + top + Math.ceil(pad.bottom / dy),
+      border: { pad, grid: { dx, dy, x: left, y: top, left: pad.left, top: pad.top } }
     }
   }
   const files: Record<string, Buffer> = {}
@@ -111,7 +129,7 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
       throw Error('동작 그림이 너무 큽니다. 배율이나 발 위치를 확인해 주세요.')
     const sheet = new PNG({ width: width * cells.length, height })
     for (const [i, c] of cells.entries()) {
-      const pic = scaled(doc, offset ? pictures[offset - 1] : src, c.width, c.height)
+      const pic = scaled(doc, offset ? pictures[offset - 1] : src, c.width, c.height, c.border)
       PNG.bitblt(pic, sheet, 0, 0, c.width, c.height, i * width + center - c.x, ground - c.y)
       offset++
     }
@@ -124,7 +142,7 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
   const specs: Record<string, object> = { 기준그림: strip('기준그림', [cell(doc.ground, 1)]) }
   for (const action of actions) {
     const name = motionNames[action.kind]
-    const cells = action.frames.map((f) => cell(f.foot, action.scale / 100))
+    const cells = action.frames.map((f) => cell(f.foot, action.scale / 100, f.pad))
     motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }
     specs[name] = {
       ...strip(name, cells),

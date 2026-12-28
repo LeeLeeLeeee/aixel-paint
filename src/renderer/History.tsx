@@ -5,6 +5,7 @@ import { message } from './session'
 
 export function History({
   kind,
+  repair,
   motion,
   part,
   cut,
@@ -13,6 +14,7 @@ export function History({
   fail
 }: {
   kind: ArtKind
+  repair?: string
   part?: Entry['part']
   motion?: Entry['motion']
   cut?: string
@@ -26,7 +28,8 @@ export function History({
     if (!busy)
       void window.studio
         .list(kind, cut)
-        .then((data) => {
+        .then((entries) => {
+          const data = entries.filter((d) => d.repair === repair)
           if (current)
             set(
               part
@@ -40,7 +43,7 @@ export function History({
     return () => {
       current = false
     }
-  }, [kind, motion, part, cut, busy, fail])
+  }, [kind, repair, motion, part, cut, busy, fail])
   if (!items.length) return null
   return (
     <select
@@ -59,8 +62,8 @@ export function History({
       }}
     >
       <option value="">
-        받은 {kind === 'edit' ? '제안' : kind === 'sheet' ? motionNames[motion ?? 'jump'] : '시안'} 다시
-        보기 · {items.length}
+        받은 {kind === 'edit' ? '제안' : kind === 'sheet' ? motionNames[motion ?? 'jump'] : '시안'} 다시 보기
+        · {items.length}
       </option>
       {items.map((m) => (
         <option value={m.id} key={m.id}>

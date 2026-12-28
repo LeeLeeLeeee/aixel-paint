@@ -82,7 +82,7 @@ const request = z.object({
   motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array) }).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
-  edit: z.object({ cut: id, source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
+  edit: z.object({ cut: id, repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
 })
 
 // Recover only PNGs written during this request by its own image generation tool.
@@ -183,7 +183,10 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
     })
     child.stderr.resume()
     child.stdin.on('error', () => {})
-    child.stdin.end(prompt + '\nOnly draw. The following is a description of the art:\n' + text)
+    const margin = motion
+      ? ' Leave at least 10% clear transparent space INSIDE every edge of EVERY cell, even for tall hats, long ladles, weapons or swinging tails if present. Plan for the widest and tallest pose first and fit ALL poses at that same body scale. No clipping or crossing cells.'
+      : ''
+    child.stdin.end(prompt + margin + '\nOnly draw. The following is a description of the art:\n' + text)
     await closed
     signal.throwIfAborted()
     const pictures = await results(thread, since, edit || motion || stage || background ? 1 : 3)

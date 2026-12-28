@@ -60,7 +60,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
     [opacity, fade] = useState(100)
   const [color, tint] = useState(colors[0]),
     [paper, bg] = useState(papers[0])
-  const [zoom, scale] = useState(Math.min(1, 576 / doc.height, 740 / doc.width))
+  const [zoom, scale] = useState(Math.min(1, 576 / picture.height, 740 / picture.width))
   const [tolerance, threshold] = useState(26)
   const [pan, move] = useState([0, 0])
   const ref = useRef<HTMLCanvasElement>(null)
@@ -69,15 +69,15 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
   const preview = redraw.result
   useLayoutEffect(() => onBusy(redraw.busy || !!preview), [redraw.busy, preview, onBusy])
   const placement = {
-    width: doc.width * zoom,
-    height: doc.height * zoom,
+    width: picture.width * zoom,
+    height: picture.height * zoom,
     transform: 'translate(' + pan[0] + 'px,' + pan[1] + 'px)'
   }
   const drag = useRef<((e: PointerEvent) => void) | null>(null)
   useLayoutEffect(() => {
     const c = ref.current!
-    c.width = doc.width
-    c.height = doc.height
+    c.width = picture.width
+    c.height = picture.height
     c.getContext('2d', { willReadFrequently: true })!.drawImage(picture, 0, 0)
   }, [doc, picture])
   function down(e: PointerEvent<HTMLCanvasElement>) {
@@ -182,7 +182,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
           <small>{+(10800 / h).toFixed(1)}%로 보기</small>
         </h3>
         <div className="forest">
-          <div style={{ height: (doc.outputHeight / h) * 100 + '%' }}>
+          <div style={{ height: (doc.outputHeight / h) * (picture.height / doc.height) * 100 + '%' }}>
             {layer.visible && (
               <Picture source={preview?.next ?? picture} height={(108 * doc.outputHeight) / h} />
             )}
@@ -191,7 +191,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
         <p>
           높이 {doc.outputHeight} px
           <i />
-          <b>화면의 {Math.round((doc.outputHeight / h) * 100)}%</b>
+          <b>화면의 {Math.round((doc.outputHeight / h) * (picture.height / doc.height) * 100)}%</b>
         </p>
         <button className="green" onClick={() => zoomTo(doc.outputHeight / doc.height / devicePixelRatio)}>
           출력 크기로 보기 1 : 1
@@ -213,7 +213,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
         <p>
           원본
           <i />
-          {doc.width} × {doc.height} px
+          {picture.width} × {picture.height} px
         </p>
         <p>
           게임 <small title="너비는 16:9로 추정합니다">너비 추정</small>
@@ -240,8 +240,8 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
         />
         <canvas
           className="mask"
-          width={doc.width}
-          height={doc.height}
+          width={picture.width}
+          height={picture.height}
           ref={redraw.layer}
           style={{ ...placement, opacity: selecting && layer.visible ? 0.48 : 0 }}
         />
@@ -281,7 +281,7 @@ export function Draw({ s, onBusy }: { s: Session; onBusy: (v: boolean) => void }
           <button onClick={() => zoomTo(zoom / 1.2)}>−</button>
           <button
             title="화면에 맞추기"
-            onClick={() => zoomTo(Math.min(1, 576 / doc.height, 740 / doc.width))}
+            onClick={() => zoomTo(Math.min(1, 576 / picture.height, 740 / picture.width))}
           >
             {Math.round(zoom * 100)}%
           </button>
