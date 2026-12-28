@@ -116,6 +116,7 @@ export function archive(root: string, request: RequestArt, pictures: Uint8Array[
             : request.character
               ? 'character'
               : 'prop'),
+    cells: request.turn?.count ?? request.motion?.count,
     motion: request.turn?.action ?? (request.turn?.walk ? 'walk' : request.motion?.kind),
     repair: edit?.repair,
     crops: edit?.crops,
@@ -441,7 +442,7 @@ export class Work {
     }
     doc.revision++
     const stretch = doc.ui && Object.values(doc.ui.parts).some(p => p?.stretch)
-    const next = JSON.stringify({ schemaVersion: doc.turn?.some(v => v.motions.some(m => m.kind === 'attack' && (m.name || m.group))) ? 15 : doc.motions.some(m => m.kind === 'attack' && m.name) ? 14 : doc.guide ? 13 : doc.stacks ? 12 : doc.turn ? (doc.game?.camera === 'quarter' ? 11 : 10) : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
+    const next = JSON.stringify({ schemaVersion: doc.removedAttacks?.length || doc.turn?.some(v => v.motions.some(m => m.kind === 'attack' && (m.name || m.group))) ? 15 : doc.motions.some(m => m.kind === 'attack' && m.name) ? 14 : doc.guide ? 13 : doc.stacks ? 12 : doc.turn ? (doc.game?.camera === 'quarter' ? 11 : 10) : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
     if (thumb) atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next

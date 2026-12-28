@@ -1,7 +1,8 @@
 import { addAttack, Attacks } from './Attacks'
 import { useCutPaint } from './CutPaint'
 import { walkRepair } from './jump'
-import { headSpan, turnHeight } from '../core/turn'
+import { silhouette, standingCuts } from '../core/standing'
+import { turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { drawnView, motionName, motionNames, readyMotions, type View } from '../shared/model'
 import { Picture } from './Draw'
@@ -31,6 +32,7 @@ export function Turn({
 }) {
   const grid = useRef<HTMLDialogElement>(null)
   const [tool, setTool] = useState<'props' | 'ref' | 'ask'>('props')
+  const [strikes, showStrikes] = useState(false)
   const [overview, seeAll] = useState(false)
   const [error, fail] = useState(''),
     [job, running] = useState('')
@@ -58,7 +60,7 @@ export function Turn({
     [s, s.pictureRevision, motion, mirror]
   )
   const frames = motion?.frames
-  const index = Math.max(0, s.selected)
+  const index = Math.min(Math.max(0, s.selected), (frames?.length ?? 1) - 1)
   const frame = frames?.[index]
   const item = frame ?? source
   const image = s.image(item.image)!
@@ -79,23 +81,32 @@ export function Turn({
   const split = !moving && side && compare
   const scale = (motion?.scale ?? 100) / 100
   const height = Math.round(turnHeight(doc.outputHeight) * scale)
-  const heads = useMemo(
-    () =>
-      !moving || walking
-        ? []
-        : views.flatMap((v) => {
-            const action = find(v)
-            if (!action || v.flip) return []
-            const c = s.bottom(action.frames[0])
-            const pixels = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
-            const span = headSpan(pixels.data, c.width)
-            return span ? [Math.round((((span * action.scale) / 100) * doc.outputWidth) / c.width)] : []
-          }),
-    [s.pictureRevision, moving, kind, attack?.id]
-  )
-  const different = heads.length > 1 && Math.max(...heads) > Math.min(...heads) * 1.22
+  const difference = useMemo(() => {
+    if (!moving) return ''
+    function measure(id: string) {
+      const c = s.image(id)!
+      const pixels = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
+      return silhouette(pixels.data, c.width, c.height).height
+    }
+    // Compare upright poses with their own standing drawing. Ignore a raised weapon on the strike.
+    const sizes = views.flatMap(v => {
+      const action = find(v)
+      if (!action || v.flip) return []
+      const base = measure(v.image)
+      const heights = standingCuts(action).map(i => measure(action.frames[i].image) * action.scale / 100)
+      const nearest = heights.sort((a,b) => Math.abs(a-base) - Math.abs(b-base))[0]
+      return base && nearest ? [{ dir: v.dir, ratio: nearest/base }] : []
+    })
+    if (sizes.length < 2) return ''
+    const [ref, ...rest] = sizes
+    const changes = rest.flatMap(({dir, ratio}) => {
+      const pct = Math.round(100 * (ratio / ref.ratio - 1))
+      return Math.abs(pct) > 10 ? [labels[dir].slice(2) + ' ' + Math.abs(pct) + '% ' + (pct > 0 ? '큼' : '작음')] : []
+    })
+    return changes.length ? labels[ref.dir].slice(2) + '보다 ' + changes.join(' · ') : ''
+  }, [s.pictureRevision, moving, kind, attack?.id])
   const busy = !!job
-  const panel = busy || (tool === 'ask' && !mirror) ? 'ask' : tool === 'ref' ? 'ref' : 'props'
+  const panel = busy || (tool === 'ask' && !mirror && (kind !== 'attack' || attack)) ? 'ask' : tool === 'ref' ? 'ref' : 'props'
   useEffect(() => {
     if (!play || !frames || !frame || busy) return
     const timer = window.setTimeout(() => s.select((index + 1) % frames.length), frame.ms)
@@ -349,6 +360,7 @@ export function Turn({
                 </button>
                 <History
                   kind="turn"
+                  cells={attack?.planned ?? attack?.frames.length}
                   quarter={quarter}
                   dir={view.dir}
                   motion={moving ? kind : undefined}
@@ -370,6 +382,7 @@ export function Turn({
                 className="soft"
                 onClick={() => {
                   animate(false)
+                  showStrikes(!!attack)
                   seeAll(true)
                   grid.current?.showModal()
                 }}
@@ -399,12 +412,8 @@ export function Turn({
             <i />
             {motion && !walking && !mirror && (
               <>
-                {different && (
-                  <small>
-                    방향별 머리 폭 약 {Math.min(...heads)}~{Math.max(...heads)} px
-                  </small>
-                )}
-                <label>
+                {difference && <small title="각 방향의 서기 그림에 비해 달라진 키를 비교합니다.">{difference}</small>}
+                <label className="turnScale">
                   크기{' '}
                   <input
                     type="range"
@@ -451,7 +460,7 @@ export function Turn({
                     }}
                   >
                     <Picture source={s.image(frames[i].image)!} height={200} />
-                    {i + 1}컷
+                    <span>{i + 1}컷 {i === attack?.strike && <strong className="impact">타격</strong>}</span>
                   </button>
                 ))}
               </div>
@@ -577,13 +586,35 @@ export function Turn({
       <dialog ref={grid} className="turnGrid" onClose={() => seeAll(false)}>
         <div className="row">
           <h3>{title} · 네 방향 비교</h3>
-          <small>서기와 같은 손에 들었는지 확인하세요. 컷을 누르면 크게 봅니다.</small>
+          {attack && <>
+            <button aria-pressed={strikes} onClick={() => showStrikes(true)}>타격 컷</button>
+            <button aria-pressed={!strikes} onClick={() => showStrikes(false)}>모든 컷</button>
+          </>}
+          <small>{strikes ? '무기가 화살표 쪽을 향하는지 확인하세요.' : '서기와 같은 손에 들었는지 확인하세요.'} 컷을 누르면 크게 봅니다.</small>
           <i />
           <button className="soft" onClick={() => grid.current?.close()}>
             닫기
           </button>
         </div>
-        {overview &&
+        {overview && strikes && attack && (
+          <div className="strikeGrid">
+            {views.map(v => {
+              const hit = find(drawnView(views, v))?.frames[attack.strike]
+              return (
+                <button key={v.dir} disabled={!hit} className={v.flip ? 'mirror' : ''}
+                  onClick={() => {
+                    grid.current?.close()
+                    choose(v)
+                    s.select(attack.strike)
+                  }}>
+                  <b>{labels[v.dir]} <small>{attack.strike + 1}컷 · 타격</small></b>
+                  {hit ? <Picture source={s.image(hit.image)!} height={512} /> : '아직 그리지 않았습니다.'}
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {overview && !strikes &&
           views.map((v) => {
             const origin = v.flip ? views[v.dir === 'e' ? 3 : 1] : v
             const action = find(origin)
@@ -607,7 +638,7 @@ export function Turn({
                     }}
                   >
                     <Picture source={s.image(f.image)!} height={256} />
-                    {i + 1}컷
+                    <span>{i + 1}컷 {i === attack?.strike && <strong className="impact">타격</strong>}</span>
                   </button>
                 )) ?? <small>아직 그리지 않았습니다.</small>}
               </div>

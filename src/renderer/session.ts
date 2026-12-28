@@ -40,6 +40,7 @@ type Snapshot = {
   attackId?: string
   guideOpacity?: number
   guide: Painting['guide']
+  removedAttacks: Painting['removedAttacks']
   stacks: Painting['stacks']
   picked: Record<string, string>
   dir: Facing
@@ -296,6 +297,7 @@ export class Session {
   private snapshot(): Snapshot {
     return {
       guide: structuredClone(this.doc.guide),
+      removedAttacks: this.doc.removedAttacks,
       stacks: structuredClone(this.doc.stacks), picked: { ...this.picked },
       dir: this.dir, turn: structuredClone(this.doc.turn),
       ui: structuredClone(this.doc.ui),
@@ -365,16 +367,17 @@ export class Session {
     this.doc.ui = snapshot.ui && now ? { ...snapshot.ui, text: now.text, reference: now.reference } : snapshot.ui
     this.uiKey = piece.options.find(k => snapshot.ui?.parts[k]?.id === snapshot.cut) ?? this.uiKey
     this.doc.guide = snapshot.guide
+    this.doc.removedAttacks = snapshot.removedAttacks
     this.doc.stacks = snapshot.stacks
     this.picked = snapshot.picked
     this.dir = snapshot.dir
+    const requests = new Map(this.allAttacks.map(a => [a.id, a.text]))
     this.doc.turn = snapshot.turn
     this.doc.stage = snapshot.stage
     this.doc.scene = snapshot.scene
     this.images = snapshot.images
-    const requests = new Map(this.attacks.map(a => [a.id, a.text]))
     this.doc.motions = snapshot.motions
-    for (const a of this.attacks) {
+    for (const a of this.allAttacks) {
       if (!requests.has(a.id) || requests.get(a.id) === a.text) continue
       a.text = requests.get(a.id)
       a.name ??= motionName(a)

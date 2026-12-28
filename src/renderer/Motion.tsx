@@ -177,6 +177,7 @@ export function Motion({ s, check, hold }: Props) {
       )}
       <History
         kind="sheet"
+        cells={s.attack?.planned ?? s.attack?.frames.length}
         motion={s.active}
         key={s.active}
         busy={busy}

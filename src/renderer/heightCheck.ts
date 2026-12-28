@@ -3,8 +3,8 @@ import { motionNames } from '../shared/model'
 import type { Session } from './session'
 import { facingLabels } from './turnSheet'
 
-export function confirmHeights(s: Session, motions = s.doc.motions) {
-  const doc = { ...s.doc, motions }
+export function confirmHeights(s: Session, motions = s.doc.motions, turn = s.doc.turn) {
+  const doc = { ...s.doc, motions, turn }
   const labels = facingLabels(doc.game?.camera === 'quarter')
   const differences = heightWarnings(doc, image => {
     const c = s.image(image)!

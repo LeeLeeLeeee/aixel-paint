@@ -95,6 +95,8 @@
 .draftAttack{width:360px;max-height:76vh;overflow:auto;margin-top:20px}
 .attacks h3,.attacks .row{display:flex;align-items:center;gap:6px;margin:8px 0}
 .attacks i{flex:1}
+.attacks .deleteAttack{width:400px;max-width:92vw}
+.attacks .deleteAttack p{line-height:1.6;color:var(--subtle);white-space:normal;margin:12px 0}
 .attacks .attackList{max-height:170px;overflow:auto;border-block:1px solid var(--line);margin-bottom:10px}
 .attackList button{height:42px;display:grid;grid-template-columns:16px 36px minmax(0,1fr) auto;gap:6px;align-items:center;width:100%;padding:2px 7px 2px 9px;text-align:left}
 .attackList b{color:var(--text);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

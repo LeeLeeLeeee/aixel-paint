@@ -320,7 +320,7 @@ function uiFiles(kit: Kit, pictures: Buffer[]) {
 // A partial send is still a complete edition. Missing attacks must not delete a skill in the game.
 function keepPublished(
   dir: string, files: Record<string, Buffer>,
-  motions: Record<string, { motionId: string; cutIds: string[] }>, only?: string
+  motions: Record<string, { motionId: string; cutIds: string[] }>, removed: string[] = [], only?: string
 ) {
   const manifest = z.object({
     files: z.record(z.string(), z.string()),
@@ -346,6 +346,7 @@ function keepPublished(
     if (included.has(m.motionId) || (!only && !old.motions[name]?.frameIntents)) continue
     const spec = old.motions[name]
     const base = spec?.of ?? name
+    if (old.motions[base]?.frameIntents && removed.includes(manifest.motions[base]?.motionId)) continue
     // A new flip can remove an old direction from an otherwise complete attack.
     if (spec?.of && included.has(manifest.motions[base]?.motionId)) continue
     if (!sameViews) throw Error('방향 구성이 바뀌었습니다. 이전 공격을 모두 완성하거나 원래 방향으로 돌려 주세요.')
@@ -384,7 +385,7 @@ export function publish(
   if (only && (!prior || !actions.some(m => m.kind === 'attack' && (doc.turn ? motionKey(m) : m.id) === only)))
     throw Error('먼저 캐릭터 전체를 보내 주세요.')
   if (prior && doc.kind === 'character')
-    keepPublished(join(root, 'exports', key), files, details.motions, only)
+    keepPublished(join(root, 'exports', key), files, details.motions, doc.removedAttacks, only)
   const version = Math.max(prior?.version ?? 0, sent) + 1
   const manifest = {
     version: 2,

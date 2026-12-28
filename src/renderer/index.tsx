@@ -1,6 +1,5 @@
 import { confirmHeights } from './heightCheck'
 import { BackgroundNotice } from './BackgroundNotice'
-import { addAttack } from './Attacks'
 import { Turn } from './Turn'
 import { newTurn } from './turnSheet'
 import { UiKit, newUi } from './UiKit'
@@ -14,7 +13,7 @@ import { clearDraftHaze } from '../core/pixels'
 import { Start } from './Start'
 import { useState, useEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { appName, readyMotions, motionNames, stageNames, type StageKind, type Book } from '../shared/model'
+import { appName, motionKey, readyMotions, motionNames, stageNames, type StageKind, type Book } from '../shared/model'
 import { Session, decode, message, canvas, png } from './session'
 import { Check } from './Check'
 import { ToolIcon as Icon } from './common/ToolIcon'
@@ -315,13 +314,17 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         .map(([key, n]) => names.get(key) + ' ' + n + '/4').join(', ')
       if (!ready || (only && omitted.has(only))) return alert('빈 컷이나 빠진 방향을 채워 주세요. ' + missing)
       if (missing && !confirm('이번에 빠지는 동작 · ' + missing + '\n이미 보낸 공격은 이전 판으로 남습니다. 그대로 보낼까요?')) return
-      if (!confirmHeights(s)) return
+      const turn = doc.turn.map(v => ({
+        ...v,
+        motions: v.motions.filter(m => (!only || motionKey(m) === only) && !omitted.has(motionKey(m)))
+      }))
+      if (!confirmHeights(s, doc.motions, turn)) return
     }
     if (doc.ui && !confirmParts()) return
     set(true)
     try {
       await s.flush()
-      s.sent = await api.send(doc.revision)
+      s.sent = await api.send(doc.revision, only)
       s.notify()
     } catch (e) {
       alert(message(e))
@@ -444,8 +447,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
                     key={kind}
                     className={page === 'move' && s.active === kind ? 'active' : ''}
                     onClick={() => {
-                      if (kind === 'attack' && !s.attacks.length) addAttack(s)
-                      else if (s.active !== kind || s.selected < 0) {
+                      if (s.active !== kind || s.selected < 0) {
                         s.choose(kind)
                         if (s.motion?.kind === 'attack') s.select(s.motion.strike)
                       }

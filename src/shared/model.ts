@@ -140,6 +140,7 @@ function matchingAttacks(turn: View[]) {
   return true
 }
 const documentShape = z.object({
+  removedAttacks: z.array(id).optional(),
   guide: walkGuide.optional(),
   stacks: z.record(id, z.array(paintLayer).min(1)).optional(),
   turn:z.array(view).length(4).optional(),
@@ -240,6 +241,6 @@ declare global {
 
 export const archiveKind=z.enum(['turn','ui','prop','character','sheet','edit','background',...stageKind.options])
 export type ArtKind=z.infer<typeof archiveKind>
-export const entry=z.object({id,kind:archiveKind,quarter:z.boolean().optional(),dir:facing.optional(),ui:batch.optional(),reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),crops:crops.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
+export const entry=z.object({id,kind:archiveKind,cells:z.number().int().optional(),quarter:z.boolean().optional(),dir:facing.optional(),ui:batch.optional(),reference:z.string().max(80).optional(),joined:z.boolean().optional(),part:part.optional(),motion:motionKind.optional(),cut:id.optional(),repair:id.optional(),crops:crops.optional(),text:z.string(),count:z.number().int().min(1).max(3),at:z.number()})
 export type Entry=z.infer<typeof entry>
 export type ArtResult={pictures:Uint8Array[];edit?:{crops?:Crop[];source:Uint8Array;mask:Uint8Array}}

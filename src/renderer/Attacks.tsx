@@ -45,6 +45,8 @@ function Rhythm({ times, strike, compare = false }: { times: number[]; strike: n
 }
 
 export function Attacks({ s, request, check = false }: { s: Session; request?: ReactNode; check?: boolean }) {
+  const [deleting, askDelete] = useState(false)
+  const [removeFromGame, setRemoveFromGame] = useState(false)
   const [remove, setRemove] = useState<number[]>([])
   const [size, resize] = useState(0)
   const [replacement, replace] = useState('')
@@ -75,6 +77,8 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
     toggleTiming(false)
   }
   const views = s.doc.turn
+  const frameAt = (m: Attack, i: number) =>
+    views && s.view ? viewMotion(drawnView(views, s.view), s.attackKey(m))?.frames[i] : m.frames[i]
   const progress = (m: Attack) => views?.filter(v => viewMotion(drawnView(views, v), s.attackKey(m))).length
   const choices = list.filter((m) => m !== a && m.frames.length && (!views || progress(m) === 4))
   const source = choices.find((m) => m.id === a.start?.motion)
@@ -148,10 +152,20 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
       if (a.planned && m) a.scale = m.scale
     })
   }
+  function deleteAttack() {
+    s.remember()
+    if (removeFromGame) s.doc.removedAttacks = [...(s.doc.removedAttacks ?? []), ...group.map(m => m.id)]
+    discard(s, group.flatMap(m => m.frames.map(f => f.id)))
+    for (const v of views ?? [s.doc]) v.motions = v.motions.filter(m => m.kind !== 'attack' || !group.includes(m))
+    s.attackId = s.attacks.length ? s.attackKey(s.attacks[0]) : undefined
+    s.selected = s.motion ? 0 : -1
+    askDelete(false)
+    s.changed()
+  }
   const first = s.startingCut
   const thumb = (image?: string) => (image ? <Picture source={s.image(image)!} height={100} /> : <span>···</span>)
   return (
-    <div className="attacks">
+    <div className={s.view?.flip ? 'attacks mirror' : 'attacks'}>
       <h3>
         공격 {list.length}개<i />
         {!check && <button onClick={() => addAttack(s)}>＋ 공격 추가</button>}
@@ -169,7 +183,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
             }}
           >
             <small>{views ? progress(m) + '/4' : String(i + 1).padStart(2, '0')}</small>
-            {thumb(m.frames[m.strike]?.image)}
+            {thumb(frameAt(m, m.strike)?.image)}
             <b>{motionName(m)}</b>
             <small>{m.planned ? '그리기 전' : m.frames.length + '컷 · ' + (m.strike + 1) + '번째 타격'}</small>
           </button>
@@ -200,27 +214,32 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
                 })
               }}
             />
-            <button
-              title="공격 삭제"
-              onClick={() => {
-                if (
-                  !confirm(
-                    motionName(a) +
-                      ' 공격을 지울까요? 이전 묶음에서 빼면 게임에서도 지워질 수 있어 이미 보낸 공격은 묶음에 남겨 둡니다.'
-                  )
-                )
-                  return
-                change(() => {
-                  discard(s, group.flatMap(m => m.frames.map(f => f.id)))
-                  for (const v of views ?? [s.doc]) v.motions = v.motions.filter(m => m.kind !== 'attack' || !group.includes(m))
-                  s.attackId = s.attacks.length ? s.attackKey(s.attacks[0]) : undefined
-                  s.selected = s.motion ? 0 : -1
-                })
-              }}
-            >
-              삭제
-            </button>
+            <button title="공격 삭제" onClick={() => {
+              setRemoveFromGame(false)
+              askDelete(true)
+            }}>삭제</button>
           </div>
+          {deleting && (
+            <dialog className="deleteAttack" ref={el => {
+              if (el && !el.open) el.showModal()
+            }} onCancel={() => askDelete(false)}>
+              <h3>‘{motionName(a)}’{views && ' 네 방향'} 공격을 지울까요?</h3>
+              {s.sent && <>
+                <label className="row">
+                  <input type="checkbox" checked={removeFromGame} onChange={e => setRemoveFromGame(e.target.checked)} />
+                  다음에 보낼 때 게임에서도 빼기
+                </label>
+                <p>{removeFromGame
+                  ? '다음 묶음에서 뺍니다. 게임에서 가져올 때 ‘게임에 남기기’와 ‘지우기’ 중 고릅니다. 지우면 이 공격을 쓰는 스킬의 그림이 없어질 수 있습니다.'
+                  : '이미 보낸 공격은 묶음에 남습니다. 남긴 공격의 이름은 다시 쓸 수 없습니다.'}</p>
+              </>}
+              <div className="row">
+                <i />
+                <button onClick={() => askDelete(false)}>취소</button>
+                <button className="primary" onClick={deleteAttack}>공격 삭제</button>
+              </div>
+            </dialog>
+          )}
           {error && <small role="alert">{error}</small>}
           <div className="row attackFields">
             컷 수
@@ -272,7 +291,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
                       setRemove(remove.includes(i) ? remove.filter((n) => n !== i) : [...remove, i])
                     }}
                   >
-                    {thumb(f.image)}
+                    {thumb(frameAt(a, i)?.image)}
                     {i + 1} {i === a.strike ? '타격' : ''} {remove.includes(i) ? '제외' : ''}
                   </button>
                 ))}
@@ -370,7 +389,7 @@ export function Attacks({ s, request, check = false }: { s: Session; request?: R
                   </option>
                 ))}
               </select>
-              → {thumb(a.frames[0]?.image ?? first.image)}1컷
+              → {thumb(frameAt(a, 0)?.image ?? first.image)}1컷
             </div>
           )}
           {request}

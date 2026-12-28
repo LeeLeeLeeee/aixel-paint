@@ -7,6 +7,7 @@ import { message } from './session'
 export function History({
   kind,
   dir,
+  cells,
   quarter = false,
   repair,
   motion,
@@ -17,6 +18,7 @@ export function History({
   fail
 }: {
   kind: ArtKind
+  cells?: number
   quarter?: boolean
   dir?: Entry["dir"]
   repair?: string
@@ -34,7 +36,7 @@ export function History({
       void window.studio
         .list(kind, cut)
         .then((entries) => {
-          const data = entries.filter((d) => d.repair === repair && d.dir === dir && (kind !== "turn" || (!!d.quarter === quarter && d.motion === motion)))
+          const data = entries.filter((d) => (cells === undefined || (d.cells ?? 6) === cells) && d.repair === repair && d.dir === dir && (kind !== "turn" || (!!d.quarter === quarter && d.motion === motion)))
           if (current)
             set(
               part
@@ -48,7 +50,7 @@ export function History({
     return () => {
       current = false
     }
-  }, [kind, dir, quarter, repair, motion, part, cut, busy, fail])
+  }, [kind, dir, cells, quarter, repair, motion, part, cut, busy, fail])
   if (!items.length) return null
   return (
     <select

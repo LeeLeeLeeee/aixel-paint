@@ -1021,10 +1021,21 @@ it.each(['top-down','quarter'] as const)('keeps separate attacks and prior skill
   doc.revision = work.save(doc, {}, bytes)
   work.send(doc.revision)
   expect(ids()['찌르기']).toEqual(first['찌르기'])
+  doc.removedAttacks = [first['찌르기'].motionId]
+  doc.revision = work.save(doc, {}, bytes)
+  expect(work.open().doc.removedAttacks).toEqual(doc.removedAttacks)
+  work.send(doc.revision, heavy)
+  for (const suffix of suffixes) {
+    expect(ids()['찌르기'+suffix]).toBeUndefined()
+    expect(specs()['찌르기'+suffix]).toBeUndefined()
+    expect(existsSync(join(dir, '찌르기'+suffix+'.png'))).toBe(false)
+    expect(ids()['위로 치기'+suffix]).toEqual(first['올려치기'+suffix])
+  }
+  work.close()
 })
 
 it('still reports unsent edits after sending one attack', () => {
-  const { work, doc, bytes } = fixture()
+  const { work, doc, dir, bytes } = fixture()
   doc.kind = 'character'
   doc.ground = [1, 2]
   doc.placement = undefined
@@ -1043,6 +1054,17 @@ it('still reports unsent edits after sending one attack', () => {
   expect(work.send(doc.revision, strong.id)).toEqual({ version: 2, revision: full.revision })
   expect(work.open().sent?.revision).not.toBe(doc.revision)
   expect(work.send(doc.revision).revision).toBe(doc.revision)
+  doc.motions = [strong]
+  doc.removedAttacks = [weak.id]
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
+  const file = join(dir, 'export.json')
+  expect(JSON.parse(readFileSync(file, 'utf8')).motions['약한 주먹']).toBeUndefined()
+  const replacement = attack(weak.name)
+  doc.motions.push(replacement)
+  doc.revision = work.save(doc, Object.fromEntries(replacement.frames.map(f => [f.image, bytes])), bytes)
+  work.send(doc.revision)
+  expect(JSON.parse(readFileSync(file, 'utf8')).motions['약한 주먹'].motionId).toBe(replacement.id)
   work.close()
 })
 
