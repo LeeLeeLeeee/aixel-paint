@@ -63,3 +63,8 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .batchCuts label:hover{outline:1px solid var(--accent);outline-offset:-1px}
 .batchCuts h3{margin:4px 0 8px}
 .batchCuts section+section{margin-top:22px}
+.selection{position:absolute;overflow:visible;touch-action:none;cursor:crosshair}
+.selection path,.selection rect[data-handle=move]{fill:transparent;stroke:white;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;filter:drop-shadow(0 1px 1px black)}
+.selection rect[data-handle=move]{cursor:move}
+.selection rect:not([data-handle=move]){fill:white;stroke:#222;vector-effect:non-scaling-stroke}
+.options .applyPart{color:var(--accent)}

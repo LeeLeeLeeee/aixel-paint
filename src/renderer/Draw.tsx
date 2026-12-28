@@ -1,3 +1,4 @@
+import { useSelection } from './Selection'
 import { BatchFill, type Fill } from './BatchFill'
 import { backgroundFills } from './BackgroundNotice'
 import { Palette, recentColors, rememberColor } from './Palette'
@@ -34,6 +35,8 @@ const tools = {
   erase: '지우개',
   fill: '채우기',
   drop: '색 집기',
+  select: '사각 선택',
+  lasso: '올가미',
   hand: '손',
   clear: '배경 지우기',
   spark: '부분 수정'
@@ -44,6 +47,8 @@ const icons = {
   erase: 'eraser',
   fill: 'fill',
   drop: 'picker',
+  select: 'select',
+  lasso: 'lasso',
   hand: 'hand',
   clear: 'bg_erase',
   spark: 'wand'
@@ -101,11 +106,20 @@ export function Draw({
   }, [s.cut])
   const selecting = tool === 'spark'
   const preview = redraw.result
-  useLayoutEffect(() => onBusy(redraw.busy || !!preview || batch), [redraw.busy, preview, batch, onBusy])
+  const placement = {
+    width: picture.width * zoom,
+    height: picture.height * zoom,
+    transform: 'translate(' + pan[0] + 'px,' + pan[1] + 'px)'
+  }
+  const selectingPixels = tool === 'select' || tool === 'lasso'
+  const selection = useSelection(s, ref, tool === 'lasso', zoom, placement)
+  const [drawing, draw] = useState(false)
+  const busy = redraw.busy || !!preview || batch || selection.active || drawing
+  useLayoutEffect(() => onBusy(busy), [busy, onBusy])
   const coords = useRef<HTMLOutputElement>(null)
   useLayoutEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || drag.current || preview) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || drag.current || preview || selection.active) return
       if (e.target instanceof HTMLElement && e.target.closest('dialog,textarea,input:not([type=range],[type=color]),select,[contenteditable]')) return
       if (e.code === 'KeyB') pick('brush')
       if (e.code === 'KeyE') pick('erase')
@@ -114,12 +128,7 @@ export function Draw({
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [preview])
-  const placement = {
-    width: picture.width * zoom,
-    height: picture.height * zoom,
-    transform: 'translate(' + pan[0] + 'px,' + pan[1] + 'px)'
-  }
+  }, [preview, selection.active])
   const drag = useRef<((e: PointerEvent) => void) | null>(null)
   useLayoutEffect(() => {
     const c = ref.current!
@@ -128,7 +137,7 @@ export function Draw({
     c.getContext('2d', { willReadFrequently: true })!.drawImage(picture, 0, 0)
   }, [doc, picture])
   function down(e: PointerEvent<HTMLCanvasElement>) {
-    if (e.button !== 0 || drag.current || preview) return
+    if (e.button !== 0 || drag.current || preview || selectingPixels) return
     const c = e.currentTarget,
       ctx = (selecting ? redraw.layer.current! : c).getContext('2d')!,
       r = c.getBoundingClientRect()
@@ -168,6 +177,7 @@ export function Draw({
     }
     const diameter = selecting ? redraw.size : size,
       ink = selecting ? '#803eda' : color
+    draw(true)
     ctx.save()
     ctx.lineWidth = diameter
     ctx.lineCap = 'round'
@@ -193,6 +203,7 @@ export function Draw({
   function finish() {
     if (!drag.current) return
     drag.current = null
+    draw(false)
     if (tool === 'hand') return
     if (selecting) {
       redraw.layer.current!.getContext('2d')!.restore()
@@ -241,12 +252,12 @@ export function Draw({
   const cut = s.selected < 0 ? '기준 그림' : motionNames[s.active] + ' ' + (s.selected + 1) + '컷'
   const editor = (
     <div className="drawEditor">
-      <div className="rail" inert={!!preview}>
+      <div className="rail" inert={!!preview || selection.active || drawing}>
         {controls}
         {(Object.keys(tools) as Tool[]).map((t) => (
           <button
             key={t}
-            disabled={t === 'spark' && (redraw.busy || !layer.visible || layer.locked)}
+            disabled={['spark', 'select', 'lasso'].includes(t) && (redraw.busy || !layer.visible || layer.locked)}
             title={tools[t]}
             aria-pressed={tool === t}
             onClick={() => pick(t)}
@@ -260,6 +271,7 @@ export function Draw({
         <div className="options row">
           <ToolIcon name={icons[tool]} />
           <strong>{tools[tool]}</strong>
+          {selectingPixels && selection.options}
           {(tool === 'clear' || tool === 'fill') && (
             <label
               title={
@@ -288,7 +300,7 @@ export function Draw({
             </label>
           )}
           <i />
-          {tool === 'fill' && fill?.after === picture && !layer.locked && layer.visible && (
+          {tool === 'fill' && fill?.after === picture && !busy && !layer.locked && layer.visible && (
             <button className="batchOffer" onClick={() => showBatch(true)}>다른 컷의 같은 색도 바꾸기</button>
           )}
           <select aria-label="배경" value={paper} onChange={(e) => bg(e.target.value)}>
@@ -307,7 +319,7 @@ export function Draw({
           ref={stage}
           className="stage"
           style={{ backgroundColor: paper }}
-          onWheel={(e) => zoomTo(zoom * Math.exp(-e.deltaY * 0.001))}
+          onWheel={(e) => !drawing && zoomTo(zoom * Math.exp(-e.deltaY * 0.001))}
         >
           {onion && !preview && (
             <>
@@ -363,12 +375,13 @@ export function Draw({
               ))}
             </div>
           ) : null}
+          {selectingPixels && layer.visible && !layer.locked && selection.overlay}
           <small className="canvasInfo">
             {cut}　{picture.width} × {picture.height} px
           </small>
         </section>
       </div>
-      <aside>
+      <aside inert={selection.active || drawing}>
         {!selecting && !preview && (
           <>
             <Palette
