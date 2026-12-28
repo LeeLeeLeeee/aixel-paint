@@ -236,3 +236,20 @@ export function actionHeight(stand: Pixels, cuts: Pixels[], pose: number) {
   // A best match at either end of the range is not a match.
   return Math.abs(1.03 ** -found - 1) <= 0.15 || found === -10 || found === 12 ? pose : pose * 1.03 ** found
 }
+
+// One translation and scale for all eight cuts. The anchor is at (1/2, 5/6)
+// of a square 1.5 body heights wide. Shift first, shrink only if needed.
+export function fitWalk(cells: { mark: { x: number; y: number; tip: number }; reach: number[] }[], height: number) {
+  const left = Math.max(...cells.map(({ mark, reach }) => mark.x - reach[0])) + 2
+  const right = Math.max(...cells.map(({ mark, reach }) => reach[1] + 1 - mark.x)) + 2
+  const above = Math.max(...cells.map(({ mark }) => mark.y - mark.tip)) + 2
+  const below = Math.max(...cells.map(({ mark, reach }) => reach[2] + 1 - mark.y)) + 2
+  const span = Math.max(1.5 * height, left + right, above + below)
+  const dx = Math.min(span / 2 - left, Math.max(0, right - span / 2))
+  const dy = Math.min(span * 5 / 6 - above, Math.max(0, below - span / 6))
+  for (const { mark } of cells) {
+    mark.x += dx
+    mark.y += dy
+  }
+  return span / 1.5
+}

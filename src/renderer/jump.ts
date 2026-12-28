@@ -1,3 +1,4 @@
+import { balance, cadence, defaultStride, gait, outline, track } from '../core/walk'
 import { canvas, decode, type Session } from './session'
 import { clearNeighbours, fitSwings, landmarks, timings, walkMark, walkSteps } from '../core/jump'
 import { sharedShift, upright } from '../core/standing'
@@ -8,7 +9,7 @@ export type Sheet = { motion: MotionData; frames: HTMLCanvasElement[]; ground: [
 export function originalPixels(c: HTMLCanvasElement, doc: Painting, pad?: Padding) {
   return c.getContext('2d')!.getImageData(pad?.left ?? 0, pad?.top ?? 0, doc.width, doc.height).data
 }
-export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
+export async function readSheet(s: Session, bytes: Uint8Array, movement = ''): Promise<Sheet> {
   const source = await decode(bytes)
   const kind = s.active,
     walk = kind === 'walk',
@@ -53,13 +54,16 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
   const old = s.motion,
     ground = s.doc.ground ?? standing(measure(s.base))
   const stands = kind === 'attack' || kind === 'hit'
-  const walked = (cuts: HTMLCanvasElement[], prior?: MotionData) =>
-    walkSteps(
-      cuts.map((c, i) =>
-        walkMark(originalPixels(c, s.doc, prior?.frames[i].pad), w, h, outputWidth, outputHeight)
-      ),
-      outputWidth
-    )
+  const walked = (cuts: HTMLCanvasElement[], prior?: MotionData) => {
+    const marks = cuts.map((c, i) => {
+      const data = originalPixels(c, s.doc, prior?.frames[i].pad)
+      return { ...walkMark(data, w, h, outputWidth, outputHeight), shape: outline(data, w, h) }
+    })
+    const body = track(marks.map(m => m.shape), marks.map(m => [outputWidth / 2, m.y]), outputWidth, outputHeight, gait(movement + ' ' + s.doc.name))
+    if (!body) throw Error('걷기 그림에 빈 칸이 있습니다.')
+    const steps = walkSteps(marks.map((m, i) => ({ ...m, body: body.x[i], y: body.y[i] })), outputWidth)
+    return cadence(steps, old?.scale ?? 100, body.even ? defaultStride(outputHeight) : undefined)
+  }
   const placed = (cuts: HTMLCanvasElement[], prior?: MotionData) => {
     let planted: number | undefined,
       offset = 0
@@ -98,8 +102,7 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
         frames: steps.map((step, i) => ({
           ...step,
           id: old?.frames[i].id ?? crypto.randomUUID(),
-          image: crypto.randomUUID(),
-          ms: 125
+          image: crypto.randomUUID()
         }))
       },
       frames,
@@ -129,4 +132,17 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
   if (kind === 'attack')
     return { motion: { ...common, kind, strike: old?.kind === 'attack' ? old.strike : 3 }, frames, ground }
   return { motion: { ...common, kind }, frames, ground }
+}
+
+export function walkRepair(s: Session, motion: MotionData) {
+  if (motion.kind !== 'walk') return
+  const d = s.doc
+  const shapes = motion.frames.map(f => outline(originalPixels(s.image(f.image)!, d, f.pad), d.width, d.height))
+  const plan = balance(shapes, motion.frames, d.outputWidth, d.outputHeight, gait(d.name), motion.scale)
+  if (!plan?.shaky) return
+  return () => {
+    s.remember()
+    motion.frames.forEach((f, i) => Object.assign(f, plan.corrected[i]))
+    s.changed()
+  }
 }

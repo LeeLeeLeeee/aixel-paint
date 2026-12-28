@@ -1,3 +1,4 @@
+import { scaledStride, walkTimes } from '../core/walk'
 import { edges } from '../core/repair'
 import { repair } from './repair'
 import type { ArtResult } from '../shared/model'
@@ -8,7 +9,7 @@ import { History } from './History'
 import { Running } from './Running'
 import { canvas, message, png, type Session } from './session'
 import { footLimit, motionKind, motionNames } from '../shared/model'
-import { originalPixels, readSheet, type Sheet } from './jump'
+import { originalPixels, readSheet, walkRepair, type Sheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
 import { silhouette, standingHeight, alignment as align, upright } from '../core/standing'
 import './motion.css'
@@ -98,11 +99,12 @@ export function Motion({ s, check, edit, hold }: Props) {
     label = motionNames[s.active]
   const [busy, wait] = useState(false),
     [error, fail] = useState('')
+  const [movement, setMovement] = useState('')
   const [weapon, setWeapon] = useState(s.weapon)
   const [proposal, propose] = useState<Sheet>()
   const stopped = useRef(false)
   const prompts = {
-    walk: 'Move to the right in the way natural to this character.',
+    walk: movement.trim() || 'Move to the right in the way natural to this character.',
     jump: 'Side view, jump to the right.',
     attack: weapon.trim() || 'Attack using the existing equipment or natural anatomy of this character.',
     hit: '오른쪽을 향한 채 앞에서 툭 맞아 움찔한다.',
@@ -123,7 +125,7 @@ export function Motion({ s, check, edit, hold }: Props) {
         const motion = { kind: s.active, ref }
         sheet = (await window.studio.generate({ text: prompts[s.active], motion }))[0]
       }
-      const next = await readSheet(s, sheet)
+      const next = await readSheet(s, sheet, movement)
       if (!j) return s.setSheet(next.motion, next.frames, next.ground)
       propose(next)
       staged = true
@@ -136,6 +138,15 @@ export function Motion({ s, check, edit, hold }: Props) {
   }
   const request = (
     <div className="makeJump">
+      {walk && !busy && (
+        <input
+          aria-label="이동 방법"
+          placeholder="예) 통통 튀듯 걷기"
+          maxLength={180}
+          value={movement}
+          onChange={(e) => setMovement(e.target.value)}
+        />
+      )}
       {s.active === 'attack' && !busy && (
         <input
           aria-label="공격 방법"
@@ -204,7 +215,7 @@ export function Motion({ s, check, edit, hold }: Props) {
           </h1>
           <p>
             {walk
-              ? '기준 그림을 보고 두 걸음을 반복하는 여덟 자세를 그립니다.'
+              ? '이동 방법을 비워 두면 몸에 맞춰 여덟 자세를 그립니다.'
               : s.active === 'jump'
                 ? '기준 그림을 보고 준비부터 착지까지 다섯 자세를 그립니다.'
                 : s.active === 'attack'
@@ -304,16 +315,18 @@ function Timeline({
     keep([])
     finish()
   }
+  const stabilize = useMemo(() => !proposal && walk ? walkRepair(s, walk) : undefined,
+    [s, s.pictureRevision, walk, proposal])
   const strides = walk?.frames.map((f, i) => {
     const stride = proposal?.motion.kind === 'walk' && accept(i) ? proposal.motion.frames[i].stride : f.stride
-    return Math.max(1, Math.round((stride * j.scale) / 100))
+    return scaledStride(stride, j.scale)
   })
   const distance = strides?.reduce((a, b) => a + b, 0) ?? 0
   const durations =
     'airMs' in j
       ? lengths(j, game)
       : strides
-        ? strides.map((n) => (n * 1000) / distance)
+        ? walkTimes(strides)
         : frames.map((f) => f.ms)
   const skip = check && jump
   const sum = (end: number) => Math.round(durations.slice(0, end).reduce((a, b) => a + b, 0))
@@ -521,8 +534,13 @@ function Timeline({
       </>
     ) : j.kind === 'walk' ? (
       <>
+        {stabilize && (
+          <button className="hot alignBody" onClick={() => { play(false); stabilize() }}>
+            위치나 박자가 튑니다 · 흔들림 잡기
+          </button>
+        )}
         <h3>걸음에 맞는 속도 · {distance} px/초</h3>
-        <p>1초에 두 걸음입니다. 게임에서 더 느리면 발이 밀려 보이고, 빠르면 종종걸음이 됩니다.</p>
+        <p>1초에 한 바퀴입니다. 게임에서는 이동 속도에 따라 재생 속도가 달라집니다.</p>
         <small>게임의 이동 속도는 바뀌지 않습니다.</small>
       </>
     ) : (

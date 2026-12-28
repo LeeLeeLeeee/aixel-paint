@@ -1,5 +1,6 @@
+import { cadence, defaultStride, gait, outline, track } from '../core/walk'
 import { clearDraftHaze, clearSheetHaze } from '../core/pixels'
-import { centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, actionHeight, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
+import { fitWalk, centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, actionHeight, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
 import { facing, type Profile, type MotionData, type View } from '../shared/model'
 import { Session, canvas, png } from './session'
 
@@ -130,7 +131,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
     !moving && s.doc.game?.camera === 'quarter'
   )
   const pixels = (c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
-  const height =
+  let height =
     !moving || kind === 'walk'
       ? cycleHeight(cuts.map((c) => c.mark))
       : actionHeight(
@@ -144,10 +145,32 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
       const pair = cuts.slice(i, i + 2).map(({ c, mark }) => ({
         mark, width: c.width, data: c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
       }))
-      const step = old?.frames[i].stride ?? Math.max(1, Math.round(s.doc.outputHeight / 16))
+      const step = old?.frames[i].stride ?? defaultStride(s.doc.outputHeight)
       return quarterStep(pair, view.dir, step * height / turnHeight(s.doc.outputHeight))
     })
     centreQuarterWalk(cuts.map(c => c.mark), contacts)
+  }
+  let fixed: number | undefined
+  if (moving && kind === 'walk') {
+    const { width, height: rows } = cuts[0].c
+    const shapes = cuts.map(({ c }) => outline(pixels(c).data, c.width, c.height))
+    const body = track(shapes, cuts.map(({ mark }) => [mark.x, mark.y]), width, rows, gait(s.doc.name))
+    if (!body) throw Error('걷기 그림에 빈 칸이 있습니다.')
+    // A rear paw can be far from the centre of a long body. Match the
+    // standing silhouette when following that paw would crop the head.
+    const stand = pixels(s.image(view.image)!)
+    const ref = outline(stand.data, stand.width, stand.height)
+    const offset = (ref.x * ref.dx - 0.5) * height * 1.5
+    const centre = shapes.reduce((sum, shape, i) => sum + shape.x * shape.dx * width - body.x[i], 0) / shapes.length
+    const cropped = cuts.some(({ reach }, i) =>
+      Math.max(body.x[i] - reach[0], reach[1] + 1 - body.x[i]) > height * 0.75)
+    const dx = cropped && ref.bottom >= 0 ? centre - offset : 0
+    cuts.forEach(({ mark }, i) => {
+      mark.x = body.x[i] + dx
+      mark.y = body.y[i]
+    })
+    if (body.even) fixed = defaultStride(s.doc.outputHeight)
+    height = fitWalk(cuts, height)
   }
   const images = cuts.map((p) => fit(p, s.doc.width, height))
   s.remember()
@@ -163,8 +186,8 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
         id: old?.id ?? id(),
         image: s.add(picture),
         spots,
-        ms: kind === 'walk' ? (old?.ms ?? 120) : (shared?.frames[i].ms ?? times[kind][i]),
-        foot: old?.foot ?? ([...view.foot] as Point)
+        ms: kind === 'walk' ? 125 : (shared?.frames[i].ms ?? times[kind][i]),
+        foot: (kind === 'walk' ? undefined : old?.foot) ?? ([...view.foot] as Point)
       }
     })
     const core = { id: previous?.id ?? id(), scale: previous?.scale ?? 100 }
@@ -178,12 +201,16 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
               stride:
                 previous?.kind === 'walk'
                   ? previous.frames[i].stride
-                  : Math.max(1, Math.round(s.doc.outputHeight / 16))
+                  : defaultStride(s.doc.outputHeight)
             }))
           }
         : kind === 'attack'
           ? { ...core, kind, frames, strike: shared?.kind === 'attack' ? shared.strike : 3 }
           : { ...core, kind, frames }
+    if (motion.kind === 'walk') {
+      const steps = cadence(motion.frames, motion.scale, fixed)
+      motion.frames.forEach((f, i) => Object.assign(f, steps[i]))
+    }
     if (previous) view.motions[view.motions.indexOf(previous)] = motion
     else view.motions.push(motion)
     s.selected = motion.kind === 'attack' ? motion.strike : 0

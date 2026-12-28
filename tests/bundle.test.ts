@@ -268,6 +268,7 @@ it('adds a loop with scaled strides, then a jump without replacing the walk', ()
   expect(read('asset').motions.걷기).toMatchObject({
     loop: true,
     frameCount: 8,
+    durations: [28, 56, 83, 111, 139, 167, 194, 222],
     strides: [11, 22, 33, 44, 55, 66, 77, 88]
   })
   const first = read('export')

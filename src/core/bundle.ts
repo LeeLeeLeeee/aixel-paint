@@ -1,3 +1,4 @@
+import { scaledStride, walkTimes } from './walk'
 import { piece, dimensions, labels, type Kit, type Piece } from '../shared/ui'
 import { tailOverlap } from './ui'
 import { stageArt } from './stage'
@@ -173,15 +174,14 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
     const name = motionNames[action.kind] + (dir ? '-'+dir : '')
     const cells = action.frames.map((f) => cell(f.foot, action.scale / 100, f.pad))
     motions[name] = { motionId: action.id, cutIds: action.frames.map((f) => f.id) }
+    const strides = action.kind === 'walk' ? action.frames.map(f => scaledStride(f.stride, action.scale)) : undefined
     specs[name] = {
       ...strip(name, cells),
       ...(dir && {of: motionNames[action.kind], dir}),
       loop: action.kind === 'walk',
-      durations: action.frames.map((f) => f.ms),
+      durations: strides && !views ? walkTimes(strides).map(n => Math.max(1, Math.round(n))) : action.frames.map((f) => f.ms),
       ...(action.kind === 'jump' && { grounded: [true, false, false, false, true] }),
-      ...(action.kind === 'walk' && {
-        strides: action.frames.map((f) => Math.max(1, Math.round((f.stride * action.scale) / 100)))
-      }),
+      ...(strides && { strides }),
       ...(action.kind === 'attack' && {
         frameIntents: action.frames.map((_, i) => ({
           intent: i < action.strike ? '준비' : i === action.strike ? '타격' : '거두기',

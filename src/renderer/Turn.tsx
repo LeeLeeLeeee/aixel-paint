@@ -1,3 +1,4 @@
+import { walkRepair } from './jump'
 import { headSpan, turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { drawnView, motionNames, readyMotions, type View } from '../shared/model'
@@ -45,6 +46,8 @@ export function Turn({
   const title = moving ? motionNames[kind] : '서기'
   const find = (v: View) => v.motions.find((m) => m.kind === kind)
   const motion = moving ? find(source) : undefined
+  const stabilize = useMemo(() => !mirror && motion ? walkRepair(s, motion) : undefined,
+    [s, s.pictureRevision, motion, mirror])
   const frames = motion?.frames
   const index = Math.max(0, s.selected)
   const frame = frames?.[index]
@@ -137,6 +140,15 @@ export function Turn({
       hold(false)
     }
   }
+  // The game draws every cut at its own anchor. Follow it during playback,
+  // including the reflected view. Keep the canvas still while dragging the anchor.
+  function shift(preview: boolean) {
+    if (!walking || !frame) return
+    const zoom = preview ? 1 : scale
+    const x = (mirror ? -1 : 1) * (0.5 - frame.foot[0] / doc.outputWidth) * zoom
+    const y = 1 / 3 + (0.5 - frame.foot[1] / doc.outputHeight) * zoom
+    return x * 100 + '% ' + ((preview ? 50 : 0) + y * 100) + '%'
+  }
   function figure(v: typeof item, flipped: boolean, label?: string) {
     const [x, y] = v.foot
     return (
@@ -145,7 +157,8 @@ export function Turn({
         <div
           className="turnCell"
           style={{
-            transformOrigin: flipped
+            translate: play ? shift(false) : undefined,
+            transformOrigin: flipped || (play && walking)
               ? 'center'
               : (x / doc.outputWidth) * 100 + '% ' + (y / doc.outputHeight) * 100 + '%',
             transform: flipped ? 'scaleX(-1)' : undefined,
@@ -222,7 +235,8 @@ export function Turn({
           <div className={quarter ? 'forest topFloor diamond' : 'forest topFloor'}>
             <div
               style={{
-                scale: mirror ? '-1 1' : undefined,
+                translate: shift(true),
+                transform: mirror ? 'translateX(-50%) scaleX(-1)' : undefined,
                 height: ((doc.outputHeight * scale) / screen) * 100 + '%'
               }}
             >
@@ -363,6 +377,11 @@ export function Turn({
                   </button>
                 ))}
               </div>
+              {stabilize && (
+                <button className="hot" disabled={busy} onClick={() => { animate(false); stabilize() }}>
+                  위치나 박자가 튑니다 · 흔들림 잡기
+                </button>
+              )}
               <small>앞에 나온 발이 서로 다른지 보세요.</small>
               <hr />
             </>

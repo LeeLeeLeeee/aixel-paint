@@ -17,12 +17,18 @@ function jumpPrompt() {
 function walkPrompt() {
   return 'Use image_gen once. Draw a seamless locomotion cycle of the exact reference character facing RIGHT in strict side profile. ' + anatomy +
     'Transparent 2048x1024 sheet, FOUR columns by TWO rows, eight equally spaced square cells. Center each body at 57% of cell width, baseline at 86% of height. ' +
-    'Inspect the reference first and pick the ONE matching case below. Include ONLY that case in the image_gen request and omit the others. An explicit way of moving in the art request wins. ' +
-    'CASE two walking legs: shade the far arm and far leg one distinctly DARKER tone than the near pair in EVERY frame, including footwear. Brisk long strides, opposite arm swing if it has arms, one foot always grounded. 1 near bright foot far forward, dark far toe behind. 2 sink onto near foot. 3 passing: lift dark far knee HIGH toward waist. 4 rise on near toe, dark leg swings forward. 5 REVERSE the leading foot: dark far heel far forward, bright near toe behind. 6 sink onto far foot. 7 passing: lift bright near knee HIGH toward waist. 8 rise on far toe, bright leg swings forward. Never copy row one into row two. ' +
-    'CASE four or more legs: keep the exact leg count and the natural horizontal posture, never rear up. Shade all far legs one distinctly DARKER tone. Walk with diagonal pairs, front and hind feet always staying under their own end of the body. 1 near front and far hind reach forward, the other pair trails. 2 weight sinks onto the reaching pair. 3 the other pair lifts and passes. 4 it swings forward. 5-8 REVERSE the pairs. Extra legs alternate with their neighbours. ' +
+    movementCases('shade the far arm and far leg one distinctly DARKER tone than the near pair in EVERY frame, including footwear. Brisk long strides, opposite arm swing if it has arms, one foot always grounded. 1 near bright foot far forward, dark far toe behind. 2 sink onto near foot. 3 passing: lift dark far knee HIGH toward waist. 4 rise on near toe, dark leg swings forward. 5 REVERSE the leading foot: dark far heel far forward, bright near toe behind. 6 sink onto far foot. 7 passing: lift bright near knee HIGH toward waist. 8 rise on far toe, bright leg swings forward. Never copy row one into row two. ',
+      'Keep the two near legs bright, the two far legs DARK from shoulder or hip all the way to paw. Show all four paws separately. Walk with diagonal pairs. Plan the two contacts first. 1 bright near front and dark far hind reach forward: the bright legs stretch APART. 5 dark far front and bright near hind reach forward: the bright legs angle INWARD toward the belly, the DARK legs stretch APART. The foremost paw MUST change colour. ')
+}
+
+function movementCases(two: string, diagonal: string) {
+  return 'Inspect the reference first and pick the ONE matching case below. Include ONLY that case in the image_gen request and omit the others. An explicit way of moving in the art request wins. ' +
+    'CASE two walking legs: ' + two +
+    'CASE four or more legs: keep the exact leg count and the natural horizontal posture, never rear up. ' + diagonal +
+    '2 and 6 sink onto the reaching pair, 3 and 7 trailing paws lift and pass, 4 and 8 swing them forward. Keep a supporting paw grounded throughout. Extra legs alternate with their neighbours. ' +
     'CASE airborne on wings: stay off the ground at a steady height, legs if any tucked and still. One wingbeat: 1 wings highest, 2-4 sweep down as the body lifts slightly, 5 wings lowest, 6-8 fold and rise back. A winged character standing on its legs walks using its leg case, wings folded. ' +
     'CASE long limbless body such as a snake or worm: slither along the ground. Keep the belly on the baseline and the body length and thickness constant. A smooth wave travels from head to tail, advancing one eighth per pose. No bouncing, hopping, squashing or floating. ' +
-    'CASE other legless body such as a fish, ghost or slime: swim, glide or bounce with its own anatomy, keeping the underside legless. Show a rhythmic bounce, squashing wide then stretching tall. 1 compress, 2 squash lowest and widest, 3 spring tall, 4 rise, 5 float high, 6 tip forward, 7 descend, 8 settle. Bend any existing tail in a delayed wave. ' +
+    'CASE other legless body such as a fish, ghost or slime: swim, glide or bounce with its own anatomy, keeping the underside legless. Keep the body centre steady and the silhouette close to rest for repeated movement. 1 start gently compressing, 2 reach 85–90% of resting height, 3–4 ease back to rest, 5–6 stretch slightly to at most 105%, 7–8 ease back. For swimmers show propulsion mainly through a wave in existing fins and tail: sweep back, flex, then fan forward, with the tail tip following slightly late. Only exaggerate the bounce and stretch when explicitly requested, for example 통통 튀게, 쫀득하게 or 세게. ' +
     'Read left to right. Lag loose features behind the main motion. Pose eight leads into one without repeating it. No borders, text, effects, scenery, shadows or floor.'
 }
 function combatPrompt(kind: 'attack' | 'hit' | 'defeat') {
@@ -200,20 +206,20 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
   }
 }
 
-function turnPrompt({dir,walk,beat,action,quarter}:NonNullable<RequestArt['turn']>) {
+export function turnPrompt({dir,walk,beat,action,quarter}:NonNullable<RequestArt['turn']>) {
   const camera = quarter
-    ? 'isometric 2:1 orthographic quarter-view game art. Show the TOP planes of the hat, shoulders, held objects and boots. Foreshorten the torso. Turn head and hips diagonally at 45 degrees. No ground or diamond.'
+    ? 'isometric 2:1 orthographic quarter-view game art. Show the TOP planes of the body and any accessories. Foreshorten the body. Face diagonally at 45 degrees. No ground or diamond.'
     : 'top-down game art, camera about 25 degrees above eye level.'
-  const common = 'Use image_gen once. Smooth original full-body 2D '+camera+' True transparent PNG, no background, fog, shadow on the ground, text or grid lines. Keep every limb and accessory inside its cell with transparent margins. Carry items in the same anatomical hand even as the character turns. '
-  const still = 'Stand STILL with feet side by side at hip width, toes pointing in the facing direction. Equal weight, legs straight, neither foot forward or lifted. The nearer boot is only slightly lower in the image due to perspective.'
+  const common = 'Use image_gen once. Smooth original full-body 2D '+camera+' True transparent PNG, no background, fog, shadow on the ground, text or grid lines. Keep every limb and accessory inside its cell with transparent margins. Preserve the requested anatomy. If carrying anything, keep it in the same anatomical hand as the character turns. '
+  const still = 'Rest in a neutral pose natural to this body. Keep all walking feet, if any, planted evenly under the body with no stride. Keep four-legged bodies horizontal, flying bodies aloft and slithering bodies on the ground.'
   if (quarter && !dir) return common+'Square sheet of FOUR neutral standing views of the SAME character in a 2x2 equal grid. Top left toward LOWER RIGHT, top right away toward UPPER LEFT, bottom left toward LOWER LEFT, bottom right away toward UPPER RIGHT. Match height, face, colours, markings and line weight. '+still
-  if (!dir) return common + 'Square sheet of FOUR neutral standing views of the SAME character in a 2x2 equal grid. Top left FRONT facing viewer, top right BACK facing away, bottom left facing screen LEFT, bottom right facing screen RIGHT. Match height, face, colours, markings and line weight. Both feet on the same baseline within each cell.'
+  if (!dir) return common + 'Square sheet of FOUR neutral standing views of the SAME character in a 2x2 equal grid. Top left FRONT facing viewer, top right BACK facing away, bottom left facing screen LEFT, bottom right facing screen RIGHT. Match height, face, colours, markings and line weight. '+still
   const angle = quarter ? {s:'LOWER RIGHT',n:'UPPER LEFT away',w:'LOWER LEFT',e:'UPPER RIGHT away'}[dir] : {s:'FRONT facing viewer', n:'BACK facing away, no face', w:'LEFT profile facing screen left',e:'RIGHT profile facing screen right'}[dir]
   const place = {s:'upper left',n:'upper right',w:'lower left',e:'lower right'}[dir]
   const right = quarter
     ? (dir === 'e' || dir === 'n' ? 'screen RIGHT in this rear view' : 'screen LEFT in this front view')
     : { s:'screen LEFT', n:'screen RIGHT in this rear view', e:'the near side', w:'the far side' }[dir]
-  const hand = 'Identify the carrying hand from that standing view. The anatomical right hand is on '+right+', left hand on the opposite side. Keep the object in that same hand in BOTH rows, including every frame of row 2. Never mirror the prop with the stepping leg. '
+  const hand = 'Only if holding an object, identify the carrying hand from that standing view. The anatomical right hand is on '+right+', left hand on the opposite side. Keep the object in that same hand in BOTH rows, including every frame of row 2. Never mirror the prop with the stepping leg. '
   const ref = common + 'Match only the '+place+' character in reference 1. Keep the same '+angle+' view throughout. '+hand
   if (action) {
     const timing = beat ? 'Reference 2 shows ONLY the action timing. Do not copy the viewing direction or swap hands. ' : ''
@@ -223,12 +229,13 @@ function turnPrompt({dir,walk,beat,action,quarter}:NonNullable<RequestArt['turn'
     const target = {s:'down towards viewer, low and clear BELOW the coat hem',n:'UP past the head so the object is clearly visible ABOVE the ears',w:'far LEFT beyond the nose',e:'far RIGHT beyond the nose'}[dir]
     return sheet+'Strong thrust with held object (or paw if empty-handed). 1 ready, 2 pull back, 3 already lean and lunge forward while the held object trails behind, never return to standing between wind-up and impact, 4 IMPACT (bottom left) ONLY full extension: thrust '+target+'. Lean into the strike, closing the hand around the handle through frames 3–5. The free end, never the handle, points in the direction of the thrust. Show the object completely clear of the body silhouette with a visible gap. 5 retract, 6 recover. Feet planted, determined expression. Secondary motion trails the thrust.'
   }
-  if (!walk && quarter) return ref+still+' One square pose, no other views.'
-  if (!walk) return ref+'One square standing pose, both feet on the same baseline. No other views.'
-  const rhythm = beat ? 'Reference 2 shows FOOT TIMING only. Never copy its direction. ' : ''
+  if (!walk) return ref+still+' One square pose, no other views.'
+  const rhythm = beat ? 'Reference 2 shows only the motion timing. Never copy its direction. ' : ''
   const hint = quarter ? 'Move diagonally toward the '+angle+'. Keep the far leg darker. The nearer leg reaches forward in frame '+(dir==='s'||dir==='e'?'1 and trails in frame 5.':'5 and trails in frame 1.') : {s:'The right foot lands on screen left in frame 1, the left foot on screen right in frame 5.',
-    n:'Show a raised sole on screen left behind the planted boot in row 1. In row 2 only the sole on screen right is lifted.',
-    w:'Frame 1 near leg goes back, far leg reaches left, near arm forward. Frame 5 near leg reaches left, far leg back, near arm back.',
-    e:'Frame 1 near leg reaches right, far leg back, near arm back. Frame 5 near leg goes back, far leg reaches right, near arm forward.'}[dir]
-  return ref+rhythm+'Wide sheet of eight walking frames, four equal columns by two rows. No turns. Consistent scale. Frames 1–4 anatomical RIGHT foot reaches forward, plants, bears weight as left passes, pushes off. Frames 5–8 MUST REVERSE FEET, LEFT foot reaches forward, plants, bears weight as right passes, pushes off. '+hint+' Walk, never run. Keep at least one boot touching the floor in EVERY frame. Swing the arms opposite the legs. Tail and accessories follow the motion slightly late. Do not repeat frame 1 at the end.'
+    n:'Show a raised sole on screen left behind the planted foot in row 1. In row 2 only the sole on screen right is lifted.',
+    w:'Frame 1 near leg goes back, far leg reaches left, near arm forward if present. Frame 5 near leg reaches left, far leg back, near arm back if present.',
+    e:'Frame 1 near leg reaches right, far leg back, near arm back if present. Frame 5 near leg goes back, far leg reaches right, near arm forward if present.'}[dir]
+  const two = 'Frames 1–4 anatomical RIGHT foot reaches forward, plants, bears weight as left passes, pushes off. Frames 5–8 MUST REVERSE FEET, LEFT foot reaches forward, plants, bears weight as right passes, pushes off. '+hint+' Walk, never run. Keep at least one foot grounded. Swing any arms opposite the legs. '
+  const diagonal = 'Walk with diagonal pairs. Anatomical right is on '+right+'. 1 right front and left hind reach forward, left front and right hind trail. 5 REVERSE: left front and right hind reach forward, right front and left hind trail. '
+  return ref+rhythm+anatomy+'Wide sheet of eight locomotion frames, four equal columns by two rows. Move in the facing direction. No turns. Consistent scale. '+movementCases(two, diagonal)
 }
