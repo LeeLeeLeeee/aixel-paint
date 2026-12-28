@@ -397,7 +397,7 @@ export class Work {
     return result
   }
 
-  save(value: Painting, pictures: Pictures, thumb: Uint8Array) {
+  save(value: Painting, pictures: Pictures, thumb?: Uint8Array) {
     const doc = painting.parse(value)
     const path = join(this.dir, 'work.json')
     if (doc.id !== this.key || (existsSync(path) ? readFileSync(path, 'utf8') : '') !== this.last)
@@ -429,7 +429,7 @@ export class Work {
     doc.revision++
     const stretch = doc.ui && Object.values(doc.ui.parts).some(p => p?.stretch)
     const next = JSON.stringify({ schemaVersion: doc.stacks ? 12 : doc.turn ? (doc.game?.camera === 'quarter' ? 11 : 10) : stretch ? 8 : doc.ui ? 7 : cuts.some(f => f.pad) ? 6 : 5, drawing: doc })
-    atomic(join(this.dir, 'thumb.png'), thumb)
+    if (thumb) atomic(join(this.dir, 'thumb.png'), thumb)
     atomic(path, next)
     this.last = next
     // work.json already points to the new image. Undo snapshots live in the editor.

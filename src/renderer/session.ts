@@ -17,6 +17,16 @@ export function png(c: HTMLCanvasElement) {
     c.toBlob((b) => (b ? resolve(b) : reject(Error('PNG를 만들 수 없습니다.'))))
   ).then(async (b) => new Uint8Array(await b.arrayBuffer()))
 }
+function savedPng(worker: Worker, c: HTMLCanvasElement) {
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const fail = () => reject(Error('PNG를 만들 수 없습니다.'))
+    worker.onmessage = ({ data }: MessageEvent<ArrayBuffer | null>) => data ? resolve(new Uint8Array(data)) : fail()
+    worker.onerror = fail
+    createImageBitmap(c).then(bitmap => {
+      worker.postMessage(bitmap, [bitmap])
+    }).catch(fail)
+  })
+}
 export async function decode(bytes: Uint8Array) {
   const img = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
   if (img.width > 4096 || img.height > 4096) throw Error('가로와 세로가 4096px 이하인 PNG를 골라 주세요.')
@@ -190,6 +200,7 @@ export class Session {
     this.select(motion.kind === 'attack' ? motion.strike : motion.kind === 'jump' ? 2 : 0)
     this.changed()
   }
+  private thumbnail?: HTMLCanvasElement
   private saved = new Set<string>()
   static async open(id: string) {
     const { doc, pictures, sent } = await window.studio.open(id)
@@ -202,6 +213,7 @@ export class Session {
       )
       const session = new Session(doc, images)
       session.active = doc.turn ? 'walk' : doc.motions[0]?.kind ?? 'jump'
+      session.thumbnail = session.image(doc.ui?.parts.window?.image) ?? session.base
       session.saved = new Set(Object.keys(pictures))
       session.sent = sent
       return session
@@ -318,7 +330,7 @@ export class Session {
     this.pending = true
     this.status = '저장 중'
     clearTimeout(this.timer)
-    const wait = Math.max(0, Math.min(360, this.since + 2000 - Date.now()))
+    const wait = Math.max(0, Math.min(220, this.since + 2000 - Date.now()))
     this.timer = window.setTimeout(() => void this.flush().catch(() => {}), wait)
     this.notify()
   }
@@ -347,15 +359,19 @@ export class Session {
         if (!doc.name.trim()) throw Error('그림 이름을 적어 주세요.')
         const scale = Math.min(96 / c.width, 96 / c.height)
         const pictures: Record<string, Uint8Array> = {}
-        // The browser may hold each PNG back for a second, so ask for a whole sheet at once.
-        await Promise.all(
-          [...imagesOf(doc)].map(async (key) => {
-            if (this.saved.has(key)) return
-            pictures[key] = key === doc.original && this.bytes ? this.bytes : await png(images[key])
-          })
-        )
-        const thumb = await png(canvas(Math.max(1, c.width * scale), Math.max(1, c.height * scale), c))
-        this.doc.revision = await window.studio.save(doc, pictures, thumb)
+        const worker = new Worker(new URL('./savePng.ts', import.meta.url), { type: 'module' })
+        try {
+          for (const key of imagesOf(doc)) {
+            if (this.saved.has(key)) continue
+            pictures[key] = key === doc.original && this.bytes ? this.bytes : await savedPng(worker, images[key])
+          }
+          const thumb = this.thumbnail === c ? undefined :
+            await savedPng(worker, canvas(Math.max(1, c.width * scale), Math.max(1, c.height * scale), c))
+          this.doc.revision = await window.studio.save(doc, pictures, thumb)
+          this.thumbnail = c
+        } finally {
+          worker.terminate()
+        }
         this.saved = imagesOf(doc)
         this.bytes = undefined
       }

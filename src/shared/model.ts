@@ -164,7 +164,7 @@ export interface Studio {
   open(id: string): Promise<{doc: Painting; pictures: Pictures;sent:Edition|null}>
   flatten(revision:number):Promise<string>
   send(revision:number):Promise<Edition>
-  save(doc: Painting, pictures: Pictures, thumbnail: Uint8Array): Promise<number>
+  save(doc: Painting, pictures: Pictures, thumbnail?: Uint8Array): Promise<number>
   leave(): Promise<void>
   onClose(callback: () => void): () => void
   close(): void

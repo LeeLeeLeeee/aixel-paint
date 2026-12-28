@@ -814,3 +814,30 @@ it('keeps hidden layer sources while exporting and copying only the composite', 
   copy.close()
   work.close()
 })
+
+it('keeps the previous layered save if the next composite is written but a layer fails', () => {
+  const { work, doc, bytes } = fixture()
+  const star = { ...doc.layers[0], id: randomUUID(), image: randomUUID(), opacity: 100, clip: false }
+  const bottom = { ...star, id: randomUUID(), image: doc.original }
+  doc.stacks = { [doc.id]: [bottom, star] }
+  doc.revision = work.save(doc, { [star.image]: bytes }, bytes)
+  const previous = work.open()
+  const composite = randomUUID()
+  doc.layers[0].image = composite
+  star.image = randomUUID()
+  const small = PNG.sync.write(new PNG({ width: 1, height: 1 }))
+  expect(() => work.save(doc, { [composite]: bytes, [star.image]: small })).toThrow('크기')
+  expect(readFileSync(join(work.dir, composite + '.png'))).toEqual(bytes)
+  expect(work.open()).toEqual(previous)
+  work.close()
+})
+
+it('saves a layer lock without resubmitting the pictures or thumbnail', () => {
+  const { work, doc, bytes } = fixture()
+  const locked = { ...doc.layers[0], locked: true, id: randomUUID(), opacity: 100, clip: false }
+  doc.stacks = { [doc.id]: [locked] }
+  doc.revision = work.save(doc, {})
+  expect(readFileSync(join(work.dir, 'thumb.png'))).toEqual(bytes)
+  expect(work.open().doc.stacks).toEqual(doc.stacks)
+  work.close()
+})
