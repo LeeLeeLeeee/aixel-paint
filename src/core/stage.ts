@@ -43,6 +43,20 @@ function place(src: Pixels, w: number, h: number, width: number, height: number,
   return out
 }
 
+// The inspector measures the picture. Item cuts also include the space for floating.
+const itemRatio = 0.78
+export function picturePixels(kind: StageData['kind'], size: number) {
+  return kind === 'item' ? Math.round(size * itemRatio) : size
+}
+
+export function cutSize(spec: StageData, pixels: number) {
+  const length = Math.round(pixels)
+  // Several cut sizes can show the same long edge. Keep the exact original in that case.
+  if (!Number.isFinite(length) || length === picturePixels(spec.kind, spec.size)) return spec.size
+  const size = spec.kind === 'item' ? Math.round(length / itemRatio) : length
+  return Math.max(16, Math.min(512, size))
+}
+
 export function platformThickness(tile: number) {
   return { min: Math.round(tile * 1.25), max: tile * 2 }
 }
@@ -167,7 +181,7 @@ export function stageArt(spec: StageData, tile: number, source: Pixels, w: numbe
   const box = bounds(data, w, h)
   const pic = crop(data, w, box.left, box.top, box.width, box.height)
   if (kind === 'platform') return platform(pic, tile, size, box.width, box.height)
-  const ratio = (0.78 * size) / Math.max(box.width, box.height)
+  const ratio = (itemRatio * size) / Math.max(box.width, box.height)
   const iw = Math.max(1, Math.round(box.width * ratio)),
     ih = Math.max(1, Math.round(box.height * ratio))
   const image = area(pic, box.width, box.height, iw, ih)

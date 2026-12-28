@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync
 import { PNG } from 'pngjs'
 import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
-import { platformThickness, stageArt } from '../src/core/stage'
+import { cutSize, picturePixels, platformThickness, stageArt } from '../src/core/stage'
 import { filledStrip, joinStrip, standingRow } from '../src/core/landscape'
 import { heightWarnings } from '../src/core/standing'
 import { dropPlainStacks, firstSentence, part, type Painting } from '../src/shared/model'
@@ -472,6 +472,45 @@ it('keeps the id and last export of a platform omitted from a later batch', () =
   expect(again.send(doc.revision)).toMatchObject({ changed: [3] })
   expect(variants().map((v) => v.version)).toEqual([3, 1, 2, 1])
   again.close()
+})
+
+it('keeps existing cut sizes when the displayed number is unchanged', () => {
+  for (const kind of ['item', 'spark', 'dust'] as const)
+    for (let size = 16; size <= 512; size++)
+      expect(cutSize({ kind, size }, picturePixels(kind, size))).toBe(size)
+  const dust = { kind: 'dust' as const, size: 224 }
+  expect([NaN, 0, 183.5, 900].map(n => cutSize(dust, n))).toEqual([224, 16, 184, 512])
+})
+
+it('keeps the requested item length and floating room in all twelve cuts', () => {
+  const source = new Uint8ClampedArray(6 * 9 * 4).fill(255)
+  for (const length of [12, 87, 157, 399]) {
+    const size = cutSize({ kind: 'item', size: 64 }, length)
+    const { frames } = stageArt({ kind: 'item', size }, 60, source, 6, 9)
+    expect(frames).toHaveLength(12)
+    for (const frame of frames) {
+      const top = Math.floor(frame.indexOf(255) / (size * 4))
+      const bottom = Math.floor(frame.lastIndexOf(255) / (size * 4))
+      expect(bottom - top + 1).toBe(length)
+      expect(top).toBeGreaterThan(0)
+      expect(bottom).toBeLessThan(size - 1)
+    }
+  }
+})
+
+it('aligns identical cells at odd effect sizes', () => {
+  const source = new Uint8ClampedArray(96 * 64 * 4)
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++)
+    if (Math.abs(x % 32 - 16) < 6 && Math.abs(y % 32 - 16) < 6) source[(y * 96 + x) * 4 + 3] = 255
+  for (const kind of ['spark', 'dust'] as const) {
+    const { frames } = stageArt({ kind, size: 173 }, 60, source, 96, 64)
+    expect(frames).toHaveLength(6)
+    expect(frames[0][(86 * 173 + 86) * 4 + 3]).toBe(255)
+    for (const frame of frames) {
+      expect(frame.length).toBe(173 * 173 * 4)
+      expect(frame.every((v, i) => v === frames[0][i])).toBe(true)
+    }
+  }
 })
 
 it('finds one landing line, clears outside mist and keeps enclosed translucency', () => {

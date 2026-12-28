@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { NewArt, useRequestText } from './NewArt'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { stageNames, type StageKind, type Book, type Profile, type StageData } from '../shared/model'
-import { stageArt, platformThickness } from '../core/stage'
+import { cutSize, picturePixels, stageArt, platformThickness } from '../core/stage'
 import { Session, canvas, decode, message } from './session'
 import { Picture } from './Draw'
 import { History } from './History'
@@ -47,7 +47,7 @@ export function NewStage({
   const tile = game?.tileSize?.width ?? 64
   const thickness = kind === 'platform' ? platformThickness(tile) : undefined
   // An item leaves room to float inside its cut. Compare the picture itself.
-  const shown = kind === 'item' ? Math.round(size * 0.78) : size
+  const shown = picturePixels(kind, size)
   const selected = works.find((w) => w.id === key)
   async function create(bytes: Uint8Array, reference?: string, prompt = text) {
     const source = await decode(bytes)
@@ -217,29 +217,36 @@ function ScaleFigure({
 }
 function Playback({
   frames,
+  spec,
+  preview,
   ms,
   backdrop,
   screenHeight,
   hero,
-  kind,
   surface,
   height,
   drag,
   tile
 }: {
+  spec: StageData
+  preview?: number
   frames: HTMLCanvasElement[]
   ms: number
   backdrop?: string
   screenHeight: number
   hero?: Work
-  kind: StageKind
   surface: number
   height: number
   drag: (n?: number, done?: boolean) => void
   tile: number
 }) {
+  const { kind } = spec
   const start = useRef(0)
-  const width = frames[0].width
+  const corner = useRef<{ x: number; y: number; scale: number } | null>(null)
+  const width = preview ?? frames[0].width
+  const frameHeight = preview ?? frames[0].height
+  const edge = picturePixels(kind, width)
+  const ground = surface * frameHeight / frames[0].height
   const platform = kind === 'platform',
     feet = platform || kind === 'dust'
   const compare = backdrop !== undefined
@@ -254,24 +261,35 @@ function Playback({
   // Fit both subjects at the same scale. Keep the handle in screen pixels.
   const above = compare ? (hero?.hero?.foot ?? height) : 0
   const below = compare ? height - above : 0
-  const high = Math.max(above, feet ? surface : 0)
-  const low = Math.max(below, feet ? frames[0].height - surface : 0)
+  const high = Math.max(above, feet ? ground : 0)
+  const low = Math.max(below, feet ? frameHeight - ground : 0)
   const needed = Math.max(platform ? 8 * tile : width, compare ? height : 0) + shift * 2
   const scale = room.width
     ? Math.min(1, Math.max(1, room.width - 96) / needed,
-        Math.max(1, room.height - 40) / Math.max(frames[0].height, high + low))
+        Math.max(1, room.height - 40) / Math.max(frameHeight, high + low))
     : 1
   const foot = backdrop && !platform
     ? Math.max(high + 20, room.height / scale - Math.max(low + 20, Math.round(screenHeight / 9)))
     : (room.height / scale + high - low) / 2
+  const top = compare && feet ? foot - ground : (room.height / scale - frameHeight) / 2
   const [index, show] = useState(0)
   const effect = frames.length === 6
   const [paused, pause] = useState(false)
   useEffect(() => {
-    if (!ms || paused) return
+    if (!ms || paused || preview !== undefined) return
     const id = setInterval(() => show((i) => (i + 1) % (effect ? 16 : frames.length)), ms)
     return () => clearInterval(id)
-  }, [frames, ms, effect, paused])
+  }, [frames, ms, effect, paused, preview !== undefined])
+  function dragged(x: number, y: number) {
+    const origin = corner.current!
+    const dx = (x - origin.x) / origin.scale
+    const dy = (origin.y - y) / origin.scale
+    // The picture grows about its centre. In comparison mode it also moves away from the hero.
+    const shiftRate = compare && !feet ? 0.27 * spec.size / picturePixels(kind, spec.size) : 0
+    const vx = 0.5 + shiftRate, vy = compare && feet ? surface / spec.size : 0.5
+    const delta = (dx * vx + dy * vy) / (vx * vx + vy * vy)
+    return cutSize(spec, picturePixels(kind, spec.size) + delta)
+  }
   return (
     <>
       <div ref={viewport} className="stage-screen">
@@ -287,14 +305,51 @@ function Playback({
           <div
             className="stage-object"
             style={{
-              visibility: index >= frames.length ? 'hidden' : 'visible',
+              visibility: index >= frames.length && preview === undefined ? 'hidden' : 'visible',
               left: 'calc(50% + ' + (shift - width / 2) + 'px)',
-              top: compare && feet ? foot - surface : 'calc(50% - ' + frames[0].height / 2 + 'px)'
+              top,
+              transform: preview === undefined ? undefined : 'scale(' + width / frames[0].width + ')'
             }}
           >
-            <Picture source={frames[index] ?? frames[0]} />
+            <Picture source={preview !== undefined && !effect ? frames[0] : frames[index] ?? frames[2] ?? frames[0]} />
           </div>
         </div>
+        {!platform && (
+          <div className="cut-outline" style={{
+            left: 'calc(50% + ' + (shift - edge / 2) * scale + 'px)',
+            top: (top + (frameHeight - edge) / 2) * scale,
+            width: edge * scale,
+            height: edge * scale
+          }}>
+            <button
+              className="cut-grip"
+              title="모서리를 끌어 크기 조절"
+              onPointerDown={(e) => {
+                if (e.button !== 0 || corner.current) return
+                corner.current = { x: e.clientX, y: e.clientY, scale }
+                e.currentTarget.setPointerCapture(e.pointerId)
+                drag(spec.size)
+              }}
+              onPointerMove={(e) => {
+                if (corner.current && e.currentTarget.hasPointerCapture(e.pointerId)) drag(dragged(e.clientX, e.clientY))
+              }}
+              onPointerUp={(e) => {
+                if (!corner.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+                drag(dragged(e.clientX, e.clientY), true)
+                corner.current = null
+              }}
+              onLostPointerCapture={() => {
+                if (corner.current) drag()
+                corner.current = null
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <path d="M3 13 13 3M7 3h6v6M3 7v6h6"/>
+              </svg>
+            </button>
+            {preview !== undefined && <output>{edge}px</output>}
+          </div>
+        )}
         {platform && (
           <button
             className="grip"
@@ -371,7 +426,9 @@ export function Stage({
     item = kind === 'item'
   const tile = d.game?.tileSize?.width ?? 64
   const comparisonHeight = hero?.hero?.height ?? d.game?.referenceHeight ?? Math.round((d.game?.screenHeight ?? 1080) * 0.3556)
-  const art = useMemo(() => prepare(s.base, { ...spec, size }, tile), [s.base, kind, size, tile])
+  // Scale the current frame while dragging. Rebuild the aligned strip once on release.
+  const baked = platform ? size : spec.size
+  const art = useMemo(() => prepare(s.base, { ...spec, size: baked }, tile), [s.base, kind, baked, tile])
   const [backdrop, setBackdrop] = useState('')
   const [mode, choose] = useState('게임 배경')
   useEffect(() => {
@@ -421,7 +478,9 @@ export function Stage({
     }
     s.changed()
   }
-  const visible = item ? Math.round(size * 0.78) : size
+  const visible = picturePixels(kind, size)
+  const min = picturePixels(kind, 16), max = picturePixels(kind, 512)
+  const presets = [32, 64, ...(item ? [87] : []), 96, 112, 128, 160, 192, 224, 256, 320, 384, ...(item ? [399] : [448, 512])]
   async function save() {
     hold(true)
     wait(true)
@@ -463,7 +522,7 @@ export function Stage({
       <article className={mode === '밝게' ? 'light' : ''}>
         <div className="row options">
           <strong>게임에서 보기</strong>
-          {art.frames && <small>{art.width} × {art.height}px</small>}
+          {art.frames && <small>{platform ? art.width : size} × {platform ? art.height : size}px</small>}
           <i />
           {['게임 배경', '밝게', '어둡게'].map((m) => (
             <button key={m} aria-pressed={m === mode} onClick={() => choose(m)}>
@@ -473,7 +532,8 @@ export function Stage({
         </div>
         {art.frames ? (
           <Playback
-            kind={kind}
+            spec={spec}
+            preview={platform ? undefined : dragging}
             surface={art.surface}
             tile={tile}
             hero={hero}
@@ -533,36 +593,33 @@ export function Stage({
               <p>길이를 눌러 미리 보고, 보낼 길이에 체크하세요.</p>
             </>
           ) : (
-            <select
-              aria-label={item ? '그림 크기' : '한 컷의 크기'}
-              value={visible}
-              onChange={(e) => resize(Math.round(Number(e.target.value) / (item ? 0.78 : 1)))}
-            >
-              {[
-                ...new Set([
-                  32,
-                  64,
-                  ...(item ? [87] : []),
-                  96,
-                  112,
-                  128,
-                  160,
-                  192,
-                  224,
-                  256,
-                  320,
-                  384,
-                  ...(item ? [399] : [448, 512]),
-                  visible
-                ])
-              ]
-                .sort((a, b) => a - b)
-                .map((n) => (
-                  <option value={n} key={n}>
-                    {n}px
-                  </option>
-                ))}
-            </select>
+            <>
+              <div className="cut-size">
+                <input
+                  type="number"
+                  key={visible}
+                  aria-label={item ? '그림 크기' : '한 컷의 크기'}
+                  min={min}
+                  max={max}
+                  defaultValue={visible}
+                  onBlur={(e) => {
+                    const next = cutSize(spec, e.currentTarget.valueAsNumber)
+                    e.currentTarget.value = String(picturePixels(kind, next))
+                    resize(next)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') e.currentTarget.value = String(visible)
+                    if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+                  }}
+                />
+                <small>px</small>
+                <select aria-label="크기 빠른 선택" value="" onChange={(e) => resize(cutSize(spec, Number(e.target.value)))}>
+                  <option value="" disabled>빠른 선택</option>
+                  {presets.map(n => <option value={n} key={n}>{n}px</option>)}
+                </select>
+              </div>
+              <p><small>{min}~{max}px · 그림 오른쪽 위 모서리를 끌어 조절</small></p>
+            </>
           )}
         </div>
         <div className="stage-send">
