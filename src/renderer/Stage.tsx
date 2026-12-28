@@ -242,7 +242,7 @@ function Playback({
 }) {
   const { kind } = spec
   const start = useRef(0)
-  const corner = useRef<{ x: number; y: number; scale: number } | null>(null)
+  const corner = useRef<{ x: number; y: number; scale: number; vx: number; vy: number } | null>(null)
   const width = preview ?? frames[0].width
   const frameHeight = preview ?? frames[0].height
   const edge = picturePixels(kind, width)
@@ -258,6 +258,10 @@ function Playback({
     observer.observe(viewport.current!)
     return () => observer.disconnect()
   }, [])
+  // Leaving this view mid-drag drops the value, as a cancelled drag does.
+  useEffect(() => () => {
+    if (corner.current) drag()
+  }, [])
   // Fit both subjects at the same scale. Keep the handle in screen pixels.
   const above = compare ? (hero?.hero?.foot ?? height) : 0
   const below = compare ? height - above : 0
@@ -269,7 +273,7 @@ function Playback({
         Math.max(1, room.height - 40) / Math.max(frameHeight, high + low))
     : 1
   const foot = backdrop && !platform
-    ? Math.max(high + 20, room.height / scale - Math.max(low + 20, Math.round(screenHeight / 9)))
+    ? Math.max(high + 20 / scale, room.height / scale - Math.max(low + 20 / scale, Math.round(screenHeight / 9)))
     : (room.height / scale + high - low) / 2
   const top = compare && feet ? foot - ground : (room.height / scale - frameHeight) / 2
   const [index, show] = useState(0)
@@ -280,13 +284,16 @@ function Playback({
     const id = setInterval(() => show((i) => (i + 1) % (effect ? 16 : frames.length)), ms)
     return () => clearInterval(id)
   }, [frames, ms, effect, paused, preview !== undefined])
-  function dragged(x: number, y: number) {
-    const origin = corner.current!
-    const dx = (x - origin.x) / origin.scale
-    const dy = (origin.y - y) / origin.scale
+  function grab(x: number, y: number) {
     // The picture grows about its centre. In comparison mode it also moves away from the hero.
     const shiftRate = compare && !feet ? 0.27 * spec.size / picturePixels(kind, spec.size) : 0
     const vx = 0.5 + shiftRate, vy = compare && feet ? surface / spec.size : 0.5
+    corner.current = { x, y, scale, vx, vy }
+  }
+  function dragged(x: number, y: number) {
+    const { vx, vy, ...origin } = corner.current!
+    const dx = (x - origin.x) / origin.scale
+    const dy = (origin.y - y) / origin.scale
     const delta = (dx * vx + dy * vy) / (vx * vx + vy * vy)
     return cutSize(spec, picturePixels(kind, spec.size) + delta)
   }
@@ -326,7 +333,7 @@ function Playback({
               title="모서리를 끌어 크기 조절"
               onPointerDown={(e) => {
                 if (e.button !== 0 || corner.current) return
-                corner.current = { x: e.clientX, y: e.clientY, scale }
+                grab(e.clientX, e.clientY)
                 e.currentTarget.setPointerCapture(e.pointerId)
                 drag(spec.size)
               }}
@@ -541,6 +548,8 @@ export function Stage({
             height={comparisonHeight}
             drag={(n, done) => {
               drag(done ? undefined : n)
+              // An undo during the drag would change the size it started from.
+              if (!platform) hold(n !== undefined && !done)
               if (done && n) resize(n)
             }}
             backdrop={mode === '게임 배경' ? backdrop : undefined}
