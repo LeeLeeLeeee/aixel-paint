@@ -2,13 +2,14 @@ import { addAttack, Attacks } from './Attacks'
 import { useCutPaint } from './CutPaint'
 import { walkRepair } from './jump'
 import { silhouette, standingCuts } from '../core/standing'
+import { strikeSide } from '../core/strikeSide'
 import { turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { drawnView, motionName, motionNames, readyMotions, type View } from '../shared/model'
 import { Picture } from './Draw'
 import { History } from './History'
 import { Running } from './Running'
-import { Session, decode, message } from './session'
+import { Session, canvas, decode, message } from './session'
 import { applyTurn, facingLabels, requestView } from './turnSheet'
 import { ToolIcon } from './common/ToolIcon'
 import './turn.css'
@@ -105,6 +106,22 @@ export function Turn({
     })
     return changes.length ? labels[ref.dir].slice(2) + '보다 ' + changes.join(' · ') : ''
   }, [s.pictureRevision, moving, kind, attack?.id])
+  const warnings = useMemo(() => {
+    const issues = new Map<View, string>()
+    if (!attack) return issues
+    function sample(id: string) {
+      return canvas(96, 96, s.image(id)).getContext('2d')!.getImageData(0, 0, 96, 96).data
+    }
+    for (const v of views) {
+      const a = find(v)
+      if (v.flip || a?.kind !== 'attack' || !a.frames[a.strike]) continue
+      const before = a.frames[a.strike - 1] ?? v
+      const side = strikeSide(v.dir, quarter, sample(before.image), sample(a.frames[a.strike].image))
+      if (side) issues.set(v, `${labels[v.dir].slice(2)} 타격이 ${side}을 향해요.`)
+    }
+    return issues
+  }, [s, s.pictureRevision, attack?.id, quarter])
+  const flagged = warnings.has(view) ? view : warnings.keys().next().value
   const busy = !!job
   const panel = busy || (tool === 'ask' && !mirror && (kind !== 'attack' || attack)) ? 'ask' : tool === 'ref' ? 'ref' : 'props'
   useEffect(() => {
@@ -259,6 +276,7 @@ export function Turn({
           onClick={() => choose(v)}
         >
           {labels[v.dir]}
+          {warnings.has(v) && <span title={warnings.get(v)}><ToolIcon name="alert" size={14} /></span>}
         </button>
       ))}
     </div>
@@ -349,6 +367,7 @@ export function Turn({
           ) : (
             !mirror && (
               <>
+                {warnings.has(view) && <p>{warnings.get(view)}</p>}
                 {request ?? <input
                   value={text}
                   placeholder="바꿀 점을 적어 주세요"
@@ -443,6 +462,16 @@ export function Turn({
             <i />
             <small>{moving ? done : 4} / 4</small>
           </h3>
+          {flagged && attack && (
+            <button className="turnHint" onClick={() => {
+              choose(flagged)
+              s.select(attack.strike)
+              setTool('ask')
+            }}>
+              {warnings.get(flagged)}
+              <strong>{labels[flagged.dir]}만 다시 부탁하기 →</strong>
+            </button>
+          )}
           {kind === 'attack' && (attack ? (
             <div inert={play}>
               <Attacks key={s.attackKey(attack)} s={s} request={request} />
@@ -607,7 +636,7 @@ export function Turn({
                     choose(v)
                     s.select(attack.strike)
                   }}>
-                  <b>{labels[v.dir]} <small>{attack.strike + 1}컷 · 타격</small></b>
+                  <b>{labels[v.dir]} <small>{attack.strike + 1}컷 · 타격 {warnings.get(v)}</small></b>
                   {hit ? <Picture source={s.image(hit.image)!} height={512} /> : '아직 그리지 않았습니다.'}
                 </button>
               )
