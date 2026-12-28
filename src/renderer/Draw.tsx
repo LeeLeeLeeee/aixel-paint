@@ -1,3 +1,4 @@
+import { BatchFill, type Fill } from './BatchFill'
 import { backgroundFills } from './BackgroundNotice'
 import { Palette, recentColors, rememberColor } from './Palette'
 import { hex, rgb } from '../core/color'
@@ -87,6 +88,8 @@ export function Draw({
     update()
     return () => observer.disconnect()
   }, [picture.width, picture.height])
+  const [fill, offer] = useState<Fill>()
+  const [batch, showBatch] = useState(false)
   const [tolerance, threshold] = useState(26)
   const [pan, move] = useState(
     eraseAt ? [(picture.width / 2 - eraseAt[0]) * zoom, (picture.height / 2 - eraseAt[1]) * zoom] : [0, 0]
@@ -98,12 +101,12 @@ export function Draw({
   }, [s.cut])
   const selecting = tool === 'spark'
   const preview = redraw.result
-  useLayoutEffect(() => onBusy(redraw.busy || !!preview), [redraw.busy, preview, onBusy])
+  useLayoutEffect(() => onBusy(redraw.busy || !!preview || batch), [redraw.busy, preview, batch, onBusy])
   const coords = useRef<HTMLOutputElement>(null)
   useLayoutEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || drag.current || preview) return
-      if (e.target instanceof HTMLElement && e.target.closest('textarea,input:not([type=range],[type=color]),select,[contenteditable]')) return
+      if (e.target instanceof HTMLElement && e.target.closest('dialog,textarea,input:not([type=range],[type=color]),select,[contenteditable]')) return
       if (e.code === 'KeyB') pick('brush')
       if (e.code === 'KeyE') pick('erase')
       if (e.code === 'KeyG') pick('fill')
@@ -157,6 +160,9 @@ export function Draw({
       const next = canvas(c.width, c.height)
       next.getContext('2d')!.putImageData(data, 0, 0)
       if (tool === 'fill' && source[3] <= tolerance) backgroundFills.add(next)
+      if (tool === 'fill' && source[3] > tolerance && s.motion?.frames[s.selected]) {
+        offer({ before: picture, after: next, source, color, opacity: opacity / 100, tolerance })
+      }
       s.edit(next)
       return
     }
@@ -282,6 +288,9 @@ export function Draw({
             </label>
           )}
           <i />
+          {tool === 'fill' && fill?.after === picture && !layer.locked && layer.visible && (
+            <button className="batchOffer" onClick={() => showBatch(true)}>다른 컷의 같은 색도 바꾸기</button>
+          )}
           <select aria-label="배경" value={paper} onChange={(e) => bg(e.target.value)}>
             {papers.map((v, i) => (
               <option key={v} value={v}>
@@ -485,6 +494,7 @@ export function Draw({
   return (
     <>
       {editor}
+      {batch && fill && <BatchFill s={s} fill={fill} close={() => showBatch(false)} />}
       <footer className="status">
         {controls && <span>← →　컷 이동</span>}
         {!preview && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}

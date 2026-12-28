@@ -36,3 +36,11 @@ it('changes the cloth contribution in a soft edge without altering the line or c
   expect([...p.slice(8, 12)]).toEqual([120, 50, 40, 253])
   expect([...p.slice(12)]).toEqual([20, 40, 40, 253, 100, 180, 240, 253])
 })
+it('recolors disconnected pieces and their shadows in a different cut, excluding its background', () => {
+  const seed = Uint8ClampedArray.of(100, 180, 240, 255)
+  const p = Uint8ClampedArray.of(80, 144, 192, 255, 20, 40, 40, 255, 100, 180, 240, 0, 104, 180, 238, 255)
+  expect(fillRegion(p, 4, seed, 26, [220, 60, 40], 1)).toBe(true)
+  expect([...p]).toEqual([176, 48, 32, 255, 20, 40, 40, 255, 100, 180, 240, 0, 218, 60, 40, 255])
+  expect(fillRegion(p, 4, seed, 26, [220, 60, 40], 1)).toBe(false)
+  expect(fillRegion(p, 4, new Uint8ClampedArray(4), 26, [220, 60, 40], 1)).toBe(false)
+})

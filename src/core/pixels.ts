@@ -301,18 +301,18 @@ export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: nu
   return 'cleared'
 }
 
-// Only expand through matching pixels. Invisible RGB in an empty area is immaterial.
+// A point fills a connected area. A sampled color matches across disjoint pieces of a cut.
 export function fillRegion(
   data: Uint8ClampedArray,
   width: number,
-  start: number,
+  start: number | Uint8ClampedArray,
   tolerance: number,
   color: number[],
   opacity: number
 ) {
   const queue = new Int32Array(data.length / 4)
   const seen = new Uint8Array(queue.length)
-  const seed = data.slice(start * 4, start * 4 + 4)
+  const seed = typeof start === 'number' ? data.slice(start * 4, start * 4 + 4) : start
   const background = seed[3] <= tolerance
   // Detect a shadow of the same paint by comparing chroma after scaling its brightness.
   const peak = Math.max(seed[0], seed[1], seed[2])
@@ -350,9 +350,16 @@ export function fillRegion(
     }
     return true
   }
-  accept(start)
-  queue[0] = start
-  const end = flood(queue, width, 1, accept)
+  let end = 0
+  if (typeof start === 'number') {
+    accept(start)
+    queue[0] = start
+    end = flood(queue, width, 1, accept)
+  } else {
+    if (background) return false
+    for (let p = 0; p < queue.length; p++) if (accept(p)) queue[end++] = p
+  }
+  if (!changed) return false
   // Follow short ramps from the fill to an ink line. A mixed pixel retains the
   // line's contribution. Stop at the first contrast peak, never flood past it.
   if (!background && tolerance && seed[3] >= 230) {
@@ -395,5 +402,5 @@ export function fillRegion(
       for (let j = 0; j < 3; j++) data[4 * p + j] += ((opacity * blend[p]) / 255) * (color[j] - seed[j])
     }
   }
-  return changed
+  return true
 }
