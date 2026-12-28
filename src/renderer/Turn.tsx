@@ -39,7 +39,7 @@ export function Turn({
   const [strikes, showStrikes] = useState(false)
   const [overview, seeAll] = useState(false)
   const [error, fail] = useState(''),
-    [job, running] = useState<{ target: View; controller: AbortController }>()
+    [job, running] = useState<{ list: View[]; target: View; controller: AbortController }>()
   const [play, animate] = useState(false),
     [compare, show] = useState(false)
   const [dark, shade] = useState(true),
@@ -130,7 +130,8 @@ export function Turn({
   const drawing = (v: View) => job?.target === drawnView(views, v)
   const waiting = (v: View) => {
     if (!preview) return '아직 그리지 않았습니다.'
-    return drawing(v) ? <b>그리는 중</b> : '대기 중'
+    if (drawing(v)) return <b>그리는 중</b>
+    return job.list.includes(drawnView(views, v)) ? '대기 중' : '그리기 전'
   }
   const panel = busy || (tool === 'ask' && !mirror && (kind !== 'attack' || attack)) ? 'ask' : tool === 'ref' ? 'ref' : 'props'
   useEffect(() => {
@@ -173,7 +174,7 @@ export function Turn({
     const controller = new AbortController()
     try {
       for (const target of list) {
-        running({ target, controller })
+        running({ list, target, controller })
         const data = answer ?? (await requestView(s, target, moving, attack?.text ?? text, controller.signal))[0]
         const sheet = await decode(data)
         // A later direction must not interrupt the cut the user is watching.
@@ -385,7 +386,7 @@ export function Turn({
         </aside>
         <aside hidden={panel !== 'ask'}>
           <h3>
-            {preview ? <>네 방향 {title}<i /><small>{done} / 4</small></> : labels[view.dir] + ' ' + title + ' 부탁'}
+            {preview ? <>{job.list.length > 1 ? '네 방향' : labels[job.target.dir]} {title}<i /><small>{done} / 4</small></> : labels[view.dir] + ' ' + title + ' 부탁'}
           </h3>
           {job ? (
             <>
@@ -397,7 +398,7 @@ export function Turn({
                     disabled={!cut} aria-pressed={v === view && !!cut} onClick={() => choose(v)}>
                     <span>{cut && <Picture source={s.image(cut.image)!} height={112} />}</span>
                     {labels[v.dir]}
-                    {drawing(v) ? <b>그리는 중</b> : <small>{action ? action.frames.length + '컷' : '대기 중'}</small>}
+                    {drawing(v) ? <b>{action && '다시 '}그리는 중</b> : <small>{action ? action.frames.length + '컷' : waiting(v)}</small>}
                   </button>
                 )
               })}
@@ -470,7 +471,7 @@ export function Turn({
             )}
           </div>
           <div className="row">
-            {preview && <small>{frame && labels[view.dir] + ' · '}다 그리면 수정하고 게임에 보낼 수 있습니다.</small>}
+            {preview && <small>{frame && labels[view.dir] + ' · '}{frame && drawing(view) ? '다시 그리는 중입니다. 지금 보이는 것은 전 그림입니다.' : '다 그리면 수정할 수 있습니다.'}</small>}
             {!busy && !frames && <small>{moving ? '그리기 전 서기 모습입니다.' : '발 표시를 끌어 옮길 수 있습니다.'}</small>}
             <i />
             {!busy && motion && !walking && !mirror && (
@@ -505,7 +506,7 @@ export function Turn({
             <i />
             <small>{moving ? done : 4} / 4</small>
           </h3>
-          {flagged && attack && (
+          {!busy && flagged && attack && (
             <div className="strikeNotice">
               <strong>{warnings.get(flagged)}</strong>
               <div className="row">
@@ -678,6 +679,7 @@ export function Turn({
           <button className="soft" onClick={() => grid.current?.close()}>
             닫기
           </button>
+          {overview && error && <span role="alert">{error}</span>}
         </div>
         {overview && strikes && attack && (
           <div className="strikeGrid">
@@ -690,7 +692,7 @@ export function Turn({
                     choose(v)
                     s.select(attack.strike)
                   }}>
-                  <b>{labels[v.dir]} <small>{attack.strike + 1}컷 · 타격 {warnings.get(v)}</small></b>
+                  <b>{labels[v.dir]} <small>{attack.strike + 1}컷 · 타격{hit && drawing(v) && ' · 다시 그리는 중'} {warnings.get(v)}</small></b>
                   {hit ? <Picture source={s.image(hit.image)!} height={512} /> : <span>{waiting(v)}</span>}
                 </button>
               )
@@ -710,7 +712,7 @@ export function Turn({
                 <div>
                   {preview && !action ? labels[v.dir] : <>
                     <Picture source={s.image(origin.image)!} height={256} />
-                    {labels[v.dir]} 서기
+                    {labels[v.dir]} {action && drawing(v) ? <b>다시 그리는 중</b> : '서기'}
                   </>}
                 </div>
                 {action?.frames.map((f, i) => (
