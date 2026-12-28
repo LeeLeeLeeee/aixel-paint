@@ -85,9 +85,12 @@ export const names={sky:'바탕',hills:'먼 풍경',trees:'가까운 풍경',lan
 const plane=z.object({part,image:id.optional(),standingY:z.number().int().nonnegative().optional(),joined:z.boolean().optional(),speed:z.number().min(0).max(1),wash:z.number().int().min(0).max(80)})
 const scene=z.object({text:z.string().max(1200),planes:z.array(plane).length(4).refine(ps=>ps.every((p,i)=>p.part===part.options[i]))})
 export type Scene=z.infer<typeof scene>
-export const stageKind=z.enum(['platform','item','spark','dust'])
+export const stageKind=z.enum(['platform','item','spark','dust','attack'])
 export type StageKind=z.infer<typeof stageKind>
-export const stageNames={platform:'발판',item:'아이템',spark:'줍기 반짝임',dust:'착지 먼지'}
+export const stageNames={platform:'발판',item:'아이템',spark:'줍기 반짝임',dust:'착지 먼지',attack:'공격'}
+export function isStageEffect(kind: StageKind) {
+  return kind !== 'platform' && kind !== 'item'
+}
 const stage=z.object({kind:stageKind,lengths:z.array(z.number().int().min(3).max(8)).max(6).optional(),prompt:z.string().max(1200).optional(),size:z.number().int().min(3).max(512),reference:z.string().max(80).optional()})
   .refine(p=>p.kind==='platform'?p.size<=8:p.size>=16)
 export type StageData=z.infer<typeof stage>

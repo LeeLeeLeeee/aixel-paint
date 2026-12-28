@@ -73,6 +73,9 @@ function stagePrompt(kind: StageKind) {
     )
   const layout =
     'Exactly SIX sequential frames on one 1536x1024 transparent sprite sheet. Strict THREE columns and TWO rows, even square cells, left to right. Single short burst, all frames distinct. Keep all particles and soft translucent glow inside their own cell with transparent margins. No lines dividing cells. '
+  if (kind === 'attack')
+    return intro + layout +
+      'Right-facing attack effect alone, centered in each cell. Follow the requested shape and colors. No hands or weapons. 1 faint glint, 2 rising sweep, 3 brightest strike, 4 spreading afterglow, 5 drifting particles, 6 fading specks.'
   if (kind === 'spark')
     return (
       intro +

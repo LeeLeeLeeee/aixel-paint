@@ -57,6 +57,13 @@ export function cutSize(spec: StageData, pixels: number) {
   return Math.max(16, Math.min(512, size))
 }
 
+export function initialStageSize(kind: StageData['kind'], reference?: number) {
+  if (kind === 'platform') return 5
+  const size = kind === 'item' ? 112 : 224
+  if (!reference) return size
+  return cutSize({ kind, size }, kind === 'item' ? reference / 2 : reference * 5 / 3)
+}
+
 export function platformThickness(tile: number) {
   return { min: Math.round(tile * 1.25), max: tile * 2 }
 }
@@ -160,7 +167,7 @@ export function stageArt(spec: StageData, tile: number, source: Pixels, w: numbe
   if (kind === 'platform') {
     for (let i = 3; i < data.length; i += 4) if (data[i] <= 8) data.fill(0, i - 3, i + 1)
   } else clearDraftHaze(data, w)
-  if (kind === 'spark' || kind === 'dust') {
+  if (kind !== 'platform' && kind !== 'item') {
     const cw = Math.floor(w / 3),
       ch = Math.floor(h / 2)
     if (!cw || !ch) throw Error('여섯 컷을 확인해 주세요.')

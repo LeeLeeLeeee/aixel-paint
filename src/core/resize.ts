@@ -6,6 +6,10 @@ export function characterHeight(reference: number | undefined, top: boolean, max
   return Math.min(max, Math.max(1, Math.round(height)))
 }
 
+export function initialPropHeight(reference: number | undefined, max: number) {
+  return characterHeight(reference === undefined ? undefined : reference * 5 / 3, false, max)
+}
+
 export function propHeight(picture: {width:number;height:number}, height:number, tile:number) {
   return Math.max(1, Math.min(height, Math.floor(8 * tile * picture.height / picture.width)))
 }

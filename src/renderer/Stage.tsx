@@ -1,8 +1,8 @@
 import { createPortal } from 'react-dom'
 import { NewArt, useRequestText } from './NewArt'
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { stageNames, type StageKind, type Book, type Profile, type StageData } from '../shared/model'
-import { cutSize, picturePixels, stageArt, platformThickness } from '../core/stage'
+import { isStageEffect, stageNames, type StageKind, type Book, type Profile, type StageData } from '../shared/model'
+import { cutSize, initialStageSize, picturePixels, stageArt, platformThickness } from '../core/stage'
 import { Session, canvas, decode, message } from './session'
 import { Picture } from './Draw'
 import { History } from './History'
@@ -12,6 +12,7 @@ import './stage.css'
 const prompts = {
   platform: '초여름 숲길에 떠 있는 폭신한 잔디 발판',
   item: '짙은 갈색 깍정이에 연두색 잎이 달린 황금 도토리 한 알',
+  attack: '오른쪽으로 주먹을 휘두를 때 반짝이는 꿀빛 별과 빛줄기',
   spark: '도토리를 주울 때 밝게 번지는 황금빛 별가루',
   dust: '풀밭에 착지하면 발 옆으로 퍼지는 부드러운 모랫빛 먼지'
 }
@@ -43,7 +44,7 @@ export function NewStage({
       ? (works.find((w) => w.name === redo.doc.stage?.reference)?.id ?? '')
       : (works.find((w) => w.kind === 'background')?.id ?? works[0]?.id ?? '')
   )
-  const size = redo?.doc.stage?.size ?? (kind === 'platform' ? 5 : kind === 'item' ? 112 : 224)
+  const size = redo?.doc.stage?.size ?? initialStageSize(kind, game?.referenceHeight)
   const tile = game?.tileSize?.width ?? 64
   const thickness = kind === 'platform' ? platformThickness(tile) : undefined
   // An item leaves room to float inside its cut. Compare the picture itself.
@@ -51,7 +52,7 @@ export function NewStage({
   const selected = works.find((w) => w.id === key)
   async function create(bytes: Uint8Array, reference?: string, prompt = text) {
     const source = await decode(bytes)
-    if ((kind === 'spark' || kind === 'dust') && Math.abs((source.width * 2) / (source.height * 3) - 1) > 0.04)
+    if (isStageEffect(kind) && Math.abs((source.width * 2) / (source.height * 3) - 1) > 0.04)
       throw Error('여섯 컷의 가로세로 비율이 달라 나눌 수 없습니다. 다시 그려 주세요.')
     if (redo) {
       const { width, height } = redo.doc
@@ -94,13 +95,13 @@ export function NewStage({
         <h3>
           {redo
             ? stageNames[kind] + ' 다시 그리기'
-            : kind === 'spark' || kind === 'dust'
+            : isStageEffect(kind)
               ? '이펙트'
               : stageNames[kind] + ' 부탁'}
         </h3>
         {!redo &&
-          (kind === 'spark' || kind === 'dust') &&
-          (['spark', 'dust'] as const).map((k) => (
+          isStageEffect(kind) &&
+          (['spark', 'dust', 'attack'] as const).map((k) => (
             <button key={k} className={kind === k ? 'active' : ''} disabled={busy} onClick={() => pick(k)}>
               {stageNames[k]}
             </button>
@@ -634,12 +635,14 @@ export function Stage({
         <div className="stage-send">
           <p>
             {platform
-              ? '방에 소품을 놓고 통행을 ‘발판’으로 고르세요.'
+              ? '옆뷰 방에 새로 놓으면 발판이 됩니다.'
               : item
                 ? '방에 아이템을 놓으면 공중에 떠 있습니다.'
-                : kind === 'spark'
-                  ? '게임에서 아이템을 주울 때 쓸 이펙트로 고르세요.'
-                  : '게임에서 캐릭터의 착지 이펙트로 고르세요.'}
+                : kind === 'attack'
+                  ? '게임에서 스킬에 붙이고 ‘휘두를 때’를 고르세요.'
+                  : kind === 'spark'
+                    ? '게임에서 아이템을 주울 때 쓸 이펙트로 고르세요.'
+                    : '게임에서 캐릭터의 착지 이펙트로 고르세요.'}
           </p>
           {slot && createPortal(
             <button className="primary" disabled={busy || sent || !art.frames || !included.length} onClick={() => save()}>

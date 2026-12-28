@@ -249,6 +249,7 @@ function stageFiles(doc: Painting, src: Buffer) {
     files['prop.json'] = json({
       display,
       bakedShadow: true,
+      platform: true,
       tileSize,
       footprint: [spec.size, 1],
       anchor: [Math.floor(width / 2), surface + tileSize],
