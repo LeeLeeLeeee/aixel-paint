@@ -42,6 +42,7 @@ export function createLibrary(root: string) {
     join(root, 'library.json'),
     JSON.stringify({
       schemaVersion: 1,
+      app: 'aixel-paint',
       libraryId: randomUUID(),
       name: basename(root),
       createdAt: new Date().toISOString()
