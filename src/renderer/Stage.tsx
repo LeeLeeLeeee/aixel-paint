@@ -1,3 +1,4 @@
+import { Recipient } from './Recipient'
 import { createPortal } from 'react-dom'
 import { NewArt, useRequestText } from './NewArt'
 import { useState, useMemo, useEffect, useRef } from 'react'
@@ -494,7 +495,7 @@ export function Stage({
     fail('')
     try {
       await s.flush()
-      s.sent = await window.studio.send(d.revision)
+      await s.send()
       s.notify()
     } catch (e) {
       fail(message(e))
@@ -563,7 +564,7 @@ export function Stage({
           {mode === '게임 배경' && <output>{hero?.name ?? '비교용 사람'} · {comparisonHeight}px</output>}
           {platform ? '오른쪽 끝을 끌어 길이 조절' : item ? '12컷 · 0.96초마다 위아래로 떠오릅니다.' : '6컷 · 0.3초 동안 한 번 퍼집니다.'}
           <i />
-          {d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정'}
+          <Recipient s={s} />
         </div>
       </article>
       <aside>

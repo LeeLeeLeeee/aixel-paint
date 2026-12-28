@@ -1162,3 +1162,41 @@ it('shows the same platform thickness range before drawing as in the export', ()
   expect([min, max]).toEqual([75, 120])
   expect([bake(2).height, bake(6).height, bake(12).height]).toEqual([min, 90, max])
 })
+
+it('publishes another game at its own size without touching the original drawing or bundle', () => {
+  const {work, root, doc, bytes, dir} = fixture()
+  doc.kind = 'character'
+  doc.ground = [1, 2]
+  doc.placement = undefined
+  doc.game = {schemaVersion:1, version:1, gameId:'first', view:'side', tileSize:null, referenceHeight:3}
+  const frames = Array.from({length:5}, () => ({
+    id:randomUUID(), image:randomUUID(), foot:[1,2] as [number,number], ms:100
+  }))
+  doc.motions.push({kind:'jump', id:randomUUID(), scale:100, airMs:500, frames})
+  doc.revision = work.save(doc, Object.fromEntries(frames.map(f => [f.image,bytes])), bytes)
+  const raw = (path:string) => readFileSync(path,'utf8')
+  const drawing = join(root,'paintings',doc.id,'work.json')
+  const before = raw(drawing)
+  work.send(doc.revision)
+  const first = raw(join(dir,'export.json'))
+  expect(JSON.parse(first)).not.toHaveProperty('targetProfile')
+  const gameId = 'second'
+  const profile = {...doc.game,gameId,referenceHeight:6}
+  writeFileSync(join(root,'profiles','second.json'),JSON.stringify(profile))
+  writeFileSync(join(root,'profiles','third.json'),JSON.stringify({...profile,gameId:'third',camera:'quarter'}))
+  expect(() => work.send(doc.revision,undefined,{gameId:'third'})).toThrow(/시점/)
+  expect(() => work.send(doc.revision,undefined,{gameId:'missing'})).toThrow()
+  work.send(doc.revision,undefined,{gameId})
+  const second = join(root,'exports-by-game',gameId,doc.id)
+  expect(JSON.parse(raw(join(second,'export.json')))).toMatchObject({
+    assetId:doc.id, profile:{gameId:'first'}, targetProfile:{gameId}, creationHeight:6, exportVersion:2
+  })
+  expect(JSON.parse(raw(join(second,'asset.json'))).motions.점프).toMatchObject({frameWidth:4,frameHeight:6})
+  expect(work.send(doc.revision,undefined,{gameId,height:9}).version).toBe(3)
+  expect(work.open().receipts?.[0]).toMatchObject({gameId,height:9,version:3})
+  expect(raw(join(dir,'export.json'))).toBe(first)
+  expect(work.send(doc.revision).version).toBe(2)
+  expect(work.open().receipts?.[0].gameId).toBe('first')
+  expect(raw(drawing)).toBe(before)
+  work.close()
+})

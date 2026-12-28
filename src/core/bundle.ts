@@ -1,3 +1,5 @@
+import { camera } from './receiver'
+import type { Profile } from '../shared/model'
 import { scaledStride } from './walk'
 import { piece, dimensions, labels, type Kit, type Piece } from '../shared/ui'
 import { tailOverlap } from './ui'
@@ -24,8 +26,20 @@ import { area, type SamplingGrid } from './resize'
 
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2))
 const previous = z.object({ libraryId: id, assetId: id, exportVersion: z.number().int().positive() })
-export function edition(root: string, libraryId: string, key: string) {
-  const exports = join(root, 'exports')
+function exportRoot(root: string, target?: Profile) {
+  if (!target) return join(root, 'exports')
+  if (!/^[a-zA-Z0-9_-]+$/.test(target.gameId)) throw Error('게임 폴더 이름을 확인하세요.')
+  let path = root
+  for (const part of ['exports-by-game', target.gameId]) {
+    path = join(path, part)
+    if (!existsSync(path)) mkdirSync(path)
+    if (!lstatSync(path).isDirectory()) throw Error('묶음 폴더를 확인하세요.')
+  }
+  return path
+}
+
+export function edition(root: string, libraryId: string, key: string, target?: Profile) {
+  const exports = exportRoot(root, target)
   const dir = join(exports, id.parse(key))
   if (!existsSync(dir)) {
     // Recover an interrupted swap before offering a new edition.
@@ -376,10 +390,13 @@ export function publish(
   src: Buffer,
   sent = 0,
   pictures: Buffer[] = [],
-  only?: string
+  only?: string,
+  target?: Profile
 ) {
-  const doc = painting.parse(value),
-    { id: key, game } = doc
+  const doc = painting.parse(value)
+  const { id: key, game } = doc
+  const exports = exportRoot(root, target)
+  if (target) doc.game = target
   const { files, ...details } = doc.ui ? uiFiles(doc.ui,pictures) : doc.stage
     ? stageFiles(doc, src)
     : doc.kind === 'background'
@@ -387,12 +404,12 @@ export function publish(
       : doc.kind === 'character'
         ? characterFiles(doc, src, pictures)
         : propFiles(doc, src)
-  const prior = edition(root, libraryId, key)
+  const prior = edition(root, libraryId, key, target)
   const actions = doc.turn?.[0].motions ?? doc.motions
   if (only && (!prior || !actions.some(m => m.kind === 'attack' && (doc.turn ? motionKey(m) : m.id) === only)))
     throw Error('먼저 캐릭터 전체를 보내 주세요.')
   if (prior && doc.kind === 'character')
-    keepPublished(join(root, 'exports', key), files, details.motions, doc.removedAttacks, only)
+    keepPublished(join(exports, key), files, details.motions, doc.removedAttacks, only)
   const version = Math.max(prior?.version ?? 0, sent) + 1
   const manifest = {
     version: 2,
@@ -403,7 +420,9 @@ export function publish(
     ...details,
     name: doc.name,
     rig: { body: null, weaponPart: false, hasPartRig: false },
-    ...(doc.kind === 'character' && game?.referenceHeight && { creationHeight: game.referenceHeight }),
+    ...(doc.kind === 'character' && doc.game?.referenceHeight && { creationHeight: doc.game.referenceHeight }),
+    ...(target && { targetProfile: { gameId: target.gameId, version: target.version },
+      targetCamera: camera(target), sourceCamera: camera(target) }),
     profile: game ? { gameId: game.gameId, version: game.version } : null,
     files: Object.fromEntries(
       Object.entries(files)
@@ -411,8 +430,7 @@ export function publish(
         .map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')])
     )
   }
-  const exports = join(root, 'exports'),
-    dir = join(exports, key)
+  const dir = join(exports, key)
   if (doc.stage?.kind === 'platform' && prior && prior.version >= sent) {
     const oldManifest = JSON.parse(readFileSync(join(dir, 'export.json'), 'utf8'))
     const same = isDeepStrictEqual(oldManifest, {

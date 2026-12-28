@@ -32,6 +32,9 @@ const placement=z.object({
   anchorSet:z.boolean(),boxSet:z.boolean()
 })
 export type Placement=z.infer<typeof placement>
+export const destination = z.object({gameId:z.string(),height:size.optional()})
+export type Destination = z.infer<typeof destination>
+export type Receipt = Destination & Edition
 export type Edition={version:number;revision?:number;changed?:number[]}
 const foot = z.tuple([coord,coord])
 const padding=z.object({left:coord,top:coord,right:coord,bottom:coord})
@@ -228,9 +231,9 @@ export interface Studio {
   library(action: 'current' | 'create' | 'open'): Promise<Book | null>
   reference(id:string):Promise<Uint8Array>
   newWindow(): Promise<void>
-  open(id: string): Promise<{doc: Painting; pictures: Pictures;sent:Edition|null}>
+  open(id: string): Promise<{doc: Painting; pictures: Pictures;sent:Edition|null;receipts?:Receipt[]}>
   flatten(revision:number):Promise<string>
-  send(revision:number,only?:string):Promise<Edition>
+  send(revision:number,only?:string,to?:Destination):Promise<Edition>
   save(doc: Painting, pictures: Pictures, thumbnail?: Uint8Array): Promise<number>
   leave(): Promise<void>
   onClose(callback: () => void): () => void

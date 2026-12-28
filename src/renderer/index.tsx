@@ -1,3 +1,5 @@
+import { gameLabel } from '../core/receiver'
+import { Recipient } from './Recipient'
 import { confirmHeights } from './heightCheck'
 import { BackgroundNotice } from './BackgroundNotice'
 import { Turn } from './Turn'
@@ -269,7 +271,7 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
                   <option value="">기본 1920 × 1080</option>
                   {book.games.map((g) => (
                     <option value={g.gameId} key={g.gameId}>
-                      {g.name || g.folderName || g.gameId}
+                      {gameLabel(g, book.games)}
                     </option>
                   ))}
                 </select>
@@ -345,6 +347,15 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   const [eraseAt, focus] = useState<[number, number]>()
   const [page, tab] = useState(s.doc.turn ? 'turn' : s.doc.ui ? 'ui' : s.doc.stage ? 'stage' : 'draw'),
     [pending, hold] = useState(false)
+  useEffect(() => {
+    let active = true
+    const refresh = () => api.games().then(games => {
+      if (active) s.setGames(games)
+    }).catch(e => { if (active) { s.error = message(e); s.notify() } })
+    void refresh()
+    window.addEventListener('focus', refresh)
+    return () => { active = false; window.removeEventListener('focus', refresh) }
+  }, [s])
   const doc = s.doc
   const check = page === 'check'
   const sent = s.sent?.revision === doc.revision && s.status === '저장됨'
@@ -386,7 +397,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
     set(true)
     try {
       await s.flush()
-      s.sent = await api.send(doc.revision, only)
+      await s.send(only)
       s.notify()
     } catch (e) {
       alert(message(e))
@@ -573,6 +584,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         <button title="다시 하기" disabled={pending || !s.future.length} onClick={() => s.undo(true)}>
           <Icon name="redo" />
         </button>
+        {doc.ui && <Recipient s={s} />}
         <div ref={setSendSlot} />
         {(doc.ui || doc.turn) && (
           <button

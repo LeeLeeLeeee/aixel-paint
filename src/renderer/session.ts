@@ -1,3 +1,5 @@
+import { suggested, camera, viewOf } from '../core/receiver'
+import type { Destination, Receipt } from '../shared/model'
 import { compose, layer, insertPiece, drawingLayer, pieceName, type PieceSide, type Target } from './layers'
 import { motionKey, viewMotion, drawnView, type View, type Attack, type Padding } from '../shared/model'
 import { piece, type Piece } from '../shared/ui'
@@ -58,6 +60,49 @@ type Snapshot = {
 }
 export class Session {
   sent: Edition | null = null
+  games: Profile[] = []
+  private receipts: Receipt[] = []
+  private initial = true
+  private originalSent: Edition | null = null
+  destination?: Destination
+  sending = false
+  get receiver() {
+    return this.games.find(g => g.gameId === this.destination?.gameId) ?? this.doc.game
+  }
+  setGames(games: Profile[]) {
+    this.games = games
+    const last = this.destination ?? (this.initial ? this.receipts[0] : undefined)
+    this.initial = false
+    const target = games.find(g => g.gameId === last?.gameId)
+    this.chooseGame(target && camera(target) === viewOf(this.doc) ? target : undefined, last?.height)
+  }
+  chooseGame(game?: Profile, height?: number) {
+    if (this.sending) return
+    this.destination = undefined
+    this.sent = this.originalSent
+    if (game && game.gameId !== this.doc.game?.gameId) {
+      const gameId = game.gameId
+      const prior = this.receipts.find(r => r.gameId === gameId)
+      const size = this.doc.kind === 'character' ? height ?? prior?.height ?? suggested(this.doc, game) : undefined
+      this.destination = {gameId, height:size}
+      this.sent = prior && prior.height === size ? prior : null
+    }
+    this.notify()
+  }
+  async send(only?: string) {
+    this.sending = true
+    this.notify()
+    try {
+      const to = this.destination ?? {gameId:this.doc.game?.gameId ?? ''}
+      const result = await window.studio.send(this.doc.revision, only, this.destination)
+      this.sent = result
+      if (!this.destination) this.originalSent = result
+      this.receipts = [{...to, ...result}, ...this.receipts.filter(r => r.gameId !== to.gameId)]
+    } finally {
+      this.sending = false
+      this.notify()
+    }
+  }
   past: Snapshot[] = []
   future: Snapshot[] = []
   status = '저장됨'
@@ -254,7 +299,7 @@ export class Session {
   private thumbnail?: HTMLCanvasElement
   private saved = new Set<string>()
   static async open(id: string) {
-    const { doc, pictures, sent } = await window.studio.open(id)
+    const { doc, pictures, sent, receipts } = await window.studio.open(id)
     try {
       const images: Snapshot['images'] = {}
       await Promise.all(
@@ -265,7 +310,8 @@ export class Session {
       const session = new Session(doc, images)
       session.active = doc.turn ? 'walk' : doc.motions[0]?.kind ?? 'jump'
       session.saved = new Set(Object.keys(pictures))
-      session.sent = sent
+      session.sent = session.originalSent = sent
+      session.receipts = receipts ?? []
       return session
     } catch (e) {
       await window.studio.leave()

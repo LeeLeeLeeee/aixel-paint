@@ -1,3 +1,4 @@
+import { Recipient } from './Recipient'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { part, names, type Book, type Profile, type Part } from '../shared/model'
@@ -246,7 +247,7 @@ export function Background({
     run(false)
     try {
       await s.flush()
-      s.sent = await window.studio.send(d.revision)
+      await s.send()
       s.notify()
     } catch (e) {
       fail(message(e))
@@ -438,7 +439,7 @@ export function Background({
         <b>
           {w} × {h}
         </b>
-        <p>{d.game?.name ?? d.game?.folderName ?? '옆모습 게임'} · 가로 한 폭 반복</p>
+        <Recipient s={s} />
         <select aria-label="크기 비교" value={show} onChange={(e) => choose(e.target.value)}>
           <option value="">캐릭터 숨기기</option>
           {heroes.map((a) => (
