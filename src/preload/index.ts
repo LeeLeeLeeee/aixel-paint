@@ -14,6 +14,7 @@ const studio: Studio = {
   list:(kind,cut)=>ipc.invoke("list",kind,cut),
   recall:key=>ipc.invoke("recall",key),
   stop:()=>ipc.send('stop'),
+  games: () => ipc.invoke('games'),
   library: action => ipc.invoke('library', action),
   reference:key=>ipc.invoke('reference',key),
   newWindow: () => ipc.invoke('newWindow'),

@@ -3,7 +3,7 @@ import {app, BrowserWindow, dialog} from 'electron'
 import {join} from 'node:path'
 import {existsSync, readFileSync, writeFileSync} from 'node:fs'
 import {appName} from '../shared/model'
-import {reference,archive,list,recall,Work, book, createLibrary} from './library'
+import {reference,archive,list,recall,Work, book, gamesIn, createLibrary} from './library'
 
 app.setName(appName)
 if (process.env.PAINT_USER_DATA) app.setPath('userData', process.env.PAINT_USER_DATA)
@@ -57,6 +57,7 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
   wc.ipc.on('close',()=>win.destroy())
   wc.ipc.handle('leave',leave)
   wc.ipc.handle('newWindow',()=>launch(root))
+  wc.ipc.handle('games',()=>root ? gamesIn(root) : [])
   wc.ipc.handle('library',async (_, action)=>{
     if (work) throw Error('먼저 그림을 닫아 주세요.')
     if (action === 'current') return root ? book(root) : null

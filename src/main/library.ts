@@ -174,11 +174,15 @@ export function reference(root: string, key: string) {
   return readFileSync(file)
 }
 
-export function book(root: string): Book {
-  const { name, libraryId } = libraryInfo(root)
-  const games = readdirSync(join(root, 'profiles'))
+export function gamesIn(root: string): Book['games'] {
+  return readdirSync(join(root, 'profiles'))
     .filter((f) => f.endsWith('.json'))
     .map((file) => profile.parse(read(join(root, 'profiles', file))))
+}
+
+export function book(root: string): Book {
+  const { name, libraryId } = libraryInfo(root)
+  const games = gamesIn(root)
   const works: Book['works'] = []
   for (const entry of readdirSync(join(root, 'paintings'), { withFileTypes: true })) {
     if (!entry.isDirectory() || !id.safeParse(entry.name).success) continue

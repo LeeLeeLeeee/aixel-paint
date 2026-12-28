@@ -10,6 +10,7 @@ import { NewStage, Stage } from './Stage'
 import { Background, landscape } from './Background'
 import { Motion } from './Motion'
 import { clearDraftHaze } from '../core/pixels'
+import { characterHeight } from '../core/resize'
 import { Start } from './Start'
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -72,9 +73,31 @@ function Home({ open }: { open: (s: Session, works: Book['works']) => void }) {
   const target = book?.games.find((p) => p.gameId === game)
   const top = character && (target?.camera === 'top-down' || target?.camera === 'quarter')
   const maxHeight = Math.min(top ? 900 : 4096, target?.screenHeight ?? 1080)
-  const height = customHeight ?? Math.min(top ? 576 : 384, maxHeight)
+  const height = customHeight ?? characterHeight(character ? target?.referenceHeight : undefined, top, maxHeight)
   const label = stage ? (stage === 'spark' || stage === 'dust' ? '이펙트' : stageNames[stage]) : character ? '캐릭터' : '소품'
   const draftKey = JSON.stringify([book?.libraryId, game, stage ?? label])
+  useEffect(() => {
+    if (!book || busy || drawing) return
+    let active = true
+    const refresh = async () => {
+      try {
+        const games = await api.games()
+        if (!active || JSON.stringify(book.games) === JSON.stringify(games)) return
+        set({ ...book, games })
+        // Changing the game remounts the request form. Leave drafts and explicit choices alone.
+        if (!book.games.length && games.length === 1 && !stage && customHeight === undefined &&
+            !sessionStorage.getItem(draftKey)) choose(games[0].gameId)
+        else if (game && !games.some(g => g.gameId === game)) choose('')
+      } catch (e) {
+        if (active) fail(message(e))
+      }
+    }
+    window.addEventListener('focus', refresh)
+    return () => {
+      active = false
+      window.removeEventListener('focus', refresh)
+    }
+  }, [book, busy, drawing, draftKey, stage, game, customHeight])
   const works = book?.works.filter(w => w.kind && w.kind !== 'ui' && w.gameId === target?.gameId) ?? []
   function selectKind(isCharacter: boolean, next?: StageKind) {
     if (character !== isCharacter || stage !== next) resize(undefined)

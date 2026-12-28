@@ -224,6 +224,7 @@ export interface Studio {
   list(kind:ArtKind,cut?:string):Promise<Entry[]>
   recall(id:string):Promise<ArtResult>
   stop():void
+  games(): Promise<Profile[]>
   library(action: 'current' | 'create' | 'open'): Promise<Book | null>
   reference(id:string):Promise<Uint8Array>
   newWindow(): Promise<void>
