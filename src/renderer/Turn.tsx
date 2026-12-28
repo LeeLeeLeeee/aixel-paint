@@ -7,6 +7,8 @@ import { turnHeight } from '../core/turn'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { drawnView, motionName, motionNames, readyMotions, type View } from '../shared/model'
 import { Picture } from './Draw'
+import { oppositeAttack } from './reflectAttack'
+import { MirrorAttack, type MirrorPreview } from './MirrorAttack'
 import { History } from './History'
 import { Running } from './Running'
 import { Session, canvas, decode, message } from './session'
@@ -33,6 +35,7 @@ export function Turn({
 }) {
   const grid = useRef<HTMLDialogElement>(null)
   const [tool, setTool] = useState<'props' | 'ref' | 'ask'>('props')
+  const [mirrorPreview, previewMirror] = useState<MirrorPreview>()
   const [strikes, showStrikes] = useState(false)
   const [overview, seeAll] = useState(false)
   const [error, fail] = useState(''),
@@ -297,6 +300,19 @@ export function Turn({
       }}
     />
   ) : null
+  function mirrorButton(target: View, short = false) {
+    const pair = !busy && attack && oppositeAttack(s, target)
+    if (!pair) return null
+    return (
+      <button className="soft" title={labels[pair.opposite.dir] + ' 방향을 좌우로 뒤집어 쓰기'} onClick={() => {
+        animate(false)
+        previewMirror({ target, ...pair })
+      }}>
+        <ToolIcon name="mirror" size={16} />
+        {short ? '뒤집어 쓰기' : labels[pair.opposite.dir].slice(2) + ' 뒤집어 쓰기'}
+      </button>
+    )
+  }
   function surface() {
     if (paint.editor) return paint.editor
     return (
@@ -396,6 +412,7 @@ export function Turn({
             <h3>{title}</h3>
             {moving && !frames && directions}
             <i />
+            {mirrorButton(view)}
             {moving && done > 0 && (
               <button
                 className="soft"
@@ -463,14 +480,17 @@ export function Turn({
             <small>{moving ? done : 4} / 4</small>
           </h3>
           {flagged && attack && (
-            <button className="turnHint" onClick={() => {
-              choose(flagged)
-              s.select(attack.strike)
-              setTool('ask')
-            }}>
-              {warnings.get(flagged)}
-              <strong>{labels[flagged.dir]}만 다시 부탁하기 →</strong>
-            </button>
+            <div className="strikeNotice">
+              <strong>{warnings.get(flagged)}</strong>
+              <div className="row">
+                <button onClick={() => {
+                  choose(flagged)
+                  s.select(attack.strike)
+                  setTool('ask')
+                }}>다시 부탁하기</button>
+                {mirrorButton(flagged, true)}
+              </div>
+            </div>
           )}
           {kind === 'attack' && (attack ? (
             <div inert={play}>
@@ -612,6 +632,7 @@ export function Turn({
               </p>
             )
         )}
+      {mirrorPreview && <MirrorAttack s={s} {...mirrorPreview} close={() => previewMirror(undefined)} />}
       <dialog ref={grid} className="turnGrid" onClose={() => seeAll(false)}>
         <div className="row">
           <h3>{title} · 네 방향 비교</h3>

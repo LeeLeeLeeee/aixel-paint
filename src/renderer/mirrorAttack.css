@@ -1,0 +1,12 @@
+.mirrorAttack{width:min(1080px,94vw);padding:18px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--text)}
+.mirrorAttack::backdrop{background:#000b}
+.mirrorAttack h3,.mirrorAttack figure{margin:0}
+.mirrorAttack button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+.mirrorClips{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.mirrorClips figure{background:var(--canvas);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.mirrorClips figcaption{text-align:center;padding:10px;background:var(--selected)}
+.mirrorClips figure:last-child{border-color:var(--accent);color:var(--accent)}
+.mirrorClips canvas{width:100%;display:block;background:repeating-conic-gradient(#161616 0 25%,#0e0e0e 0 50%) 0 0/32px 32px}
+.turn .strikeNotice{display:grid;gap:6px;background:var(--selected);padding:9px;border-radius:6px}
+.turn .strikeNotice button{background:var(--panel);flex:1}
+.turn .strikeNotice button:hover{background:var(--bg)}
