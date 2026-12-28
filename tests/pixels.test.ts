@@ -160,3 +160,18 @@ it('separates checkerboard matte from brown ink before fitting a turn sheet', ()
   expect(pixel(53)).toEqual(ink)
   expect(pixel(54)).toEqual([255, 248, 244, 255])
 })
+
+it('keeps the soft edge of a thin slanted line while clearing the matte beside it', () => {
+  const width = 80, data = new Uint8ClampedArray(width * width * 4)
+  const coverage = (x: number, y: number) =>
+    x < 10 || x > 70 ? 0 : Math.max(0, Math.min(1, 2 - Math.abs(y - 25 - 0.3 * (x - 10)) / Math.hypot(1, 0.3)))
+  for (let p = 0; p < width * width; p++) {
+    const c = coverage(p % width, Math.floor(p / width))
+    data.set([250, 250, 250, 200].map((v, i) => v + ([70, 45, 30, 255][i] - v) * c), p * 4)
+  }
+  clearSheetHaze(data, width)
+  let lost = 0
+  for (let p = 0; p < width * width; p++)
+    lost += Math.max(0, coverage(p % width, Math.floor(p / width)) - data[p * 4 + 3] / 255)
+  expect(lost).toBeLessThan(3)
+})

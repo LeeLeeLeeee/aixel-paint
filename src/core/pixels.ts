@@ -303,8 +303,9 @@ export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: nu
       const coverage = Math.max(0, (data[b + 1] - data[i + 1]) / (data[b + 1] - data[k + 1]))
       if (coverage >= 1 || Math.abs(data[i] - data[b] - coverage * (data[k] - data[b])) > 18 ||
           Math.abs(data[i + 2] - data[b + 2] - coverage * (data[k + 2] - data[b + 2])) > 18) continue
-      if (!fringe.has(i)) fringe.set(i, [k, coverage * data[i + 3]])
-      for (let j = p + 2 * step; j !== q + step; j += step) fringe.set(j * 4, [k, 0])
+      // Another ink pixel can see the same edge as matte. Keep the larger coverage.
+      if (coverage * data[i + 3] > (fringe.get(i)?.[1] ?? -1)) fringe.set(i, [k, coverage * data[i + 3]])
+      for (let j = p + 2 * step; j !== q + step; j += step) if (!fringe.has(j * 4)) fringe.set(j * 4, [k, 0])
     }
   }
   // Keep antialiasing beside solid ink. Only the original opaque pixels

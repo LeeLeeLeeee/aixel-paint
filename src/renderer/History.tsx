@@ -36,7 +36,7 @@ export function History({
       void window.studio
         .list(kind, cut)
         .then((entries) => {
-          const data = entries.filter((d) => (cells === undefined || (d.cells ?? 6) === cells) && d.repair === repair && d.dir === dir && (kind !== "turn" || (!!d.quarter === quarter && d.motion === motion)))
+          const data = entries.filter((d) => (cells === undefined || (d.cells ?? (kind === 'turn' ? 6 : cells)) === cells) && d.repair === repair && d.dir === dir && (kind !== "turn" || (!!d.quarter === quarter && d.motion === motion)))
           if (current)
             set(
               part

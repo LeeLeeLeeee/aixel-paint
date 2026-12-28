@@ -98,7 +98,25 @@ it('anchors a top-down swing on two planted feet, keeping forward steps and unce
   fill(88, 78, 99) // hammer
   expect(attackAnchor(data, 120, mark, 'e')).toEqual(mark)
   fill(55, 20, 93)
+  for (const x of [35, 45]) fill(x, 20, 75) // body between the legs
   expect(attackAnchor(data, 120, mark, 'e')).toEqual({ ...mark, x: 45, y: 94 })
   expect(attackAnchor(data, 120, mark, 'n')).toEqual({ ...mark, x: 45, y: 94 })
   expect(attackAnchor(data, 120, mark, 'w')).toEqual(mark)
+})
+
+it('does not take a planted staff or a hanging tail for a foot', () => {
+  const draw = (rects: number[][]) => {
+    const data = new Uint8ClampedArray(400 * 400 * 4)
+    for (const [x, y, w, h] of rects)
+      for (let row = y; row < y + h; row++) data.fill(255, 4 * (400 * row + x), 4 * (400 * row + x + w))
+    return data
+  }
+  const body = [[160, 60, 80, 90], [170, 150, 60, 90], [185, 240, 30, 60]]
+  const staff = [[262, 80, 8, 220], [230, 170, 32, 14]]
+  const tail = [[230, 200, 40, 20], [250, 200, 24, 98]]
+  for (const extra of [staff, tail]) {
+    const data = draw([...body, ...extra])
+    const mark = turnMark(data, 400)
+    for (const dir of ['s', 'e', 'n', 'w'] as const) expect(attackAnchor(data, 400, mark, dir)).toEqual(mark)
+  }
 })

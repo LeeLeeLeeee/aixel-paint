@@ -337,7 +337,9 @@ function keepPublished(
   const old = z.object({directions:z.unknown().optional(), motions:z.record(z.string(),z.looseObject({of:z.string().optional(),dir:z.string().optional(),frameIntents:z.array(z.unknown()).optional()}))})
     .parse(JSON.parse(verified('asset.json').toString()))
   const next = JSON.parse(files['asset.json'].toString())
-  const sameViews = JSON.stringify(old.directions) === JSON.stringify(next.directions)
+  // Each kept sheet has its own foot line. Moving the standing feet does not change its directions.
+  const shape = (d: unknown) => JSON.stringify(d && { ...d, groundY: undefined })
+  const sameViews = shape(old.directions) === shape(next.directions)
   if (only && (!sameViews || Object.keys(files).some(file =>
     /^기준그림(-[nsew]+)?\.png$/.test(file) && !files[file].equals(verified(file)))))
     throw Error('기준 그림이 바뀌었습니다. 전체를 보내 주세요.')
@@ -346,7 +348,12 @@ function keepPublished(
     if (included.has(m.motionId) || (!only && !old.motions[name]?.frameIntents)) continue
     const spec = old.motions[name]
     const base = spec?.of ?? name
-    if (old.motions[base]?.frameIntents && removed.includes(manifest.motions[base]?.motionId)) continue
+    if (old.motions[base]?.frameIntents && removed.includes(manifest.motions[base]?.motionId)) {
+      // The game refuses a new motion while the removed one still has its name.
+      if (Object.keys(motions).some(n => n.toLowerCase() === name.toLowerCase()))
+        throw Error('뺀 공격의 이름은 바로 다시 쓸 수 없습니다. 새 공격에 다른 이름을 써서 보내고, 게임에서 뺀 공격을 지운 뒤 이름을 바꿔 주세요. · ' + base)
+      continue
+    }
     // A new flip can remove an old direction from an otherwise complete attack.
     if (spec?.of && included.has(manifest.motions[base]?.motionId)) continue
     if (!sameViews) throw Error('방향 구성이 바뀌었습니다. 이전 공격을 모두 완성하거나 원래 방향으로 돌려 주세요.')

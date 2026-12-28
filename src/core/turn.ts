@@ -141,7 +141,18 @@ export function attackAnchor(data: Uint8ClampedArray, width: number, mark: Retur
     for (let row = y; row >= mark.tip; row--) {
       if (data[4 * (row * width + Math.round(x)) + 3] >= 128) ink++
     }
-    return ink >= height * 0.4
+    if (ink < height * 0.4) return false
+    // A planted staff or a hanging tail stays narrow. A leg soon joins the body.
+    const spans: number[] = []
+    for (let row = Math.round(y - height * 0.4); row <= y - height * 0.1; row++) {
+      const solid = (col: number) => col >= 0 && col < width && data[4 * (row * width + col) + 3] >= 128
+      let left = Math.round(x), right = left
+      if (!solid(left)) continue
+      while (solid(left - 1)) left--
+      while (solid(right + 1)) right++
+      spans.push(right - left + 1)
+    }
+    return spans.sort((a, b) => a - b)[spans.length >> 1] >= height * 0.15
   })
   if (soles.length !== 2) return mark
   const [a, b] = soles

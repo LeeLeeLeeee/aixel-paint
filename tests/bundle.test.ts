@@ -1018,10 +1018,22 @@ it.each(['top-down','quarter'] as const)('keeps separate attacks and prior skill
     expect(specs()['올려치기'+suffix]).toBeUndefined()
   }
   for (const v of doc.turn) v.motions.splice(1,1)
+  const { foot } = doc.turn[0]
+  doc.turn[0].foot = doc.ground = [foot[0], foot[1] - 1]
   doc.revision = work.save(doc, {}, bytes)
   work.send(doc.revision)
   expect(ids()['찌르기']).toEqual(first['찌르기'])
+  doc.turn[0].foot = doc.ground = foot
+  doc.revision = work.save(doc, {}, bytes)
+  work.send(doc.revision)
   doc.removedAttacks = [first['찌르기'].motionId]
+  const rename = (name: string) => {
+    for (const v of doc.turn!) for (const m of v.motions) if (m.kind === 'attack' && m.group === heavy) m.name = name
+    doc.revision = work.save(doc, {}, bytes)
+  }
+  rename('찌르기')
+  expect(() => work.send(doc.revision)).toThrow('뺀 공격의 이름')
+  rename('위로 치기')
   doc.revision = work.save(doc, {}, bytes)
   expect(work.open().doc.removedAttacks).toEqual(doc.removedAttacks)
   work.send(doc.revision, heavy)
