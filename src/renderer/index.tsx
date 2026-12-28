@@ -1,6 +1,6 @@
 import { UiKit, newUi } from './UiKit'
 import { pixels } from './uiScene'
-import { tailGap } from '../core/ui'
+import { tailGap, tailOverlap } from '../core/ui'
 import { piece } from '../shared/ui'
 import { NewStage, Stage } from './Stage'
 import { Background, landscape } from './Background'
@@ -248,7 +248,8 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
   async function sendUi() {
     const { bubble, 'bubble-tail': tail } = doc.ui!.parts
     if (!bubble || !tail) return
-    const gap = tailGap(pixels(s.image(bubble.image)!), pixels(s.image(tail.image)!), bubble.slice[3])
+    const body = pixels(s.image(bubble.image)!)
+    const gap = tailGap(body, pixels(s.image(tail.image)!), tailOverlap(body))
     if (gap > 0 && !confirm('말풍선 꼬리가 몸통에서 떨어져 있습니다. 「꼬리 색과 이음 맞추기」로 붙일 수 있습니다. 그대로 보낼까요?')) return
     hold(true)
     try {

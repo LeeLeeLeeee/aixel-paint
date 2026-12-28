@@ -1,4 +1,4 @@
-import { barClip } from '../core/ui'
+import { barClip, tailOverlap } from '../core/ui'
 import { guideKey, type Piece, type Slice } from '../shared/ui'
 import { canvas, type Session } from './session'
 
@@ -139,7 +139,7 @@ export function uiScene(
             color
           )
         )
-      if (!dialog) draw('bubble-tail', x + Math.floor(textWidth * 0.55) - 42, y + h - slice[3], 84, 72)
+      if (!dialog) draw('bubble-tail', x + Math.floor(textWidth * 0.55) - 42, y + h - tailOverlap(pixels(src)), 84, 72)
     }
   }
   if (scene === '일시정지' || scene === '시작 화면') {

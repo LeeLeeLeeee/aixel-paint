@@ -1,4 +1,5 @@
 import { piece, dimensions, labels, type Kit, type Piece } from '../shared/ui'
+import { tailOverlap } from './ui'
 import { stageArt } from './stage'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -275,7 +276,7 @@ function uiFiles(kit: Kit, pictures: Buffer[]) {
     window: box('window'),
     dialog: box('dialog'),
     pointer: file('pointer'),
-    bubble: { ...box('bubble'), tail: file('bubble-tail') },
+    bubble: { ...box('bubble'), tail: { ...file('bubble-tail'), overlap: tailOverlap(PNG.sync.read(files['bubble.png']).data) } },
     heart: { full: file('heart-full'), empty: file('heart-empty') },
     bar: { frame: box('bar-frame'), fill: box('bar-fill'), inset: kit.inset },
     button: {

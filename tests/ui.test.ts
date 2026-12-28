@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { cuts } from '../src/renderer/uiScene'
-import { fillChoice, middleScale, barClip, splitUi, tailGap, matchTail, guides, uneven } from '../src/core/ui'
+import { fillChoice, middleScale, barClip, splitUi, tailGap, tailOverlap, matchTail, guides, uneven } from '../src/core/ui'
 import { piece, dimensions, type Piece } from '../src/shared/ui'
 
 function solid(key: Piece) {
@@ -125,4 +125,19 @@ it('keeps the corners pixel for pixel in both modes and clips a short end', () =
       [0, 0, 2, 2],
       [8, 2, 2, 2]
     ])
+})
+
+it('covers the measured outline with paper while leaving the edge ink translucent', () => {
+  const body = solid('bubble'),
+    tail = solid('bubble-tail')
+  const [w, h] = dimensions.bubble
+  for (let i = 4 * w * (h - 8); i < body.length; i += 4) body.set([30, 10, 5, 255], i)
+  const bottom = tailOverlap(body)
+  expect(bottom).toBe(9)
+  tail.set([30, 10, 5, 170], 0)
+  tail.set([246, 240, 221, 50], 42 * 4)
+  const joined = matchTail(body, tail, bottom)
+  expect(joined[3]).toBe(170)
+  expect(joined[42 * 4 + 3]).toBe(255)
+  expect(tail[42 * 4 + 3]).toBe(50)
 })

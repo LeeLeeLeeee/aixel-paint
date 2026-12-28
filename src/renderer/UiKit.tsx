@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, type PointerEvent } from 'react'
 import type { Book, Profile } from '../shared/model'
 import { piece, labels, sliced, guideKey, type Piece, type Batch } from '../shared/ui'
-import { barInset, fillChoice, middleScale, guides, matchTail, splitUi, uneven } from '../core/ui'
+import { barInset, fillChoice, middleScale, guides, matchTail, tailOverlap, splitUi, uneven } from '../core/ui'
 import { canvas, decode, message, png, Session } from './session'
 import { History } from './History'
 import { Running } from './Running'
@@ -285,7 +285,7 @@ export function UiKit({
   const group = groups.find(([, keys]) => keys.includes(k))!
   const bubble = image('bubble'),
     tail = image('bubble-tail')
-  const bottom = kit.parts.bubble?.slice[3] ?? 0
+  const bottom = bubble ? tailOverlap(pixels(bubble)) : 0
   const thumbnail = useMemo(() => {
     if (!bubble || !tail) return bubble
     const thumb = canvas(bubble.width, bubble.height + tail.height - bottom)
@@ -505,7 +505,7 @@ export function UiKit({
                   <button
                     className="soft"
                     onClick={() => {
-                      const data = matchTail(pixels(bubble), pixels(tail), kit.parts.bubble!.slice[3])
+                      const data = matchTail(pixels(bubble), pixels(tail), bottom)
                       select('bubble-tail')
                       s.edit(fromPixels(tail.width, tail.height, data))
                     }}

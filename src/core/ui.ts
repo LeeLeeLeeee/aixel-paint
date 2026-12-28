@@ -207,15 +207,30 @@ export function guides(key: Piece, data: Uint8ClampedArray): Slice {
   return [l, t, r, b]
 }
 
+// Slice guides protect corner art. The tail covers only the outline at the join.
+export function tailOverlap(body: Uint8Array | Uint8ClampedArray) {
+  const [w, h] = dimensions.bubble
+  const depths = []
+  for (let x = w / 2 - 2; x <= w / 2 + 2; x++) {
+    const paper = 4 * ((h - 20) * w + x)
+    for (let d = 1; d <= 64; d++) {
+      const i = 4 * ((h - d) * w + x)
+      if (body[i + 3] < 200) continue
+      if (Math.hypot(body[i] - body[paper], body[i + 1] - body[paper + 1], body[i + 2] - body[paper + 2]) > 35) continue
+      depths.push(d)
+      break
+    }
+  }
+  return depths.sort((a, b) => a - b)[Math.floor(depths.length / 2)] ?? 1
+}
+
 // Explicit edit. Sample the paper at the join, keep the ink and its antialiasing.
-// The game overlaps the *whole* bottom slice. Start the triangle at the outline.
 export function matchTail(body: Uint8ClampedArray, tail: Uint8ClampedArray, bottom: number) {
   const [w, h] = dimensions.bubble,
     [tw, th] = dimensions['bubble-tail']
-  const base = 4 * ((h - bottom - 1) * w + w / 2),
+  const base = 4 * ((h - bottom - 4) * w + w / 2),
     paper = body.slice(base, base + 3)
   const out = new Uint8ClampedArray(tail.length)
-  const offset = Math.max(0, bottom - 6)
   const top = tail.findIndex((v, i) => i % 4 === 3 && v > 128)
   if (top < 0) return out
   const first = Math.floor(top / (tw * 4))
@@ -227,11 +242,16 @@ export function matchTail(body: Uint8ClampedArray, tail: Uint8ClampedArray, bott
       tinted[i + 1] - tail[sample + 1],
       tinted[i + 2] - tail[sample + 2]
     )
-    const amount = Math.max(0, Math.min(1, (180 - d) / 140))
+    let amount = Math.max(0, Math.min(1, (180 - d) / 140))
+    // Opaque paper hides the outline underneath. Keep the antialiasing on the ink.
+    const inside = i + 4 * tw * 2
+    if (i < 4 * tw * bottom && tinted[i + 3] && amount > 0.4 && tinted[inside + 3] > 200) {
+      tinted[i + 3] = 255
+      amount = 1
+    }
     for (let c = 0; c < 3; c++) tinted[i + c] += amount * (paper[c] - tinted[i + c])
   }
-  out.set(area(tinted, tw, th - first, tw, th - offset), offset * tw * 4)
-  return out
+  return area(tinted, tw, th - first, tw, th)
 }
 
 export function barInset(data: Uint8ClampedArray): Slice {
