@@ -300,3 +300,39 @@ export function clearSheetHaze(data: Uint8ClampedArray, width: number, spots: nu
   }
   return 'cleared'
 }
+
+// Only expand through matching pixels. Invisible RGB in an empty area is immaterial.
+export function fillRegion(
+  data: Uint8ClampedArray,
+  width: number,
+  start: number,
+  tolerance: number,
+  color: number[],
+  opacity: number
+) {
+  const queue = new Int32Array(data.length / 4)
+  const seen = new Uint8Array(queue.length)
+  const seed = data.slice(start * 4, start * 4 + 4)
+  let changed = false
+  function accept(p: number) {
+    if (seen[p]) return false
+    seen[p] = 1
+    const i = p * 4
+    if ((seed[3] === 0) !== (data[i + 3] === 0)) return false
+    if (seed[3]) {
+      for (let j = 0; j < 4; j++) if (Math.abs(data[i + j] - seed[j]) > tolerance) return false
+    }
+    const under = ((1 - opacity) * data[i + 3]) / 255
+    const alpha = opacity + under
+    for (let j = 0; j < 4; j++) {
+      const value = Math.round(j === 3 ? 255 * alpha : (color[j] * opacity + data[i + j] * under) / alpha)
+      if (value !== data[i + j]) changed = true
+      data[i + j] = value
+    }
+    return true
+  }
+  accept(start)
+  queue[0] = start
+  flood(queue, width, 1, accept)
+  return changed
+}

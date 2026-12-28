@@ -1,9 +1,9 @@
 import { Palette, recentColors, rememberColor } from './Palette'
-import { hex } from '../core/color'
+import { hex, rgb } from '../core/color'
 import { turnHeight } from '../core/turn'
 import { motionNames } from '../shared/model'
 import { useRedraw } from './Redraw'
-import { clearBackground } from '../core/pixels'
+import { clearBackground, fillRegion } from '../core/pixels'
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { canvas, type Session } from './session'
 import { area } from '../core/resize'
@@ -30,6 +30,7 @@ export function Picture({ source, height }: { source: HTMLCanvasElement; height?
 const tools = {
   brush: '붓',
   erase: '지우개',
+  fill: '채우기',
   drop: '색 집기',
   hand: '손',
   clear: '배경 지우기',
@@ -39,6 +40,7 @@ type Tool = keyof typeof tools
 const icons = {
   brush: 'brush',
   erase: 'eraser',
+  fill: 'fill',
   drop: 'picker',
   hand: 'hand',
   clear: 'bg_erase',
@@ -103,6 +105,7 @@ export function Draw({
       if (e.target instanceof HTMLElement && e.target.closest('textarea,input,select,[contenteditable]')) return
       if (e.code === 'KeyB') pick('brush')
       if (e.code === 'KeyE') pick('erase')
+      if (e.code === 'KeyG') pick('fill')
       if (e.code === 'KeyI') pick('drop')
     }
     window.addEventListener('keydown', shortcut)
@@ -140,9 +143,15 @@ export function Draw({
       return
     }
     if (layer.locked) return
-    if (tool === 'clear') {
+    if (tool === 'clear' || tool === 'fill') {
       const data = ctx.getImageData(0, 0, c.width, c.height)
-      if (!clearBackground(data.data, c.width, Math.floor(y) * c.width + Math.floor(x), tolerance)) return
+      const seed = Math.floor(y) * c.width + Math.floor(x)
+      const changed =
+        tool === 'fill'
+          ? fillRegion(data.data, c.width, seed, tolerance, rgb(color), opacity / 100)
+          : clearBackground(data.data, c.width, seed, tolerance)
+      if (!changed) return
+      if (tool === 'fill') rememberColor(color)
       const next = canvas(c.width, c.height)
       next.getContext('2d')!.putImageData(data, 0, 0)
       s.edit(next)
@@ -242,26 +251,32 @@ export function Draw({
         <div className="options row">
           <ToolIcon name={icons[tool]} />
           <strong>{tools[tool]}</strong>
-          {tool === 'clear' && (
-            <label title="이어진 비슷한 색만 지웁니다. 구멍 안쪽은 한 번 더 눌러 주세요.">
+          {(tool === 'clear' || tool === 'fill') && (
+            <label
+              title={
+                tool === 'fill'
+                  ? '이어진 비슷한 색만 채웁니다.'
+                  : '이어진 비슷한 색만 지웁니다. 구멍 안쪽은 한 번 더 눌러 주세요.'
+              }
+            >
               색 차이 허용
               <input type="range" min="0" max="120" value={tolerance} onChange={(e) => threshold(+e.target.value)} />
               {tolerance}
             </label>
           )}
           {(tool === 'brush' || tool === 'erase') && (
-            <>
-              <label>
-                크기
-                <input type="range" min="1" max="100" value={size} onChange={(e) => resize(+e.target.value)} />
-                {size} px
-              </label>
-              <label>
-                불투명도
-                <input type="range" min="1" max="100" value={opacity} onChange={(e) => fade(+e.target.value)} />
-                {opacity}%
-              </label>
-            </>
+            <label>
+              크기
+              <input type="range" min="1" max="100" value={size} onChange={(e) => resize(+e.target.value)} />
+              {size} px
+            </label>
+          )}
+          {(tool === 'brush' || tool === 'erase' || tool === 'fill') && (
+            <label>
+              불투명도
+              <input type="range" min="1" max="100" value={opacity} onChange={(e) => fade(+e.target.value)} />
+              {opacity}%
+            </label>
           )}
           <i />
           <select aria-label="배경" value={paper} onChange={(e) => bg(e.target.value)}>
@@ -349,7 +364,7 @@ export function Draw({
               color={color}
               change={(c) => {
                 tint(c)
-                pick('brush')
+                if (tool !== 'fill') pick('brush')
               }}
             />
             <svg viewBox="0 0 220 96" className="sample">
@@ -469,7 +484,7 @@ export function Draw({
       {editor}
       <footer className="status">
         {controls && <span>← →　컷 이동</span>}
-        {!preview && <span>B　붓　　 E　지우개　　 I　색 집기</span>}
+        {!preview && <span>B　붓　　 E　지우개　　 G　채우기　　 I　색 집기</span>}
         <i />
         <output ref={coords}>X —　Y —</output>
         <button title="축소" onClick={() => zoomTo(zoom / 1.2)}>
