@@ -1,3 +1,4 @@
+import { walkGuide } from './pose'
 import { ui, batch } from './ui'
 import { z } from 'zod'
 
@@ -88,6 +89,7 @@ export function readyMotions(turn: View[]) {
   return { omitted, ready: kinds.size > omitted.size }
 }
 const documentShape = z.object({
+  guide: walkGuide.optional(),
   stacks: z.record(id, z.array(paintLayer).min(1)).optional(),
   turn:z.array(view).length(4).optional(),
   kind:z.enum(['prop','character','background','stage','ui']),ui:ui.optional(),stage:stage.optional(),scene:scene.optional(),ground:foot.optional(),
@@ -152,7 +154,7 @@ export interface Book {
 }
 export const crops=z.array(z.object({i:z.number().int().min(0).max(7),x:coord,y:coord})).min(1).max(8)
 export type Crop=z.infer<typeof crops>[number]
-export type RequestArt={turn?:{quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array}}
+export type RequestArt={turn?:{quarter?:boolean;dir?:Facing;action?:'attack'|'hit'|'defeat';walk?:boolean;ref?:Uint8Array;beat?:Uint8Array};ui?:{key:import("./ui").Batch;ref?:Uint8Array};stage?:{kind:StageKind;reference?:string;ref?:Uint8Array};background?:{part:Part;ref?:Uint8Array};text:string;motion?:{kind:MotionData["kind"];ref:Uint8Array;pose?:Uint8Array};character?:boolean;edit?:{crops?:Crop[];repair?:string;part?:Part;cut:string;source:Uint8Array;mask:Uint8Array;pose?:Uint8Array}}
 export interface Studio {
   generate(request:RequestArt):Promise<Uint8Array[]>
   list(kind:ArtKind,cut?:string):Promise<Entry[]>

@@ -131,7 +131,7 @@ it('opens a versionless work and checks the version before reading a newer drawi
   old.save(doc, {}, bytes)
   old.close()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ schemaVersion: 5, drawing: { id: doc.id } })
-  writeFileSync(file, JSON.stringify({ schemaVersion: 13, drawing: doc }))
+  writeFileSync(file, JSON.stringify({ schemaVersion: 14, drawing: doc }))
   const future = new Work(root, doc.id)
   expect(() => future.open()).toThrow('형식')
   future.close()

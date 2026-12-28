@@ -123,7 +123,7 @@ export function LayerPanel({ s, busy, preview }: { s: Session; busy: boolean; pr
       <button title="레이어 삭제" disabled={current.locked || items.length === 1} onClick={() => change('remove')}><ToolIcon name="trash" /></button>
       <div onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) open(false) }}>
         <button title="레이어 메뉴" aria-expanded={menu} onClick={() => open(!menu)}><ToolIcon name="more" /></button>
-        {menu && <button className="layerCopy" disabled={!s.doc.stacks} title="옛 앱에서 열 수 있는 한 장짜리 사본" onClick={copy}>합친 사본 저장</button>}
+        {menu && <button className="layerCopy" disabled={!s.doc.stacks && !s.doc.guide} title="옛 앱에서 열 수 있는 한 장짜리 사본" onClick={copy}>합친 사본 저장</button>}
       </div>
     </div>
     {linked.length > 1 && <div className="row layerScope">

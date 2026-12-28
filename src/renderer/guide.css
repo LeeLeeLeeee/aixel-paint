@@ -1,0 +1,40 @@
+.guideChoice>button{background:var(--panel);width:100%;text-align:left;border:1px solid var(--line);padding:3px 12px 3px 4px}
+.guideChoice>button[aria-pressed=true]{border-color:var(--accent)}
+.guideChoice>button:hover{background:var(--selected)}
+.guideChoice span{display:block;width:68px;height:68px;overflow:hidden}
+.guideChoice span div{width:400%;height:200%}
+.guideChoice span canvas{width:100%;height:100%;display:block}
+.guideChoice small{display:block;margin-top:6px}
+.guideChoice label{display:flex;align-items:center;gap:4px;margin-top:8px}
+.guideChoice input[type=checkbox]{width:auto}
+.guideEditor{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) var(--inspector);grid-template-rows:46px minmax(0,1fr) auto}
+.guideBar,.guideEditor .strip{grid-column:1/-1}
+.guideBar{border-bottom:1px solid var(--line);padding:0 12px}
+.guideEditor button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+.guideStage{display:grid;place-items:center;container-type:size;overflow:hidden;background:repeating-conic-gradient(#1e1e1e 0 25%,#191919 0 50%) 0 0/28px 28px}
+.guideStage>div{position:relative;width:min(100cqw,100cqh);aspect-ratio:1}
+.guideStage :is(canvas,svg){position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.guideStage svg{overflow:visible;fill:none;stroke:#ffffffae;stroke-width:3;filter:drop-shadow(0 1px 2px #0009)}
+.guideStage [data-joint]{cursor:grab;fill:#171717}
+.guideStage ellipse[data-joint]{fill:#ffffff08;stroke-dasharray:9 5}
+.guideStage rect{stroke:#fff7;stroke-dasharray:5;stroke-width:1;pointer-events:none}
+.guideStage [data-joint$=Size]{cursor:nwse-resize}
+.guideStage [data-joint=floor]{cursor:ns-resize}
+.guideStage polyline.chosen{stroke:var(--accent);stroke-width:7}
+.guideStage circle.chosen,.guideStage circle:hover{fill:var(--accent);stroke:white}
+.guideStage .actual{stroke:white;stroke-dasharray:7 6;pointer-events:none}
+.guideGround{stroke-dasharray:12 12;stroke-width:2;stroke:#fff8}
+.guideEditor aside h3{margin:0 0 15px}
+.guideEditor aside p{line-height:1.65;display:flex;margin:14px 0;color:var(--subtle)}
+.guideEditor aside>button,.guideEditor select{width:100%;border:1px solid var(--border)}
+.guideEditor aside label{display:flex;align-items:center;gap:8px}
+.guideEditor aside input{width:auto}
+.guideEditor aside .row button{background:var(--selected);flex:1}
+.guideEditor hr{border:none;border-top:1px solid var(--line);margin:18px 0}
+.guideCuts{display:grid;grid-template-columns:94px repeat(8,minmax(0,1fr));gap:2px;padding:0 14px 10px}
+.guideCuts small{line-height:37px}
+.guideCuts button{background:var(--panel);height:78px;position:relative;padding:0;display:grid;grid-template-rows:54px 22px;gap:0;justify-items:center;justify-content:stretch;border-radius:3px}
+.guideCuts canvas{max-width:76%;height:52px;object-fit:contain}
+.guideCuts span{position:absolute;top:4px;left:6px;font-size:10px}
+.guideCuts button b{grid-row:2;border-top:1px solid var(--border);min-width:0;width:100%;padding:0}
+.guideCuts button:is(:hover,[aria-pressed=true]){outline:1px solid var(--accent)}

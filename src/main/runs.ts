@@ -14,10 +14,12 @@ function jumpPrompt() {
   return 'Use image_gen once. Draw the reference character jumping, in the same side view. ' + anatomy +
     'Transparent 1536x1024 sheet, THREE columns by TWO rows. Leave bottom right EMPTY. Five full figures in reading order: compress, launch, float at apex, descend, land. Show delayed movement of existing loose features. Center each pose with the same scale, landing baseline at 86% cell height. No shadows, scenery, marks or text.'
 }
-function walkPrompt() {
-  return 'Use image_gen once. Draw a seamless locomotion cycle of the exact reference character facing RIGHT in strict side profile. ' + anatomy +
-    'Transparent 2048x1024 sheet, FOUR columns by TWO rows, eight equally spaced square cells. Center each body at 57% of cell width, baseline at 86% of height. ' +
-    movementCases('shade the far arm and far leg one distinctly DARKER tone than the near pair in EVERY frame, including footwear. Brisk long strides, opposite arm swing if it has arms, one foot always grounded. 1 near bright foot far forward, dark far toe behind. 2 sink onto near foot. 3 passing: lift dark far knee HIGH toward waist. 4 rise on near toe, dark leg swings forward. 5 REVERSE the leading foot: dark far heel far forward, bright near toe behind. 6 sink onto far foot. 7 passing: lift bright near knee HIGH toward waist. 8 rise on far toe, bright leg swings forward. Never copy row one into row two. ',
+export function walkPrompt(guided = false) {
+  const start = 'Use image_gen once. Draw a seamless locomotion cycle of the exact reference character facing RIGHT in strict side profile. ' + anatomy +
+    'Transparent 2048x1024 sheet, FOUR columns by TWO rows, eight equally spaced square cells. Center each body at 57% of cell width, baseline at 86% of height. '
+  if (guided) return start +
+    'Image 1 alone defines character, anatomy, markings, accessories and colours. Image 2 is the eight target poses, one per matching cell. Follow its paw positions, lifted feet, head and tail angles. Orange limbs are near and light, purple limbs are far and darker in the finished art. Do not draw guide shapes, lines, colours or joints. Never add parts missing from image 1. Keep a grounded paw in each frame. Read left to right. No text, borders, scenery or shadows.'
+  return start + movementCases('shade the far arm and far leg one distinctly DARKER tone than the near pair in EVERY frame, including footwear. Brisk long strides, opposite arm swing if it has arms, one foot always grounded. 1 near bright foot far forward, dark far toe behind. 2 sink onto near foot. 3 passing: lift dark far knee HIGH toward waist. 4 rise on near toe, dark leg swings forward. 5 REVERSE the leading foot: dark far heel far forward, bright near toe behind. 6 sink onto far foot. 7 passing: lift bright near knee HIGH toward waist. 8 rise on far toe, bright leg swings forward. Never copy row one into row two. ',
       'Keep the two near legs bright, the two far legs DARK from shoulder or hip all the way to paw. Show all four paws separately. Walk with diagonal pairs. Plan the two contacts first. 1 bright near front and dark far hind reach forward: the bright legs stretch APART. 5 dark far front and bright near hind reach forward: the bright legs angle INWARD toward the belly, the DARK legs stretch APART. The foremost paw MUST change colour. ')
 }
 
@@ -80,11 +82,11 @@ const request = z.object({
   ui: z.object({ key:batch, ref:z.instanceof(Uint8Array).optional() }).optional(),
   stage: z.object({ kind: stageKind, ref: z.instanceof(Uint8Array).optional() }).optional(),
   background: z.object({ part, ref: z.instanceof(Uint8Array).optional() }).optional(),
-  motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array) }).optional(),
+  motion: z.object({ kind: motionKind, ref: z.instanceof(Uint8Array), pose: z.instanceof(Uint8Array).optional() }).optional(),
   turn: z.object({quarter:z.boolean().optional(),dir:facing.optional(), walk:z.boolean().optional(), action:z.enum(['attack','hit','defeat']).optional(), ref:z.instanceof(Uint8Array).optional(), beat:z.instanceof(Uint8Array).optional()}).optional(),
   character: z.boolean().optional(),
   text: z.string().trim().min(1).max(1200),
-  edit: z.object({ cut: id, crops: crops.optional(), repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array) }).optional()
+  edit: z.object({ cut: id, crops: crops.optional(), repair: id.optional(), source: z.instanceof(Uint8Array), mask: z.instanceof(Uint8Array), pose: z.instanceof(Uint8Array).optional() }).optional()
 })
 
 // Recover only PNGs written during this request by its own image generation tool.
@@ -143,8 +145,8 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
     if (edit || motion || turn?.ref || ui?.ref || stage?.ref || background?.ref)
       for (const [name, bytes] of Object.entries(
         edit
-          ? { source: edit.source, mask: edit.mask }
-          : { reference: turn?.ref ?? ui?.ref ?? stage?.ref ?? motion?.ref ?? background?.ref, beat: turn?.beat }
+          ? { source: edit.source, mask: edit.mask, pose: edit.pose }
+          : { reference: turn?.ref ?? ui?.ref ?? stage?.ref ?? motion?.ref ?? background?.ref, beat: turn?.beat, pose: motion?.kind === 'walk' ? motion.pose : undefined }
       )) {
         if (!bytes) continue
         const file = join(cwd, name + '.png')
@@ -156,13 +158,13 @@ export async function generate(input: RequestArt, signal: AbortSignal) {
       : background
         ? backgroundPrompt(background.part)
         : motion?.kind === 'walk'
-          ? walkPrompt()
+          ? walkPrompt(!!motion.pose)
           : motion
             ? motion.kind === 'jump'
               ? jumpPrompt()
               : combatPrompt(motion.kind)
             : edit
-              ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.'
+              ? 'Use image_gen once to edit the first image. The second is a selection mask (white = edit, black = protect). Keep the exact canvas ratio, scale, position and transparency. Return the complete edited picture without any mask markings.' + (edit.pose ? ' The third image guides only the pose inside the white selection. Do not copy guide colours or shapes.' : '')
               : character
                 ? 'Use image_gen three times for THREE separate square transparent PNGs. One original cute smooth 2D side scroller character design per image. Three variations with distinct silhouettes, same art direction. Full body at rest facing screen right, natural anatomy as requested. Align feet on one baseline only if present. Entire figure including tail within central 80%, transparent padding all around, clean edges, no ground shadow, no text. Never a sheet.'
                 : 'Use image_gen three times for THREE separate PNGs, one original 2D game prop per image, same theme with different silhouettes. Never a sheet. Smooth illustration with crisp edges, transparent background, centered, generous margins, no ground shadow or labels.'

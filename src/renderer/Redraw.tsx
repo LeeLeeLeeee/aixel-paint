@@ -1,3 +1,4 @@
+import { onCut } from './poseSheet'
 import { History } from './History'
 import { useMemo, useRef, useState } from 'react'
 import { canvas, decode, message, png, type Session } from './session'
@@ -56,6 +57,8 @@ export function useRedraw(s: Session, brush: () => void) {
   const [pick, choose] = useState<'mine' | 'ai'>(),
     [split, slide] = useState(50)
   const [size, resize] = useState(84)
+  const [includeGuide, include] = useState(false)
+  const guide = !s.doc.turn && s.motion?.kind === 'walk' && s.selected >= 0 && s.doc.guide?.enabled ? s.doc.guide : undefined
   const [marked, mark] = useState(false)
   function clear() {
     layer.current!.getContext('2d')!.clearRect(0, 0, width, height)
@@ -88,8 +91,9 @@ export function useRedraw(s: Session, brush: () => void) {
       const cut = s.cut
       await s.flush()
       const [source, stencil] = await Promise.all([png(square(picture, margin)), png(square(selection, margin, true))])
+      const pose = guide && includeGuide ? await png(onCut(s, guide, s.selected)) : undefined
       if (cancelled.current) throw Error('그리기를 멈췄습니다.')
-      const [bytes] = await window.studio.generate({ text, edit: { cut, source, mask: stencil } })
+      const [bytes] = await window.studio.generate({ text, edit: { cut, source, mask: stencil, pose } })
       await present(cut, bytes, picture, mask, margin)
     } catch (e) {
       fail(message(e))
@@ -263,6 +267,8 @@ export function useRedraw(s: Session, brush: () => void) {
             value={text}
             onChange={(e) => write(e.target.value)}
           />
+          {guide && <label><input style={{width:'auto'}} type="checkbox" checked={includeGuide}
+            onChange={e => include(e.target.checked)} /> {s.selected + 1}컷 자세 모형 포함</label>}
           <p>{marked ? '그림과 선택 범위를 Codex에 보냅니다.' : '먼저 바꿀 곳을 칠해 주세요.'}</p>
           <button className="primary" disabled={!marked || !text.trim() || blocked} onClick={submit}>
             {error ? '다시 부탁하기' : 'AI로 다시 그리기'}
