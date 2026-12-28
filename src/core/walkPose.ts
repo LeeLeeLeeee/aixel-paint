@@ -180,7 +180,9 @@ export function aim(g: Guide, i: number, key: Foot, target: Point, assist: boole
   if (assist && norm(diff(leg.root, target)) > leg.reach && b > 0) {
     const arc = Math.atan2(axis.x * goal.y - axis.y * goal.x, axis.x * goal.x + axis.y * goal.y)
     const margin = Math.acos(Math.max(-1, Math.min(1, (a * a + b * b - leg.reach ** 2) / (2 * a * b))))
-    const next = pose.body.tilt + Math.sign(arc) * Math.max(0, Math.abs(arc) - margin)
+    // Both ways round are equally far when the target is behind the pivot. Fade out there, or the body flips over.
+    const fade = Math.min(1, (3 * (Math.PI - Math.abs(arc))) / Math.PI)
+    const next = pose.body.tilt + Math.sign(arc) * fade * Math.max(0, Math.abs(arc) - margin)
     cut.tilt = Math.max(-1.35, Math.min(1.35, next))
     const shift = mul(diff(rotate(axis, cut.tilt - pose.body.tilt), axis), 0.5)
     cut.body = add(cut.body ?? { x: 0, y: 0 }, shift)

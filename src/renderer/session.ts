@@ -102,6 +102,8 @@ export class Session {
   weapon = ''
   showGuide = false
   guideOpacity = 80
+  // The guide for the other body, two feet or four. Not saved.
+  otherGuide: Painting['guide']
   // Pictures the user left touching the edge. A redrawn cut has a new id and is checked again.
   ignored = new Set<string>()
   dir: Facing = 's'
