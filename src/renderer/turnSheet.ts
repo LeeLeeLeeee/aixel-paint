@@ -1,7 +1,7 @@
 import { attackTimes } from '../core/pace'
 import { cadence, defaultStride, gait, outline, screenFront, track } from '../core/walk'
 import { clearDraftHaze, clearSheetHaze } from '../core/pixels'
-import { fitWalk, centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, actionHeight, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
+import { attackAnchor, fitWalk, centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, actionHeight, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
 import { facing, motionKey, type Profile, type MotionData, type View } from '../shared/model'
 import { Session, canvas, png } from './session'
 
@@ -174,6 +174,15 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
     })
     if (body.even) fixed = defaultStride(s.doc.outputHeight)
     height = fitWalk(cuts, height)
+  }
+  if (attack && !quarter) {
+    for (const cut of cuts) {
+      const next = attackAnchor(pixels(cut.c).data, cut.c.width, cut.mark, view.dir)
+      const [left, right, bottom] = cut.reach
+      // Keep the old placement if moving the anchor would crop a weapon.
+      if (Math.max(next.x - left, right + 1 - next.x) > height * 0.75 || bottom + 1 - next.y > height * 0.25) continue
+      cut.mark = next
+    }
   }
   const images = cuts.map((p) => fit(p, s.doc.width, height))
   s.remember()

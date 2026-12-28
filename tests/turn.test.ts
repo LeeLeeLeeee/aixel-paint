@@ -1,6 +1,6 @@
 import { readyMotions, type View } from '../src/shared/model'
 import { expect, it } from 'vitest'
-import { centreQuarterWalk, quarterStep, quarterStand, actionHeight, preparationHeight, turnMark, turnSeam, headSpan } from '../src/core/turn'
+import { attackAnchor, centreQuarterWalk, quarterStep, quarterStand, actionHeight, preparationHeight, turnMark, turnSeam, headSpan } from '../src/core/turn'
 
 it('keeps a raised prop out of the preparation scale and ignores outlying rows when estimating head width', () => {
   expect(preparationHeight(400, 390)).toBe(400)
@@ -86,4 +86,19 @@ it('counts a mirrored direction only when its partner is drawn', () => {
   // Old drawings of the mirrored direction itself are not used.
   expect(count([view('s', true), view('e', true), view('n', true), view('w', false, true)])).toBeUndefined()
   expect(count([view('s', false), view('e', false), view('n', false), view('w', true, true)])).toBeUndefined()
+})
+
+it('anchors a top-down swing on two planted feet, keeping forward steps and uncertain poses', () => {
+  const data = new Uint8ClampedArray(120 * 100 * 4)
+  const mark = { x: 65, y: 99, tip: 0, height: 100 }
+  const fill = (x: number, top: number, bottom: number) => {
+    for (let y = top; y <= bottom; y++) data.fill(255, 4 * (120 * y + x), 4 * (120 * y + x + 10))
+  }
+  fill(25, 20, 94)
+  fill(88, 78, 99) // hammer
+  expect(attackAnchor(data, 120, mark, 'e')).toEqual(mark)
+  fill(55, 20, 93)
+  expect(attackAnchor(data, 120, mark, 'e')).toEqual({ ...mark, x: 45, y: 94 })
+  expect(attackAnchor(data, 120, mark, 'n')).toEqual({ ...mark, x: 45, y: 94 })
+  expect(attackAnchor(data, 120, mark, 'w')).toEqual(mark)
 })

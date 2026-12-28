@@ -132,6 +132,28 @@ function solePeaks(data: Uint8ClampedArray, width: number, mark: ReturnType<type
   return soles.sort((a, b) => b.y - a.y)
 }
 
+// In a top-down attack the raised weapon can outweigh the head, or touch
+// the ground before a boot. Only trust a pair of level soles under the body.
+export function attackAnchor(data: Uint8ClampedArray, width: number, mark: ReturnType<typeof turnMark>, dir: 's' | 'e' | 'n' | 'w') {
+  const { height } = mark
+  const soles = solePeaks(data, width, mark).filter(({ x, y }) => {
+    let ink = 0
+    for (let row = y; row >= mark.tip; row--) {
+      if (data[4 * (row * width + Math.round(x)) + 3] >= 128) ink++
+    }
+    return ink >= height * 0.4
+  })
+  if (soles.length !== 2) return mark
+  const [a, b] = soles
+  const gap = Math.abs(a.x - b.x)
+  if (gap < height * 0.075 || gap > height * 0.45 || a.y - b.y > height * 0.04) return mark
+  const x = Math.round((a.x + b.x) / 2)
+  // Keep a forward step. Correct only when the upper body has pulled
+  // the anchor ahead of the midpoint, or sideways across the attack axis.
+  if ((dir === 'e' && x >= mark.x) || (dir === 'w' && x <= mark.x)) return mark
+  return { ...mark, x, y: a.y }
+}
+
 export function quarterStand(data: Uint8ClampedArray, width: number, mark: ReturnType<typeof turnMark>) {
   const soles = solePeaks(data, width, mark)
   const { height } = mark
