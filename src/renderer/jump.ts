@@ -1,6 +1,6 @@
 import { canvas, decode, type Session } from './session'
 import { clearNeighbours, fitSwings, landmarks, timings, walkMark, walkSteps } from '../core/jump'
-import { upright } from '../core/standing'
+import { sharedShift, upright } from '../core/standing'
 import { clearDraftHaze } from '../core/pixels'
 
 import type { MotionData } from '../shared/model'
@@ -49,13 +49,44 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
   }
   const old = s.motion,
     ground = s.doc.ground ?? standing(measure(s.base))
-  if (walk) {
-    const steps = walkSteps(
-      frames.map((c) =>
+  const stands = kind === 'attack' || kind === 'hit'
+  const walked = (cuts: HTMLCanvasElement[]) =>
+    walkSteps(
+      cuts.map((c) =>
         walkMark(c.getContext('2d')!.getImageData(0, 0, w, h).data, w, h, outputWidth, outputHeight)
       ),
       outputWidth
     )
+  const placed = (cuts: HTMLCanvasElement[]) => {
+    let planted: number | undefined,
+      offset = 0
+    return cuts.map((c, i) => {
+      const mark = measure(c, planted)
+      const foot = !stands && upright[kind].includes(i) ? standing(mark) : mark.foot
+      // Track one sole, keeping the initial distance from that sole to the stance midpoint.
+      if (stands && i === 0) offset = (mark.stance ?? foot[0]) - foot[0]
+      if (stands) {
+        planted = foot[0]
+        foot[0] = Math.max(0, Math.min(outputWidth - 1, planted + offset))
+      }
+      return foot
+    })
+  }
+  function carry(feet: [number, number][]) {
+    if (!old) return
+    let before: [number, number][]
+    try {
+      before = walk ? walked(s.frames).map((f) => f.foot) : placed(s.frames)
+    } catch {
+      return // An erased cut has no foot to compare.
+    }
+    const x = (list: [number, number][]) => list.map((foot) => foot[0])
+    const shift = sharedShift(x(old.frames.map((f) => f.foot)), x(before), outputHeight * 0.02)
+    for (const foot of feet) foot[0] = Math.max(0, Math.min(outputWidth - 1, foot[0] + shift))
+  }
+  if (walk) {
+    const steps = walked(frames)
+    carry(steps.map((step) => step.foot))
     return {
       motion: {
         kind: 'walk',
@@ -78,27 +109,17 @@ export async function readSheet(s: Session, bytes: Uint8Array): Promise<Sheet> {
     hit: [30, 40, 50, 40, 40, 40],
     defeat: [70, 80, 90, 90, 110, 160]
   }
-  const stands = kind === 'attack' || kind === 'hit'
-  let planted: number | undefined, offset = 0
+  const feet = placed(frames)
+  carry(feet)
   const common = {
     id: old?.id ?? crypto.randomUUID(),
     scale: old?.scale ?? 100,
-    frames: frames.map((c, i) => {
-      const mark = measure(c, planted)
-      const foot = !stands && upright[kind].includes(i) ? standing(mark) : mark.foot
-      // Track one sole, keeping the initial distance from that sole to the stance midpoint.
-      if (stands && i === 0) offset = (mark.stance ?? foot[0]) - foot[0]
-      if (stands) {
-        planted = foot[0]
-        foot[0] = Math.max(0, Math.min(outputWidth - 1, planted + offset))
-      }
-      return {
-        id: old?.frames[i].id ?? crypto.randomUUID(),
-        image: crypto.randomUUID(),
-        foot,
-        ms: old?.frames[i].ms ?? times[kind][i]
-      }
-    })
+    frames: feet.map((foot, i) => ({
+      id: old?.frames[i].id ?? crypto.randomUUID(),
+      image: crypto.randomUUID(),
+      foot,
+      ms: old?.frames[i].ms ?? times[kind][i]
+    }))
   }
   if (kind === 'jump')
     return { motion: { ...common, kind, airMs: old?.kind === 'jump' ? old.airMs : 780 }, frames, ground }

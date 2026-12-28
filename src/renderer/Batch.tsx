@@ -29,7 +29,7 @@ function pack(s: Session, boxes: Box[]) {
   return { source, mask, cols }
 }
 
-async function edit(s: Session, boxes: Box[], text: string, archive?: ArtResult): Promise<Sheet> {
+async function edit(s: Session, boxes: Box[], text: string, stopped: () => boolean, archive?: ArtResult): Promise<Sheet> {
   await s.flush()
   const motion = structuredClone(s.motion!),
     frames = s.frames
@@ -42,11 +42,13 @@ async function edit(s: Session, boxes: Box[], text: string, archive?: ArtResult)
   )
     throw Error('요청한 뒤 그림이 바뀌었습니다. 이전 그림으로 되돌린 뒤 열어 주세요.')
   const selection = saved ? await decode(saved.mask) : mask
+  const stencil = await png(mask)
+  if (stopped()) throw Error('그리기를 멈췄습니다.')
   const result =
     archive?.pictures ??
     (await window.studio.generate({
-      text: `Keep all ${cols} columns and 2 rows of square cells in exactly the same positions. Apply the same correction to each selected area. ${text.trim()}`,
-      edit: { cut: motion.id, source: bytes, mask: await png(mask) }
+      text: `${text.trim()}\nKeep all ${cols} columns and 2 rows of square cells in exactly the same positions. Apply the same correction to each selected area.`,
+      edit: { cut: motion.id, source: bytes, mask: stencil }
     }))
   const answer = await decode(result[0]),
     sw = answer.width / cols,
@@ -95,6 +97,7 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
     [text, write] = useState(''),
     [error, fail] = useState('')
   const drag = useRef<{ x: number; y: number } | null>(null)
+  const stopped = useRef(false)
   const i = s.selected,
     marked = new Set(boxes.filter((b) => b.w && b.h).map((b) => b.i))
   const point = (e: PointerEvent) => {
@@ -108,10 +111,11 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
     fail('')
   }
   async function run(archive?: ArtResult) {
+    stopped.current = false
     wait(true)
     fail('')
     try {
-      const next = await edit(s, boxes, text, archive)
+      const next = await edit(s, boxes, text, () => stopped.current, archive)
       const first = next.motion.frames.findIndex((f, n) => f.image !== s.motion!.frames[n].image)
       if (first < 0) throw Error('선택한 곳에 바뀐 그림이 없습니다.')
       s.select(first)
@@ -129,6 +133,8 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
     busy,
     marked,
     start: () => {
+      // Undo can return to the standing picture, which is not one of the cuts.
+      if (s.selected < 0) s.select(0)
       hold(true)
       setActive(true)
     },
@@ -192,7 +198,11 @@ export function useBatch(s: Session, hold: (v: boolean) => void, propose: (sheet
         {error && <p className="warn">{error}</p>}
         <History kind="edit" cut={s.motion!.id} busy={busy} load={(_, result) => run(result)} fail={fail} />
         {busy ? (
-          <Running />
+          <Running
+            onStop={() => {
+              stopped.current = true
+            }}
+          />
         ) : (
           <>
             <button

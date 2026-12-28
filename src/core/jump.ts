@@ -62,10 +62,14 @@ export function landmarks(
     Math.min(...regions.map((r) => r.r - r.l + 1)) >= Math.max(...regions.map((r) => r.r - r.l + 1)) * 0.55 &&
     (mid(regions[0]) - torso) * (mid(regions[1]) - torso) < 0 &&
     Math.abs(mid(regions[0]) - mid(regions[1])) <= w * 0.32
+  const between = pair ? (mid(regions[0]) + mid(regions[1])) * 0.5 : undefined
+  // Feet that touched in the previous cut were measured as one. When they part, stay between them.
+  const together =
+    planted !== undefined && between !== undefined && Math.abs(between - near) < Math.abs(mid(closest) - near)
   return {
-    stance: pair ? Math.round(((mid(regions[0]) + mid(regions[1])) * 0.5 * outW) / w) : undefined,
+    stance: between === undefined ? undefined : Math.round((between * outW) / w),
     body: (torso * outW) / w,
-    foot: [Math.round((mid(closest) * outW) / w), Math.min(outH - 1, Math.round((y * outH) / h))] as [
+    foot: [Math.round(((together ? between : mid(closest)) * outW) / w), Math.min(outH - 1, Math.round((y * outH) / h))] as [
       number,
       number
     ]

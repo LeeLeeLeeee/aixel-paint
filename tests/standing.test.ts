@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest'
-import { bodyShift, standingHeight, silhouette } from '../src/core/standing'
+import { alignment, bodyShift, sharedShift, standingHeight, silhouette } from '../src/core/standing'
 const base = { height: 211, area: 163 ** 2 }
 const berry = { height: 186, area: 136 ** 2 }
 it('uses only the standing defeat pose and leaves the scale alone after fitting', () => {
@@ -70,4 +70,36 @@ it('avoids aligning a lunge, a missing pose, or a shift that would leave the can
   expect(check(140, 140)).toBeUndefined()
   expect(check(155, 155)).toBeUndefined()
   expect(check(115, 115)).toEqual({ pixels: 15, shift: -15 })
+})
+it('moves the shared standing foot only when that leaves fewer motions off', () => {
+  const make = (kind: 'hit' | 'defeat' | 'walk', x: number) =>
+    ({
+      id: kind,
+      kind,
+      scale: 100,
+      frames: Array.from({ length: kind === 'walk' ? 8 : 6 }, (_, i) => ({
+        id: String(i),
+        image: String(i),
+        foot: [x, 236],
+        ms: 100,
+        stride: 10
+      }))
+    }) as Parameters<typeof alignment>[1]
+  const base = { body: 124, stance: 129 }
+  const run = (...all: ReturnType<typeof make>[]) =>
+    alignment(all, all[0], 256, 211, 146, base, () => 124)
+  // The first motion is 17 px off. The others already stand where the reference does.
+  expect(run(make('walk', 129), make('hit', 146), make('defeat', 146))).toEqual({ pixels: 17, shift: 17 })
+  expect(run(make('walk', 129), make('hit', 146))).toEqual({ pixels: 17, shift: 17 })
+  expect(run(make('walk', 129), make('defeat', 129), make('hit', 146))).toEqual({
+    pixels: 17,
+    ground: 129,
+    others: ['hit']
+  })
+  expect(run(make('walk', 129))).toEqual({ pixels: 17, ground: 129, others: [] })
+})
+it('carries a shift of the whole motion into a redraw but not cuts placed one by one', () => {
+  expect(sharedShift([131, 131, 131, 131, 131, 131], [138, 138, 138, 139, 138, 138], 5)).toBe(-7)
+  expect(sharedShift([217, 206, 195, 175, 165, 217], [217, 204, 185, 178, 204, 217], 7)).toBe(0)
+  expect(sharedShift([144, 132, 124, 140, 137, 137], [146, 116, 123, 155, 112, 114], 5)).toBe(0)
 })

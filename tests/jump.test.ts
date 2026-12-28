@@ -97,6 +97,12 @@ it('stays on the planted foot when a lunge moves the body over the other one', (
   expect(landmarks(data, 100, 100, 100, 100)!.foot[0]).toBe(65)
   expect(landmarks(data, 100, 100, 100, 100, 32)!.foot[0]).toBe(30)
 })
+it('stays between the feet when a lunge parts soles that were drawn touching', () => {
+  const data = cell(sheet([[25, 80, 35, 95], [53, 80, 63, 95], [30, 20, 58, 80]]), 0)
+  expect(landmarks(data, 100, 100, 100, 100)!.stance).toBe(44)
+  expect(landmarks(data, 100, 100, 100, 100, 45)!.foot[0]).toBe(44)
+  expect(landmarks(data, 100, 100, 100, 100, 57)!.foot[0]).toBe(58)
+})
 it('keeps the sole when a swinging bag reaches one row below both feet', () => {
   const data = cell(sheet([[25, 80, 35, 95], [60, 80, 70, 95], [82, 70, 92, 96]]), 0)
   expect(landmarks(data, 100, 100, 100, 100, 63)!.foot[0]).toBe(65)

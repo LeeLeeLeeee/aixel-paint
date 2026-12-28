@@ -79,6 +79,8 @@
 @media(max-height:760px){
 .motion hr{margin:7px 0}
 .motion .forest{aspect-ratio:5/2}
+.motion aside:has(.alignBody,.fitHeight) .neighbors{display:none}
+.motion aside:has(.alignBody):has(.fitHeight) p,.motion aside:first-child p{margin:6px 0}
 .motion aside:first-child:has(.makeJump input) .baseFoot{height:86px}
 .motion aside:first-child:has(.makeJump input) hr{margin-block:4px}
 .motion aside:first-child:has(.makeJump input) .makeJump{gap:4px}

@@ -86,3 +86,31 @@ export function bodyShift(
   if (!shift || motion.frames.some((f) => f.foot[0] + shift < 0 || f.foot[0] + shift >= width)) return
   return { pixels, shift }
 }
+
+// Every motion stands on the same reference foot. Move it only if fewer motions end up off.
+export function alignment(
+  motions: MotionData[],
+  current: MotionData,
+  width: number,
+  height: number,
+  groundX: number,
+  base: { body: number; stance?: number },
+  body: (motion: MotionData, i: number) => number | undefined
+) {
+  const check = (m: MotionData, x: number, b = base) => bodyShift(m, width, height, x, b, (i) => body(m, i))
+  const own = check(current, groundX)
+  if (own?.ground === undefined) return own
+  const { ground } = own
+  const off = (x: number) => motions.filter((m) => check(m, x)).map((m) => m.kind)
+  const others = off(ground)
+  if (others.length < off(groundX).length) return { ...own, others }
+  return check(current, groundX, { body: base.body }) ?? { ...own, others }
+}
+
+// A shift given to the whole motion belongs to the character, so a redraw keeps it.
+// Cuts placed one by one do not agree on a distance.
+export function sharedShift(placed: number[], measured: number[], tolerance: number) {
+  const moved = placed.map((x, i) => x - measured[i])
+  const middle = [...moved].sort((a, b) => a - b)[moved.length >> 1]
+  return moved.filter((d) => Math.abs(d - middle) <= tolerance).length > moved.length / 2 ? middle : 0
+}

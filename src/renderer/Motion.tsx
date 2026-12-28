@@ -7,10 +7,12 @@ import { canvas, message, png, type Session } from './session'
 import { motionKind, motionNames } from '../shared/model'
 import { readSheet, type Sheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
-import { silhouette, standingHeight, bodyShift, upright } from '../core/standing'
+import { silhouette, standingHeight, alignment as align, upright } from '../core/standing'
 import './motion.css'
 
 const Image = memo(Picture)
+// An edit always makes a new canvas, so a measured one never changes.
+const bodies = new WeakMap<HTMLCanvasElement, number | undefined>()
 const names = ['준비', '도약', '정점', '하강', '착지']
 const limit = (x: number, max: number, min = 0) => Math.round(Math.min(max, Math.max(min, x)))
 function Outline({
@@ -95,6 +97,7 @@ export function Motion({ s, check, edit, hold }: Props) {
     [error, fail] = useState('')
   const [weapon, setWeapon] = useState(s.weapon)
   const [proposal, propose] = useState<Sheet>()
+  const stopped = useRef(false)
   const prompts = {
     walk: 'Right-facing walk cycle.',
     jump: 'Side view, jump to the right.',
@@ -104,19 +107,19 @@ export function Motion({ s, check, edit, hold }: Props) {
   }
   async function draw(bytes?: Uint8Array) {
     let staged = false
+    stopped.current = false
     wait(true)
     hold(true)
     fail('')
     try {
       await s.flush()
-      const sheet =
-        bytes ??
-        (
-          await window.studio.generate({
-            text: prompts[s.active],
-            motion: { kind: s.active, ref: await png(s.base) }
-          })
-        )[0]
+      let sheet = bytes
+      if (!sheet) {
+        const ref = await png(s.base)
+        if (stopped.current) throw Error('그리기를 멈췄습니다.')
+        const motion = { kind: s.active, ref }
+        sheet = (await window.studio.generate({ text: prompts[s.active], motion }))[0]
+      }
       const next = await readSheet(s, sheet)
       if (!j) return s.setSheet(next.motion, next.frames, next.ground)
       propose(next)
@@ -143,7 +146,11 @@ export function Motion({ s, check, edit, hold }: Props) {
         />
       )}
       {busy ? (
-        <Running />
+        <Running
+          onStop={() => {
+            stopped.current = true
+          }}
+        />
       ) : (
         <button className={j ? 'hot' : 'primary'} onClick={() => void draw()}>
           <Icon name="spark" />
@@ -406,13 +413,22 @@ function Timeline({
   const alignment =
     measurements?.base.mark &&
     d.ground &&
-    bodyShift(
+    align(
+      d.motions,
       j,
       w,
       measurements.base.shape.height,
       d.ground[0],
       measurements.base.mark,
-      (i) => measurements.poses[i]?.mark?.body
+      (m, i) => {
+        if (m.kind === j.kind) return measurements.poses[i]?.mark?.body
+        const c = s.image(m.frames[i].image)!
+        if (!bodies.has(c)) {
+          const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
+          bodies.set(c, landmarks(data, c.width, c.height, w, h)?.body)
+        }
+        return bodies.get(c)
+      }
     )
   const target = d.game?.name || d.game?.folderName || d.game?.gameId || '게임 미지정 · 공용 보관함'
   const clock =
@@ -786,6 +802,9 @@ function Timeline({
                     >
                       서 있을 때와 {alignment.pixels} px 어긋남 ·{' '}
                       {alignment.ground !== undefined ? '기준 발' : '동작 전체'} 맞추기
+                      {'others' in alignment &&
+                        !!alignment.others.length &&
+                        ' · ' + alignment.others.map((k) => motionNames[k]).join('·') + '도 이어서 확인'}
                     </button>
                   )}
                   {fit && (
