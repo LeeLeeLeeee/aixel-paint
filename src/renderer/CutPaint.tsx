@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Draw } from './Draw'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Draw, type Settings } from './Draw'
 import { ToolIcon } from './common/ToolIcon'
 import type { Session } from './session'
 
 export function useCutPaint(s: Session, hold: (busy: boolean) => void, enabled: boolean) {
   const [start, choose] = useState<'brush' | 'erase'>()
+  const kept = useRef<Settings>(undefined)
   const [busy, block] = useState(false)
   const [onion, show] = useState(true)
   const lock = useCallback(
@@ -16,6 +17,7 @@ export function useCutPaint(s: Session, hold: (busy: boolean) => void, enabled: 
   )
   function begin(tool: 'brush' | 'erase') {
     s.select(Math.max(0, s.selected))
+    if (kept.current) kept.current.tool = tool
     choose(tool)
   }
   useEffect(() => {
@@ -54,6 +56,7 @@ export function useCutPaint(s: Session, hold: (busy: boolean) => void, enabled: 
         onBusy={lock}
         start={start}
         onion={onion}
+        kept={kept}
         controls={
           <>
             <button disabled={busy} onClick={() => choose(undefined)}>
