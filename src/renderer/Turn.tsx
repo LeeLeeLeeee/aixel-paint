@@ -51,6 +51,7 @@ export function Turn({
   const missing = views.filter((v) => !v.flip && !find(v))
   function timing(i: number, ms?: number) {
     animate(false)
+    if (ms === undefined && motion?.kind === 'attack' && motion.strike === i) return s.select(i)
     s.remember()
     for (const v of views) {
       const m = find(v)

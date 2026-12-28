@@ -1,5 +1,5 @@
 import { clearDraftHaze, clearSheetHaze } from '../core/pixels'
-import { centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
+import { centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, actionHeight, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
 import { facing, type Profile, type MotionData, type View } from '../shared/model'
 import { Session, canvas, png } from './session'
 
@@ -29,10 +29,18 @@ function pieces(sheet: HTMLCanvasElement, cols: 1 | 2 | 3 | 4, frontAttack = fal
     const data = context.getImageData(0, 0, w, h).data
     const body = turnMark(data, w, frontAttack)
     const mark = quarterStandPose ? quarterStand(data, w, body) : body
+    const reach = [w, -1, -1]
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 128) continue
+      const a = ((i - 3) / 4) % w
+      reach[0] = Math.min(reach[0], a)
+      reach[1] = Math.max(reach[1], a)
+      reach[2] = (i - 3 - 4 * a) / 4 / w
+    }
     const points = spots
       .map((p) => [(p % width) - x, Math.floor(p / width) - y])
       .filter(([a, b]) => a >= 0 && b >= 0 && a < w && b < h)
-    return { c, mark, points }
+    return { c, mark, points, reach }
   })
   return { cells, mist }
 }
@@ -43,7 +51,7 @@ const mistNote = {
 }
 
 // Keep the same sampling scale for a whole stride. Direction sheets can have different resolutions.
-function fit({ c, mark, points }: Cell, size: number, height = mark.height) {
+function fit({ c, mark, points, reach }: Cell, size: number, height = mark.height) {
   const scale = turnHeight(size) / height
   const x = size / 2 - mark.x * scale
   const y = (size * 5) / 6 - mark.y * scale
@@ -57,7 +65,16 @@ function fit({ c, mark, points }: Cell, size: number, height = mark.height) {
   const spots = points
     .map(([a, b]): Point => [Math.round(x + a * scale), Math.round(y + b * scale)])
     .filter(([a, b]) => a >= 0 && b >= 0 && a < size && b < size)
-  return { picture, spots, clipped: (mark.y - mark.tip + 1) * scale > (size * 5) / 6 }
+  const [left, right, bottom] = reach
+  // A long weapon can leave the sheet cell or the cut on any side.
+  const clipped =
+    left === 0 ||
+    right === c.width - 1 ||
+    x + left * scale < 0 ||
+    x + (right + 1) * scale > size ||
+    y + (bottom + 1) * scale > size ||
+    (mark.y - mark.tip + 1) * scale > (size * 5) / 6
+  return { picture, spots, clipped }
 }
 
 export function facingLabels(quarter: boolean) {
@@ -67,7 +84,7 @@ export function facingLabels(quarter: boolean) {
 }
 function noteOf(images: { clipped: boolean }[], mist?: keyof typeof mistNote, names?: string[]) {
   const cut = images.flatMap(({ clipped }, i) => (clipped ? [names?.[i] ?? i + 1 + '컷'] : []))
-  return [mist && mistNote[mist], cut.length && cut.join(', ') + ' 그림의 위쪽이 잘렸습니다. 다시 그려 주세요.']
+  return [mist && mistNote[mist], cut.length && cut.join(', ') + ' 그림의 일부가 잘렸습니다. 다시 그려 주세요.']
     .filter(Boolean)
     .join(' ')
 }
@@ -112,10 +129,15 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
     moving && kind === 'attack' && view.dir === 's',
     !moving && s.doc.game?.camera === 'quarter'
   )
+  const pixels = (c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
   const height =
     !moving || kind === 'walk'
       ? cycleHeight(cuts.map((c) => c.mark))
-      : preparationHeight(cuts[0].mark.height, kind === 'defeat' ? undefined : cuts[5].mark.height)
+      : actionHeight(
+          pixels(s.image(view.image)!),
+          cuts.map((p) => pixels(p.c)),
+          preparationHeight(cuts[0].mark.height, kind === 'defeat' ? undefined : cuts[5].mark.height)
+        )
   if (moving && kind === 'walk' && s.doc.game?.camera === 'quarter') {
     const old = view.motions.find(m => m.kind === 'walk')
     const contacts = [1, 5].map(i => {

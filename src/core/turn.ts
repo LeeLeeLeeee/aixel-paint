@@ -174,3 +174,65 @@ export function centreQuarterWalk(marks: ReturnType<typeof turnMark>[], contacts
   const mid = feet.reduce((sum, x) => sum + x, 0) / feet.length
   for (const mark of marks) mark.x += mid
 }
+
+type Pixels = { data: Uint8ClampedArray; width: number }
+const small = 48
+
+// Average premultiplied colours into a tiny copy whose figure is `small` pixels tall.
+function shrink({ data, width }: Pixels, height: number) {
+  const k = small / height
+  const w = Math.ceil(width * k),
+    h = Math.ceil((data.length / (width * 4)) * k)
+  const out = new Float32Array(w * h * 4),
+    n = new Float32Array(w * h)
+  for (let i = 0; i < data.length; i += 4) {
+    const p = i / 4
+    const q = Math.floor(Math.floor(p / width) * k) * w + Math.floor((p % width) * k)
+    n[q]++
+    for (let c = 0; c < 4; c++) out[q * 4 + c] += c === 3 ? data[i + 3] : (data[i + c] * data[i + 3]) / 255
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= n[i >> 2] || 1
+  return { out, w, h }
+}
+
+// A crouched first pose enlarges the whole action and a raised prop shrinks it. The head keeps its
+// size, so find the standing head in the cuts and trust it only when the two clearly disagree.
+export function actionHeight(stand: Pixels, cuts: Pixels[], pose: number) {
+  const mark = turnMark(stand.data, stand.width)
+  const s = shrink(stand, mark.height)
+  const k = small / mark.height
+  const top = Math.floor((mark.y - mark.height + 1) * k)
+  const rows = Math.floor((mark.y - mark.height * 0.6) * k) - top + 1
+  const ink: [number, number, number][] = []
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < s.w; x++) {
+      const i = 4 * ((top + y) * s.w + x)
+      if (s.out[i + 3] >= 128) ink.push([x, y, i])
+    }
+  }
+  if (!ink.length) return pose
+  const left = Math.min(...ink.map(([x]) => x)),
+    cols = Math.max(...ink.map(([x]) => x)) - left + 1
+  let best = 60 * 60 * ink.length * 4,
+    found = 0
+  for (const cut of cuts) {
+    for (let step = -10; step <= 12; step++) {
+      const c = shrink(cut, pose * 1.03 ** step)
+      for (let y = 0; y + rows <= c.h; y++) {
+        for (let x = 0; x + cols <= c.w; x++) {
+          let sum = 0
+          for (const [a, b, i] of ink) {
+            const j = 4 * ((y + b) * c.w + x + a - left)
+            for (let n = 0; n < 4; n++) sum += (s.out[i + n] - c.out[j + n]) ** 2
+            if (sum >= best) break
+          }
+          if (sum >= best) continue
+          best = sum
+          found = step
+        }
+      }
+    }
+  }
+  // A best match at either end of the range is not a match.
+  return Math.abs(found) < 5 || found === -10 || found === 12 ? pose : pose * 1.03 ** found
+}

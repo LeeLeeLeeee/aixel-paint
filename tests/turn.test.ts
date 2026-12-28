@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { centreQuarterWalk, quarterStep, quarterStand, preparationHeight, turnMark, turnSeam, headSpan } from '../src/core/turn'
+import { centreQuarterWalk, quarterStep, quarterStand, actionHeight, preparationHeight, turnMark, turnSeam, headSpan } from '../src/core/turn'
 
 it('keeps a raised prop out of the preparation scale and ignores outlying rows when estimating head width', () => {
   expect(preparationHeight(400, 390)).toBe(400)
@@ -46,5 +46,30 @@ it('moves the support sole back along a 2:1 diamond in all four directions', () 
     expect(50 - a.x + (right ? 42 : 58) - b.x).toBeCloseTo(0)
     expect((right ? -8 : 8) + a.x - b.x).toBeCloseTo(right ? -10 : 10)
     expect(a.y - b.y).toBeCloseTo(dir === 's' || dir === 'w' ? -5 : 5)
+  }
+})
+
+it('sizes an action by its head when the first pose crouches or lifts a prop', () => {
+  const width = 200
+  // A striped head on a plain body. Only the body gets shorter in a crouch.
+  function figure(body: number, prop = 0) {
+    const data = new Uint8ClampedArray(width * width * 4)
+    const top = 190 - body - 60
+    const box = (x: number, y: number, w: number, h: number, colour: number[]) => {
+      for (let r = y; r < y + h; r++) for (let c = x; c < x + w; c++) data.set([...colour, 255], 4 * (r * width + c))
+    }
+    box(70, top, 60, 20, [200, 60, 30])
+    box(75, top + 20, 50, 40, [240, 210, 180])
+    box(80, top + 30, 40, 8, [40, 20, 10])
+    box(80, top + 60, 40, body, [30, 90, 70])
+    if (prop) box(80, top - prop, 40, prop, [250, 200, 40])
+    return { data, width }
+  }
+  const stand = figure(60)
+  const height = (cut: typeof stand) => turnMark(cut.data, width).height
+  expect(actionHeight(stand, [stand], 120)).toBe(120)
+  for (const cut of [figure(30), figure(60, 30)]) {
+    expect(Math.abs(height(cut) / 120 - 1)).toBeGreaterThan(0.2)
+    expect(Math.abs(actionHeight(stand, [cut], height(cut)) / 120 - 1)).toBeLessThan(0.06)
   }
 })
