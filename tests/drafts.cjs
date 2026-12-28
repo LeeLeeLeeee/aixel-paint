@@ -1,0 +1,93 @@
+const { _electron } = require('playwright'),
+  fs = require('node:fs'),
+  path = require('node:path'),
+  crypto = require('node:crypto')
+const output = process.argv[2],
+  tmp = fs.mkdtempSync(path.join(output, 'paint-')),
+  lib = path.join(tmp, 'book')
+for (const d of ['book', 'user', 'book/paintings', 'book/exports', 'book/profiles'])
+  fs.mkdirSync(path.join(tmp, d))
+fs.writeFileSync(
+  path.join(lib, 'library.json'),
+  JSON.stringify({
+    schemaVersion: 1,
+    name: '그림 보관함',
+    libraryId: crypto.randomUUID(),
+    createdAt: new Date().toISOString()
+  })
+)
+console.log(tmp)
+const assert = require('node:assert/strict')
+const exe = path.join(tmp, 'codex')
+fs.writeFileSync(
+  exe,
+  '#!/bin/sh\nexec "' + process.execPath + '" "' + path.resolve('tests/fixture.cjs') + '" "$@"\n',
+  { mode: 0o755 }
+)
+async function main() {
+  const app = await _electron.launch({
+    args: ['.', '--force-color-profile=srgb'],
+    env: {
+      ...process.env,
+      PATH: tmp + ':' + process.env.PATH,
+      PAINT_LIBRARY: lib,
+      PAINT_USER_DATA: path.join(tmp, 'user'),
+      CODEX_HOME: tmp,
+      FIXTURES: output
+    }
+  })
+  try {
+    const p = await app.firstWindow()
+    p.setDefaultTimeout(5000)
+    p.on('pageerror', console.error)
+    const shot = async (name) => p.screenshot({ path: path.join(output, name + '.png'), scale: 'css' })
+    const click = (text) => p.getByText(text, { exact: true }).click()
+    async function run(text) {
+      await p.getByLabel('그릴 소품').fill(text)
+      await p.locator('.prompt button').click()
+    }
+    await run('중지')
+    await click('멈추기')
+    await p.getByText('그리기를 멈췄습니다.').waitFor()
+    await run('실패')
+    await p.getByText('시험용 실패').waitFor()
+    await shot('00-failure')
+    await run('두 장')
+    await p.getByText(/2장만/).waitFor()
+    await shot('00-partial')
+    await run('도토리 우체통')
+    await p.getByText(/그리는 중 ·/).waitFor()
+    await shot('00-working')
+    await p.locator('.decision').waitFor()
+    await p.locator('.drafts canvas').nth(2).waitFor()
+    await shot('00-start')
+    await click('기준 그림으로 고르기 →')
+    const stage = p.locator('.stage canvas').first()
+    const r = await stage.boundingBox(),
+      x = r.x + r.width / 2,
+      y = r.y + r.height / 2
+    const alpha = () => stage.evaluate((c) => c.getContext('2d').getImageData(2, 2, 1, 1).data[3])
+    assert.equal(await alpha(), 255)
+    await click('배경 지우기')
+    await p.mouse.click(r.x + 2, r.y + 2)
+    assert.equal(await alpha(), 0)
+    await p.getByTitle('되돌리기').click()
+    assert.equal(await alpha(), 255)
+    await p.getByTitle('다시 실행').click()
+    assert.equal(await alpha(), 0)
+    await shot('01-bg')
+    await click('확정 전 보기')
+    await p.getByRole('checkbox').check()
+    await click('확정하고 보내기')
+    await p.getByText(/1판 보냄/).waitFor()
+    fs.cpSync(path.join(lib, 'exports'), path.join(tmp, 'first'), { recursive: true })
+    await click('그리기')
+    console.log({ x, y })
+  } finally {
+    await app.close()
+  }
+}
+main().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

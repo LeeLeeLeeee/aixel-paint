@@ -1,3 +1,4 @@
+import {Start} from './Start'
 import {useState,useEffect,useSyncExternalStore} from 'react'
 import {createRoot} from 'react-dom/client'
 import {appName,type Book} from '../shared/model'
@@ -10,7 +11,7 @@ const api=window.studio
 function Home({start}:{start:(s:Session)=>void}){
   useEffect(()=>api.onClose(()=>api.close()),[])
   const [book,set]=useState<Book|null>(null), [error,fail]=useState(''), [game,choose]=useState('')
-  const [busy,wait]=useState(false)
+  const [busy,wait]=useState(false),[drawing,mark]=useState(false)
   async function run(action:()=>Promise<void>){
     wait(true);fail('')
     try {await action()}catch(e){fail(message(e))}finally{wait(false)}
@@ -25,22 +26,22 @@ function Home({start}:{start:(s:Session)=>void}){
     start(s);s.changed()
   }
   return <main><header><strong>{appName}</strong><span>{book?.name}</span><i/>
-    <button onClick={()=>library('create')}>새 보관함</button><button onClick={()=>library('open')}>보관함 열기</button>
+    <button disabled={drawing} onClick={()=>library('create')}>새 보관함</button><button disabled={drawing} onClick={()=>library('open')}>보관함 열기</button>
     <button onClick={()=>api.newWindow()}>새 창</button></header>
     <fieldset disabled={busy}>
     {error&&<p role="alert">{error}</p>}
-    <h1>{book?'어떤 소품을 그릴까요?':'그림을 둘 보관함을 골라 주세요'}</h1>
-    {!book&&<p>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</p>}
-    {book&&<><div className="row"><label className="primary">PNG 열기<input type="file" accept="image/png" hidden onChange={e=>{
+    <div className="row"><h1>{book?'어떤 소품을 그릴까요?':'그림을 둘 보관함을 골라 주세요'}</h1><i/>
+    {!book&&<small>빈 폴더에 새 보관함을 만들거나 기존 2D 그림 보관함을 엽니다.</small>}
+    {book&&<><label className="file" inert={drawing}>PNG 열기<input type="file" accept="image/png" hidden onChange={e=>{
       const file=e.target.files?.[0];e.target.value=''
       if(file) void run(async()=>{
         const bytes=new Uint8Array(await file.arrayBuffer())
         if(new DataView(bytes.buffer).getUint32(0)!==0x89504e47) throw Error('PNG 파일을 골라 주세요.')
         create(file.name.replace(/\.png$/i,'').trim()||'새 그림',await decode(bytes),bytes)
       })
-    }}/></label><button onClick={()=>create('새 그림',canvas(1152,1152))}>빈 그림</button>
-    <select value={game} onChange={e=>choose(e.target.value)}><option value="">기본 1920 × 1080</option>{book.games.map(g=><option value={g.gameId} key={g.gameId}>{g.name||g.folderName||g.gameId}</option>)}</select></div>
-    <h2>내 그림</h2><div className="cards">{book.works.map(w=><button key={w.id} onClick={()=>run(async()=>start(await Session.open(w.id)))}>
+    }}/></label><button disabled={drawing} onClick={()=>create('새 그림',canvas(1152,1152))}>빈 그림</button>
+    <select disabled={drawing} value={game} onChange={e=>choose(e.target.value)}><option value="">기본 1920 × 1080</option>{book.games.map(g=><option value={g.gameId} key={g.gameId}>{g.name||g.folderName||g.gameId}</option>)}</select></>}</div>{book&&<><Start key={book.name+game} create={create} game={target} busy={drawing} wait={mark}/>
+    {!!book.works.length&&<h2>내 그림</h2>}<div className="cards" inert={drawing}>{book.works.map(w=><button key={w.id} onClick={()=>run(async()=>start(await Session.open(w.id)))}>
       {w.thumbnail&&<Thumb bytes={w.thumbnail}/>}{w.name}</button>)}</div></>}
     </fieldset></main>
 }

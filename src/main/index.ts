@@ -1,3 +1,4 @@
+import {generate} from './runs'
 import {app, BrowserWindow, dialog} from 'electron'
 import {join} from 'node:path'
 import {existsSync, readFileSync, writeFileSync} from 'node:fs'
@@ -15,7 +16,14 @@ function launch(root = process.env.PAINT_LIBRARY || (existsSync(recent) ? readFi
   wc.setWindowOpenHandler(()=>({action:'deny'}))
   wc.on('will-navigate', e=>e.preventDefault())
   let work: Work | undefined
-  function leave() { work?.close(); work = undefined }
+  let run:AbortController|undefined
+  wc.ipc.handle('generate',async(_,request)=>{
+    if(run)throw Error('이미 그림을 그리고 있습니다.')
+    run=new AbortController()
+    try{return await generate(request,run.signal)}finally{run=undefined}
+  })
+  wc.ipc.on('stop',()=>run?.abort())
+  function leave() { run?.abort(); work?.close(); work = undefined }
   win.on('closed', leave)
   wc.on('render-process-gone',leave)
   win.on('close',e=>{

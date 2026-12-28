@@ -2,6 +2,8 @@ import {contextBridge, ipcRenderer as ipc} from 'electron'
 import type {Studio} from '../shared/model'
 
 const studio: Studio = {
+  generate:request=>ipc.invoke('generate',request),
+  stop:()=>ipc.send('stop'),
   library: action => ipc.invoke('library', action),
   newWindow: () => ipc.invoke('newWindow'),
   open: id => ipc.invoke('open', id),

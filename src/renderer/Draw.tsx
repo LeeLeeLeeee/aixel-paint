@@ -1,3 +1,4 @@
+import {clearBackground} from '../core/pixels'
 import {useLayoutEffect,useRef,useState,type PointerEvent} from 'react'
 import {canvas,type Session} from './session'
 import {area} from '../core/resize'
@@ -19,7 +20,7 @@ export function Picture({source,height}:{source:HTMLCanvasElement;height?:number
   },[source,height])
   return <canvas ref={ref}/>
 }
-const tools={brush:'붓',erase:'지우개',drop:'색 집기',hand:'옮기기'}
+const tools={brush:'붓',erase:'지우개',drop:'색 집기',hand:'옮기기',clear:'배경 지우기'}
 type Tool=keyof typeof tools
 const colors=['#482936','#b95b39','#ffedcd','#e8574e','#ffca60','#51c5b4']
 const papers=['#f1eadd','#ffffff','#302939','transparent']
@@ -28,6 +29,7 @@ export function Draw({s}:{s:Session}){
   const [tool,pick]=useState<Tool>('brush'),[size,resize]=useState(14),[opacity,fade]=useState(100)
   const [color,tint]=useState(colors[0]),[paper,bg]=useState(papers[0])
   const [zoom,scale]=useState(Math.min(1,576/doc.height,740/doc.width))
+  const [tolerance,threshold]=useState(26)
   const [pan,move]=useState([0,0])
   const ref=useRef<HTMLCanvasElement>(null)
   const drag=useRef<((e:PointerEvent)=>void)|null>(null)
@@ -52,6 +54,13 @@ export function Draw({s}:{s:Session}){
       pick('brush');return
     }
     if(layer.locked)return
+    if(tool==='clear'){
+      const data=ctx.getImageData(0,0,c.width,c.height)
+      if(!clearBackground(data.data,c.width,Math.floor(y)*c.width+Math.floor(x),tolerance))return
+      const next=canvas(c.width,c.height)
+      next.getContext('2d')!.putImageData(data,0,0)
+      s.edit(next);return
+    }
     ctx.save()
     ctx.lineWidth=size;ctx.lineCap='round';ctx.lineJoin='round'
     ctx.strokeStyle=color;ctx.globalAlpha=opacity/100
@@ -89,18 +98,21 @@ export function Draw({s}:{s:Session}){
     <section className="stage" style={{backgroundColor:paper}} onWheel={e=>zoomTo(zoom*Math.exp(-e.deltaY*.001))}>
       <canvas ref={ref} style={{width:doc.width*zoom,height:doc.height*zoom,transform:'translate('+pan[0]+'px,'+pan[1]+'px)',opacity:+layer.visible,cursor:tool==='hand'?'grab':'crosshair'}}
         onPointerDown={down} onPointerMove={e=>drag.current?.(e)} onLostPointerCapture={finish}/>
-      <nav>{(Object.keys(tools) as Tool[]).map(t=><button key={t} title={tools[t]} className={tool===t?'hot':''} onClick={()=>pick(t)}><Icon name={t}/></button>)}</nav>
+      <nav>{(Object.keys(tools) as Tool[]).map(t=><button key={t} title={tools[t]} className={tool===t?'hot':''} onClick={()=>pick(t)}>{t==='clear'?tools.clear:<Icon name={t}/>}</button>)}</nav>
       <nav className="zoom"><button onClick={()=>zoomTo(zoom/1.2)}>−</button><button title="화면에 맞추기" onClick={()=>zoomTo(Math.min(1,576/doc.height,740/doc.width))}>{Math.round(zoom*100)}%</button><button onClick={()=>zoomTo(zoom*1.2)}>＋</button></nav>
     </section>
     <aside><h3>레이어</h3><div className="row hot">
       <button title="그림 표시" onClick={()=>{layer.visible=!layer.visible;s.changed()}}><Icon name="eye"/></button><Picture source={picture}/>{layer.visible?'그림':'숨긴 그림'}<i/>
       <button title="잠금" style={{opacity:layer.locked?1:.4}} onClick={()=>{layer.locked=!layer.locked;s.changed()}}><Icon name="lock"/></button></div>
       {layer.locked&&<p>잠금을 풀면 그릴 수 있습니다.</p>}
-      <hr/><h3>{tools[tool]}<i/><small>{size} px</small></h3>
+      <hr/>{tool==='clear'?<>
+      <h3>배경 지우기</h3><p>그림에서 지울 배경을 눌러 주세요. 이어진 비슷한 색만 투명해집니다.</p>
+      <p>색 차이 허용<i/>{tolerance}</p><input type="range" min="0" max="120" value={tolerance} onChange={e=>threshold(+e.target.value)}/>
+      </>:<><h3>{tools[tool]}<i/><small>{size} px</small></h3>
       <svg viewBox="0 0 220 96" className="sample"><path d="M32 57 Q66 20 110 48 T188 36" strokeLinecap="round" fill="none" strokeWidth={size} stroke={color} opacity={opacity/100}/></svg>
       <p>색<i/><small>{color}</small><input type="color" value={color} onChange={e=>tint(e.target.value)}/></p>
       <p>크기<i/><small>{size} px</small></p><input type="range" min="1" max="100" value={size} onChange={e=>resize(+e.target.value)}/>
-      <p>불투명도<i/><small>{opacity}%</small></p><input type="range" min="1" max="100" value={opacity} onChange={e=>fade(+e.target.value)}/>
+      <p>불투명도<i/><small>{opacity}%</small></p><input type="range" min="1" max="100" value={opacity} onChange={e=>fade(+e.target.value)}/></>}
     </aside>
   </div>
 }

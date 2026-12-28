@@ -33,7 +33,10 @@ export interface Book {
   games: Profile[]
   works: {id: string; name: string; thumbnail?: Uint8Array}[]
 }
+export type RequestArt={text:string;edit?:{source:Uint8Array;mask:Uint8Array}}
 export interface Studio {
+  generate(request:RequestArt):Promise<Uint8Array[]>
+  stop():void
   library(action: 'current' | 'create' | 'open'): Promise<Book | null>
   newWindow(): Promise<void>
   open(id: string): Promise<{doc: Painting; pictures: Pictures;sent:Edition|null}>
