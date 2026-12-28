@@ -314,7 +314,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
       const missing = [...omitted].filter(([key]) => !only || only === key)
         .map(([key, n]) => names.get(key) + ' ' + n + '/4').join(', ')
       if (!ready || (only && omitted.has(only))) return alert('빈 컷이나 빠진 방향을 채워 주세요. ' + missing)
-      if (missing && !confirm('이번에 빠지는 동작 · ' + missing + '\n이미 보낸 공격은 이전 판으로 남습니다. 그대로 보낼까요?')) return
+      if (missing && !confirm('이번에 빠지는 동작 · ' + missing + '\n‘게임에서도 빼기’를 고른 공격 외에는 이전 판의 공격을 남깁니다. 그대로 보낼까요?')) return
       const turn = doc.turn.map(v => ({
         ...v,
         motions: v.motions.filter(m => (!only || motionKey(m) === only) && !omitted.has(motionKey(m)))

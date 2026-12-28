@@ -849,7 +849,7 @@ function Timeline({
                 </p>
                 {s.attack && <Attacks s={s} check/>}
                 {!!missing.length && <p className="warn">이번에 빠짐 · {missing.map(motionName).join(', ')} (빈 컷 있음)</p>}
-                {s.sent && <p>이번에 빠진 공격은 전에 보낸 판에 있으면 그대로 남습니다.</p>}
+                {s.sent && <p>전에 보낸 공격은 ‘게임에서도 빼기’를 고른 경우에만 묶음에서 빠집니다.</p>}
                 <hr />
                 {fixes}
                 {clock}
