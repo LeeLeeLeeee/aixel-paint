@@ -1,5 +1,5 @@
 import { useSelection } from './Selection'
-import { BatchFill, type Fill } from './BatchFill'
+import { BatchCuts, type Fill, type Paste } from './BatchFill'
 import { backgroundFills } from './BackgroundNotice'
 import { Palette, recentColors, rememberColor } from './Palette'
 import { hex, rgb } from '../core/color'
@@ -94,7 +94,7 @@ export function Draw({
     return () => observer.disconnect()
   }, [picture.width, picture.height])
   const [fill, offer] = useState<Fill>()
-  const [batch, showBatch] = useState(false)
+  const [batch, showBatch] = useState<Fill | Paste>()
   const [tolerance, threshold] = useState(26)
   const [pan, move] = useState(
     eraseAt ? [(picture.width / 2 - eraseAt[0]) * zoom, (picture.height / 2 - eraseAt[1]) * zoom] : [0, 0]
@@ -113,8 +113,8 @@ export function Draw({
   }
   const selectingPixels = tool === 'select' || tool === 'lasso'
   const [drawing, draw] = useState(false)
-  const painting = redraw.busy || !!preview || batch || drawing
-  const selection = useSelection(s, ref, tool === 'lasso', zoom, placement, () => pick('select'), painting || !layer.visible || layer.locked)
+  const painting = redraw.busy || !!preview || !!batch || drawing
+  const selection = useSelection(s, ref, tool === 'lasso', zoom, placement, () => pick('select'), painting || !layer.visible || layer.locked, showBatch)
   const busy = painting || selection.active
   useLayoutEffect(() => onBusy(busy), [busy, onBusy])
   const coords = useRef<HTMLOutputElement>(null)
@@ -302,7 +302,7 @@ export function Draw({
           )}
           <i />
           {tool === 'fill' && fill?.after === picture && !busy && !layer.locked && layer.visible && (
-            <button className="batchOffer" onClick={() => showBatch(true)}>다른 컷의 같은 색도 바꾸기</button>
+            <button className="batchOffer" onClick={() => showBatch(fill)}>다른 컷의 같은 색도 바꾸기</button>
           )}
           <select aria-label="배경" value={paper} onChange={(e) => bg(e.target.value)}>
             {papers.map((v, i) => (
@@ -508,7 +508,10 @@ export function Draw({
   return (
     <>
       {editor}
-      {batch && fill && <BatchFill s={s} fill={fill} close={() => showBatch(false)} />}
+      {batch && <BatchCuts s={s} action={batch} close={(applied) => {
+        if (applied && selection.active) selection.cancel()
+        showBatch(undefined)
+      }} />}
       <footer className="status">
         {selection.active && <span>안쪽 이동　모서리 크기 조절　모서리 밖 회전　⌘C 복사　Delete 지우기　Enter 적용　Esc 취소</span>}
         {controls && !selection.active && <span>← →　컷 이동</span>}

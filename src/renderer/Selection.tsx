@@ -1,10 +1,15 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import type { Paste } from './BatchFill'
 import { ToolIcon } from './common/ToolIcon'
 import { canvas, type Session } from './session'
 
 type Point = { x: number; y: number }
 type Box = Point & { w: number; h: number; angle: number }
-const clipboard = new WeakMap<Session, { source: Omit<ReturnType<typeof lift>, 'base'>; box: Box }>()
+type Copy = { source: Omit<ReturnType<typeof lift>, 'base'>; box: Box; original?: HTMLCanvasElement }
+const clipboard = new WeakMap<Session, Copy>()
+function sameBox(a: Box, b: Box) {
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.angle === b.angle
+}
 function center(b: Box) {
   return { x: b.x + b.w / 2, y: b.y + b.h / 2 }
 }
@@ -37,6 +42,16 @@ function lift(image: HTMLCanvasElement, box: Box, path: string, lasso: boolean) 
   return { base, patch, box, path: lasso ? path : '' }
 }
 
+function drawPatch(ctx: CanvasRenderingContext2D, patch: HTMLCanvasElement, box: Box) {
+  // Always sample the original patch, never the last preview.
+  const c = center(box)
+  ctx.save()
+  ctx.translate(c.x, c.y)
+  ctx.rotate(box.angle)
+  ctx.drawImage(patch, -box.w / 2, -box.h / 2, box.w, box.h)
+  ctx.restore()
+}
+
 export function useSelection(
   s: Session,
   ref: RefObject<HTMLCanvasElement | null>,
@@ -44,7 +59,8 @@ export function useSelection(
   zoom: number,
   placement: CSSProperties,
   startPaste: () => void,
-  blocked: boolean
+  blocked: boolean,
+  pasteMany: (action: Paste) => void
 ) {
   const picture = s.picture
   const { width, height } = picture
@@ -53,27 +69,13 @@ export function useSelection(
   const [outline, trace] = useState('')
   const drag = useRef<((p: Point, done: boolean) => void) | null>(null)
   const pasted = part?.base === picture
-  const changed =
-    part &&
-    box &&
-    (pasted ||
-      box.angle ||
-      part.box.x !== box.x ||
-      part.box.y !== box.y ||
-      part.box.w !== box.w ||
-      part.box.h !== box.h)
+  const changed = part && box && (pasted || !sameBox(part.box, box))
   useLayoutEffect(() => {
     if (!part || !box) return
     const ctx = ref.current!.getContext('2d')!
     ctx.clearRect(0, 0, width, height)
     ctx.drawImage(part.base, 0, 0)
-    // Always sample the original patch, never the last preview.
-    const c = center(box)
-    ctx.save()
-    ctx.translate(c.x, c.y)
-    ctx.rotate(box.angle)
-    ctx.drawImage(part.patch, -box.w / 2, -box.h / 2, box.w, box.h)
-    ctx.restore()
+    drawPatch(ctx, part.patch, box)
   }, [part, box])
   function end(apply: boolean) {
     drag.current = null
@@ -91,7 +93,7 @@ export function useSelection(
   function copy() {
     if (!part || !box) return
     const { patch, box: original, path } = part
-    clipboard.set(s, { source: { patch, box: original, path }, box })
+    clipboard.set(s, { source: { patch, box: original, path }, box, original: changed ? undefined : picture })
     if (!changed) end(false)
     else set({ ...part })
   }
@@ -111,7 +113,7 @@ export function useSelection(
     place({ ...b, x: clamp(b.x + x, 0, width - b.w), y: clamp(b.y + y, 0, height - b.h) })
   }
   useLayoutEffect(() => {
-    if (!part && !outline && (blocked || !clipboard.has(s))) return
+    if (blocked || (!part && !outline && !clipboard.has(s))) return
     function key(e: KeyboardEvent) {
       if (e.isComposing || e.altKey || (e.shiftKey && (e.metaKey || e.ctrlKey))) return
       if (
@@ -263,12 +265,26 @@ export function useSelection(
     </svg>
   )
   const saved = clipboard.get(s)
+  const multi = saved && s.motion?.frames[s.selected] && (
+    <button
+      className="batchOffer"
+      disabled={blocked}
+      onClick={() =>
+        pasteMany({
+          draw: (ctx) => drawPatch(ctx, saved.source.patch, box ?? saved.box),
+          original: !box || sameBox(box, saved.box) ? saved.original : undefined
+        })
+      }
+    >
+      모든 컷에 붙이기
+    </button>
+  )
   const options = box ? (
     <>
       <small>
         {box.w} × {box.h} px　{Math.round((box.angle * 180) / Math.PI)}°
       </small>
-      <span className="rotateHint">모서리 밖을 끌어 회전</span>
+      {pasted && multi ? multi : <span className="rotateHint">모서리 밖을 끌어 회전</span>}
       <button title="복사 (⌘C)" onClick={copy}>
         <ToolIcon name="frame_copy" />
         {box === saved?.box ? '복사됨' : '복사'}
@@ -292,8 +308,9 @@ export function useSelection(
           붙이기
         </button>
       )}
+      {multi}
       <span>{lasso ? '옮길 부분을 따라 그리세요.' : '옮길 부분을 사각형으로 드래그하세요.'}</span>
     </>
   )
-  return { active: !!box || !!outline, overlay, options }
+  return { active: !!box || !!outline, overlay, options, cancel: () => end(false) }
 }

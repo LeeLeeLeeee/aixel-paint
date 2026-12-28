@@ -14,20 +14,26 @@ export type Fill = {
   opacity: number
 }
 
+export type Paste = { draw: (ctx: CanvasRenderingContext2D) => void; original?: HTMLCanvasElement }
 type Cut = MotionData['frames'][number]
-function prepare(current: HTMLCanvasElement, fill: Fill) {
-  // Recompute from the original even for the clicked cut so partial opacity is applied once.
-  const source = current === fill.after ? fill.before : current
-  const { width, height } = source
-  const image = source.getContext('2d')!.getImageData(0, 0, width, height)
-  const pixels = new Uint32Array(image.data.buffer)
-  const before =
-    current === fill.after
-      ? new Uint32Array(current.getContext('2d')!.getImageData(0, 0, width, height).data.buffer)
-      : pixels.slice()
-  if (!fillRegion(image.data, width, fill.source, fill.tolerance, rgb(fill.color), fill.opacity)) return
+function prepare(current: HTMLCanvasElement, action: Fill | Paste) {
+  const { width, height } = current
+  if ('draw' in action && action.original === current) return
   const result = canvas(width, height)
-  result.getContext('2d')!.putImageData(image, 0, 0)
+  const ctx = result.getContext('2d')!
+  const before = new Uint32Array(current.getContext('2d')!.getImageData(0, 0, width, height).data.buffer)
+  if ('draw' in action) {
+    ctx.drawImage(current, 0, 0)
+    action.draw(ctx)
+  } else {
+    // Recompute from the original so partial opacity is applied once.
+    const source = current === action.after ? action.before : current
+    const image = source.getContext('2d')!.getImageData(0, 0, width, height)
+    if (!fillRegion(image.data, width, action.source, action.tolerance, rgb(action.color), action.opacity)) return
+    ctx.putImageData(image, 0, 0)
+  }
+  const image = ctx.getImageData(0, 0, width, height)
+  const pixels = new Uint32Array(image.data.buffer)
   let changed = false
   for (let i = 0; i < pixels.length; i++) {
     if (pixels[i] === before[i]) pixels[i] = 0
@@ -57,7 +63,18 @@ function Thumb({ image, highlight }: { image: HTMLCanvasElement; highlight?: HTM
   return <canvas ref={ref} />
 }
 
-export function BatchFill({ s, fill, close }: { s: Session; fill: Fill; close: () => void }) {
+export function BatchCuts({
+  s,
+  action,
+  close
+}: {
+  s: Session
+  action: Fill | Paste
+  close: (applied: boolean) => void
+}) {
+  const fill = 'draw' in action ? undefined : action
+  const title = fill ? '같은 색 바꾸기' : '모든 컷에 붙이기'
+
   const dialog = useRef<HTMLDialogElement>(null)
   const [all, scope] = useState(false)
   const [mode, display] = useState('바꾼 모습')
@@ -81,22 +98,29 @@ export function BatchFill({ s, fill, close }: { s: Session; fill: Fill; close: (
     const next = left[0]
     if (!next) return
     const timer = setTimeout(() => {
-      const choice = prepare(s.image(next.image)!, fill)
+      const choice = prepare(s.image(next.image)!, action)
       update(new Map(ready).set(next, choice))
     }, 0)
     return () => clearTimeout(timer)
-  }, [left[0], fill, s])
+  }, [left[0], action, s])
   function apply() {
     s.remember()
     for (const f of selected) f.image = s.add(ready.get(f)!.result)
     s.changed()
-    close()
+    close(true)
   }
   return (
-    <dialog className="batchFill" ref={dialog} onClose={close} aria-label="다른 컷의 같은 색도 바꾸기">
+    <dialog className="batchFill" ref={dialog} onClose={() => close(false)} aria-label={title}>
       <div className="row">
-        <strong>{motionNames[s.active]} · 같은 색 바꾸기</strong>
-        <span style={{ background: hex([...fill.source.slice(0, 3)]) }} /> → <span style={{ background: fill.color }} />
+        <strong>
+          {motionNames[s.active]} · {title}
+        </strong>
+        {fill && (
+          <>
+            <span style={{ background: hex([...fill.source.slice(0, 3)]) }} /> →{' '}
+            <span style={{ background: fill.color }} />
+          </>
+        )}
         {turn && (
           <>
             <button aria-pressed={!all} onClick={() => scope(false)}>
@@ -115,8 +139,8 @@ export function BatchFill({ s, fill, close }: { s: Session; fill: Fill; close: (
         ))}
       </div>
       <p>
-        다른 부분도 같은 색이면 함께 바뀝니다. 뺄 컷은 체크를 풀어 주세요.{' '}
-        {turn?.some((v) => v.flip) && '좌우 반전한 방향은 원래 방향을 따릅니다.'}
+        {fill ? '다른 부분도 같은 색이면 함께 바뀝니다.' : '같은 자리에 복사한 그림을 붙입니다.'} 뺄 컷은 체크를 풀어
+        주세요. {turn?.some((v) => v.flip) && '좌우 반전한 방향은 원래 방향을 따릅니다.'}
       </p>
       <div className="batchCuts">
         {groups.map((g) => (
@@ -145,7 +169,7 @@ export function BatchFill({ s, fill, close }: { s: Session; fill: Fill; close: (
                         checked={active}
                         onChange={() => exclude(active ? [...skip, f.id] : skip.filter((id) => id !== f.id))}
                       />
-                      {i + 1}컷 {current === fill.after && <b>현재</b>}
+                      {i + 1}컷 {f.id === s.cut && <b>현재</b>}
                       <i />
                       <small>{!ready.has(f) ? '찾는 중' : !change ? '변경 없음' : !active ? '제외' : ''}</small>
                     </div>
@@ -157,11 +181,11 @@ export function BatchFill({ s, fill, close }: { s: Session; fill: Fill; close: (
         ))}
       </div>
       <div className="row">
-        <small>처음 채운 부분은 그대로 남습니다.</small>
+        <small>{fill ? '처음 채운 부분은 그대로 남습니다.' : '선택한 컷은 한 번에 되돌릴 수 있습니다.'}</small>
         <i />
-        <button onClick={close}>취소</button>
+        <button onClick={() => close(false)}>취소</button>
         <button className="primary" disabled={!!left.length || !selected.length} onClick={apply}>
-          {left.length ? '색 찾는 중…' : selected.length + '컷 한 번에 적용'}
+          {left.length ? '미리 보기 준비 중…' : selected.length + '컷 한 번에 적용'}
         </button>
       </div>
     </dialog>
