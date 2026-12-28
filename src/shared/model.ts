@@ -3,6 +3,11 @@ import { ui, batch } from './ui'
 import { z } from 'zod'
 
 export const appName = 'aixel Paint'
+export function firstSentence(text: string) {
+  const line = text.trim()
+  const first = line.split(/(?:[。！？!?\n]|\.(?!\d))/, 1)[0].trim()
+  return (first || line || '새 그림').slice(0, 80)
+}
 export const id = z.uuid()
 const size = z.number().int().min(1).max(4096)
 export const profile = z.object({

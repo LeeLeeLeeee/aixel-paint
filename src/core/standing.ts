@@ -1,4 +1,4 @@
-import type { MotionData } from '../shared/model'
+import { readyMotions, type MotionData, type Painting } from '../shared/model'
 
 // Compare poses that should be upright. No jump frame is a reliable standing pose.
 export const upright: Record<MotionData['kind'], number[]> = {
@@ -113,4 +113,26 @@ export function sharedShift(placed: number[], measured: number[], tolerance: num
   const moved = placed.map((x, i) => x - measured[i])
   const middle = [...moved].sort((a, b) => a - b)[moved.length >> 1]
   return moved.filter((d) => Math.abs(d - middle) <= tolerance).length > moved.length / 2 ? middle : 0
+}
+
+// Use the exported scale, even for poses where we cannot safely suggest a correction.
+export function heightWarnings(doc: Painting, measure: (image: string) => number) {
+  const omitted = doc.turn && readyMotions(doc.turn).omitted
+  const views = doc.turn?.filter(v => !v.flip) ?? [
+    { dir: undefined, image: doc.layers[0].image, motions: doc.motions }
+  ]
+  return views.flatMap(view => {
+    const base = measure(view.image)
+    if (!base) return []
+    return view.motions.flatMap(({ kind, frames, scale }) => {
+      if (omitted?.has(kind)) return []
+      const poses = kind === 'jump' ? frames : upright[kind].map(i => frames[i])
+      const heights = poses.map(f => measure(f.image) * scale / 100)
+      // Jump has no upright pose. Don't flag an isolated tuck or stretch.
+      if (kind === 'jump' && Math.min(...heights) <= base * 1.1 && Math.max(...heights) >= base * 0.9) return []
+      const current = Math.round(heights.reduce((a, b) => a + b, 0) / heights.length)
+      if (!current || Math.abs(current - base) * 10 <= base) return []
+      return [{ dir: view.dir, kind, base, current }]
+    })
+  })
 }

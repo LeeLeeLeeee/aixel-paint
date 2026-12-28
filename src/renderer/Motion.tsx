@@ -1,3 +1,4 @@
+import { confirmHeights } from './heightCheck'
 import { useCutPaint } from './CutPaint'
 import { scaledStride, walkTimes } from '../core/walk'
 import { edges } from '../core/repair'
@@ -343,6 +344,7 @@ function Timeline({
     s.changed()
   }
   async function send() {
+    if (!confirmHeights(s)) return
     hold(true)
     wait(true)
     fail('')

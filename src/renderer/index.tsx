@@ -1,3 +1,4 @@
+import { confirmHeights } from './heightCheck'
 import { BackgroundNotice } from './BackgroundNotice'
 import { Turn } from './Turn'
 import { newTurn } from './turnSheet'
@@ -304,6 +305,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
     return !warning || confirm(warning + help + ' 그대로 보낼까요?')
   }
   async function send() {
+    if (doc.turn && !confirmHeights(s)) return
     if (doc.ui && !confirmParts()) return
     set(true)
     try {

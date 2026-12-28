@@ -9,7 +9,8 @@ import { expect, it, onTestFinished } from 'vitest'
 import { readWork, archive, list, recall, book, createLibrary, Work } from '../src/main/library'
 import { stageArt } from '../src/core/stage'
 import { filledStrip, joinStrip } from '../src/core/landscape'
-import { dropPlainStacks, part, type Painting } from '../src/shared/model'
+import { heightWarnings } from '../src/core/standing'
+import { dropPlainStacks, firstSentence, part, type Painting } from '../src/shared/model'
 
 function fixture(alpha = 255) {
   const root = mkdtempSync(join(tmpdir(), 'paint-'))
@@ -894,4 +895,38 @@ it('saves the guide only in the working file, preserving the thumbnail and every
   expect(JSON.parse(readFileSync(join(copy.dir, 'work.json'), 'utf8')).schemaVersion).toBe(5)
   copy.close()
   work.close()
+})
+
+it('uses the first sentence to name new paintings', () => {
+  expect(firstSentence(' 복어 권투 선수 복실. Original character.')).toBe('복어 권투 선수 복실')
+  expect(firstSentence('키 1.5m 꼬마! 노란 우비')).toBe('키 1.5m 꼬마')
+  expect(firstSentence('여우\n빨간 스카프')).toBe('여우')
+})
+
+it('checks attack preparation and recovery at export scale without changing the drawing', () => {
+  const { doc } = fixture()
+  doc.kind = 'character'
+  const frames = Array.from({ length: 6 }, (_, i) => ({
+    id: randomUUID(), image: String(i), foot: [1, 2] as [number, number], ms: 120
+  }))
+  doc.motions = [{ id: randomUUID(), kind: 'attack', strike: 3, scale: 100, frames }]
+  const measure = (image: string) => image === doc.original ? 307 : image === '0' ? 230 : image === '5' ? 236 : 100
+  expect(heightWarnings(doc, measure)).toMatchObject([{ kind: 'attack', base: 307, current: 233 }])
+  expect(doc.motions[0].scale).toBe(100)
+  doc.motions[0].scale = 130
+  expect(heightWarnings(doc, measure)).toEqual([])
+  doc.motions = [{ id: randomUUID(), kind: 'jump', airMs: 200, scale: 100, frames: frames.slice(0, 5) }]
+  expect(heightWarnings(doc, measure)).toMatchObject([{ kind: 'jump' }])
+  expect(heightWarnings(doc, image => image === '0' ? 307 : measure(image))).toEqual([])
+})
+
+it('checks only completed, drawn directions and allows exactly ten percent', () => {
+  const { doc } = turningFixture()
+  doc.turn.forEach((view, i) => { view.motions[0].scale = [90, 110, 89, 111][i] })
+  const check = () => heightWarnings(doc, () => 100).map(w => w.dir)
+  expect(check()).toEqual(['n', 'w'])
+  doc.turn[3].flip = true
+  expect(check()).toEqual(['n'])
+  doc.turn[1].motions = []
+  expect(check()).toEqual([])
 })

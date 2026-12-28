@@ -3,7 +3,7 @@ import { History } from './History'
 import { useState } from 'react'
 import { decode, message } from './session'
 import { Picture } from './Draw'
-import type { Profile } from '../shared/model'
+import { firstSentence, type Profile } from '../shared/model'
 import { Running } from './Running'
 type Draft = { bytes: Uint8Array; picture: HTMLCanvasElement }
 export function Start({
@@ -31,7 +31,7 @@ export function Start({
     fail('')
     set([])
     pick(0)
-    name(description.trim().slice(0, 80))
+    name(description.trim())
     const pending: Promise<Draft | null>[] = []
     function receive(bytes: Uint8Array) {
       pending.push(decode(bytes).then(picture => ({ bytes, picture }), () => null))
@@ -58,7 +58,7 @@ export function Start({
     )
     const valid = drafts.flatMap((d) => (d.status === 'fulfilled' ? [d.value] : []))
     if (!valid.length) throw Error('받은 그림을 열 수 없습니다.')
-    name(caption.slice(0, 80))
+    name(caption)
     pick(0)
     set(valid)
   }
@@ -139,7 +139,7 @@ export function Start({
           {current.picture.width} × {current.picture.height} px
           {!top && drawings.length < 3 && <span>세 장 중 {drawings.length}장만 도착했습니다.</span>}
           <i />
-          <button className="primary" onClick={() => create(title, current.picture, current.bytes, true)}>
+          <button className="primary" onClick={() => create(firstSentence(title), current.picture, current.bytes, true)}>
             {top ? '네 방향으로 나누기' : '기준 그림으로 고르기'} →
           </button>
         </div>
