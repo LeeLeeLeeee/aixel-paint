@@ -18,7 +18,7 @@ import { canvas, message, png, type Session } from './session'
 import { footLimit, motionKind, motionNames } from '../shared/model'
 import { originalPixels, readSheet, walkRepair, type Sheet } from './jump'
 import { clipped, currentCut, lengths, misalignment, landmarks } from '../core/jump'
-import { silhouette, standingHeight, alignment as align, standingCuts } from '../core/standing'
+import { silhouette, standingHeight, alignment as align, sizeCuts } from '../core/standing'
 import './motion.css'
 
 const Image = memo(Picture)
@@ -477,7 +477,7 @@ function Timeline({
     }
   }
   const measurements = useMemo(() => {
-    if (check || proposal || jump) return
+    if (check || proposal) return
     const measure = (c: HTMLCanvasElement, i?: number) => {
       const data = originalPixels(c, d, i === undefined ? undefined : frames[i].pad)
       // Include what was drawn in the added space, or a mended hat still counts as missing height.
@@ -489,13 +489,13 @@ function Timeline({
     }
     return {
       base: measure(s.bottomBase),
-      poses: images.map((_, i) => (standingCuts(j).includes(i) ? measure(s.bottom(j.frames[i]), i) : undefined))
+      poses: images.map((_, i) => (sizeCuts(j).includes(i) ? measure(s.bottom(j.frames[i]), i) : undefined))
     }
   }, [check, proposal, j.kind, imageIds, s.bottomBase, h, w])
   const fit =
-    measurements && standingHeight(j.kind, j.scale, measurements.base.shape, (i) => measurements.poses[i]!.shape, standingCuts(j))
+    measurements && standingHeight(j.kind, j.scale, measurements.base.shape, (i) => measurements.poses[i]!.shape, sizeCuts(j))
   const alignment =
-    measurements?.base.mark &&
+    !jump && measurements?.base.mark &&
     d.ground &&
     align(d.motions.filter(m=>m.frames.length), j, w, measurements.base.shape.height, d.ground[0], measurements.base.mark, (m, i) => {
       if (m.id === j.id) return measurements.poses[i]?.mark?.body

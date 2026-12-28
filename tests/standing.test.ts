@@ -103,3 +103,16 @@ it('carries a shift of the whole motion into a redraw but not cuts placed one by
   expect(sharedShift([217, 206, 195, 175, 165, 217], [217, 204, 185, 178, 204, 217], 7)).toBe(0)
   expect(sharedShift([144, 132, 124, 140, 137, 137], [146, 116, 123, 155, 112, 114], 5)).toBe(0)
 })
+
+it('checks rise and fall, skipping the crouched first and last poses and a tucked peak', () => {
+  const jump = (scale: number, shrink: number) => standingHeight('jump', scale, {height:43,area:10000},
+    i => ({height:[33,37,35,37,32][i], area:([86,85,85,88,90][i] * shrink)**2}), [1,3])
+  expect(jump(100,1)).toMatchObject({cuts:[2,4], target:115, after:43})
+  expect(jump(116,1)).toBeUndefined()
+  expect(jump(100,1.15)).toBeUndefined()
+  const walk = (scale:number) => standingHeight('walk',scale,{height:29,area:10000},
+    i=>({height:i ? 37:38,area:(i ? 118:119)**2}))
+  expect(walk(100)).toMatchObject({cuts:[1,5],target:75})
+  expect(walk(84)).toBeUndefined()
+  expect(standingHeight('walk',100,{height:43,area:10000},i=>({height:i?43:44,area:106**2}))).toBeUndefined()
+})
