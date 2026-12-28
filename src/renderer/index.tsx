@@ -280,6 +280,7 @@ function Thumb({ work }: { work: Book['works'][number] }) {
 function Editor({ s, back, works }: { works: Book['works']; s: Session; back: () => void }) {
   useSyncExternalStore(s.subscribe, s.get)
   const [busy, set] = useState(false)
+  const [backgroundActions, setBackgroundActions] = useState<HTMLDivElement | null>(null)
   const [eraseAt, focus] = useState<[number, number]>()
   const [page, tab] = useState(s.doc.turn ? 'turn' : s.doc.ui ? 'ui' : s.doc.stage ? 'stage' : 'draw'),
     [pending, hold] = useState(false)
@@ -511,6 +512,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
         <button title="다시 실행" disabled={pending || !s.future.length} onClick={() => s.undo(true)}>
           <Icon name="redo" />
         </button>
+        {doc.scene && <div ref={setBackgroundActions} />}
         {(doc.ui || doc.turn) && (
           <button
             className="primary"
@@ -566,7 +568,7 @@ function Editor({ s, back, works }: { works: Book['works']; s: Session; back: ()
           hold={hold}
         />
       ) : doc.scene ? (
-        <Background s={s} hold={hold} heroes={works.filter((w) => w.hero)} />
+        <Background actions={backgroundActions} s={s} hold={hold} heroes={works.filter((w) => w.hero)} />
       ) : page === 'draw' ? (
         <Draw key={s.cut} s={s} onBusy={hold} eraseAt={eraseAt} />
       ) : doc.kind === 'character' ? (

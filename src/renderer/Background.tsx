@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { part, names, type Book, type Profile, type Part } from '../shared/model'
 import { clearDraftHaze } from '../core/pixels'
 import { filledStrip, joinStrip, standingRow, wash } from '../core/landscape'
@@ -98,10 +99,12 @@ async function fit(bytes: Uint8Array, part: Part, w: number, h: number, source?:
 }
 type Hero = Book['works'][number]
 export function Background({
+  actions,
   s,
   hold,
   heroes
 }: {
+  actions: HTMLDivElement | null
   s: Session
   hold: (busy: boolean) => void
   heroes: Hero[]
@@ -254,43 +257,10 @@ export function Background({
   }
   return (
     <section className="landscape">
-      <aside>
-        <h3>게임에서 보기</h3>
-        <b>
-          {w} × {h}
-        </b>
-        <p>{d.game?.name ?? d.game?.folderName ?? '옆모습 게임'} · 가로 한 폭 반복</p>
-        <select aria-label="크기 비교" value={show} onChange={(e) => choose(e.target.value)}>
-          <option value="">캐릭터 숨기기</option>
-          {heroes.map((a) => (
-            <option value={a.id} key={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-        {hero && <p>기준 그림 {hero.height}px · 비교용</p>}
-        <hr />
-        <h3>뒤에서 앞으로</h3>
-        {planes.map((p, i) => (
-          <button
-            key={p.part}
-            disabled={!!busy}
-            className={pick === i ? 'hot' : ''}
-            onClick={() => select(i)}
-          >
-            {p.image ? <Picture source={s.image(p.image)!} /> : <em>{i + 1}</em>}
-            {names[p.part]}
-            <i />
-            {Math.round(p.speed * 100)}%
-          </button>
-        ))}
-        <button className={solo ? 'hot' : ''} onClick={() => only(!solo)}>
-          {solo ? '모든 겹 보기' : '고른 겹만 보기'}
-        </button>
-      </aside>
       <article>
-        <div className="row">
+        <div className="row options">
           <b>{solo ? names[active.part] : '게임 화면'}</b>
+          <button onClick={() => only(!solo)}>{solo ? '모든 겹 보기' : '고른 겹만 보기'}</button>
           <i />
           {editingLine && (
             <>
@@ -303,35 +273,37 @@ export function Background({
           )}
           <span>{done} / 4겹</span>
         </div>
-        <div className="scenery" style={{ maxWidth: `calc((100vh - 236px) * ${w / h})` }}>
-          <canvas ref={view} width={w} height={h} />
-          {editingLine && (
-            <button
-              className="standing-line"
-              style={{ top: `${(100 * foot) / h}%` }}
-              aria-label="서는 선"
-              onPointerDown={(e) => {
-                drag.current = e.clientY - foot * (view.current!.getBoundingClientRect().height / h)
-                e.currentTarget.setPointerCapture(e.pointerId)
-              }}
-              onPointerMove={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId))
-                  setLine(((e.clientY - drag.current) * h) / view.current!.getBoundingClientRect().height)
-              }}
-              onLostPointerCapture={() => (slide.current = null)}
-              onBlur={() => (slide.current = null)}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-                e.preventDefault()
-                setLine(foot + (e.key === 'ArrowDown' ? 1 : -1))
-              }}
-            >
-              <b>↕ 서는 선 {foot}px</b>
-            </button>
-          )}
-          {!done && !hero && <b>오른쪽에 풍경을 적어 주세요</b>}
+        <div className="scenery-area">
+          <div className="scenery" style={{ width: `min(100cqw, ${(100 * w) / h}cqh)` }}>
+            <canvas ref={view} width={w} height={h} />
+            {editingLine && (
+              <button
+                className="standing-line"
+                style={{ top: `${(100 * foot) / h}%` }}
+                aria-label="서는 선"
+                onPointerDown={(e) => {
+                  drag.current = e.clientY - foot * (view.current!.getBoundingClientRect().height / h)
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                }}
+                onPointerMove={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId))
+                    setLine(((e.clientY - drag.current) * h) / view.current!.getBoundingClientRect().height)
+                }}
+                onLostPointerCapture={() => (slide.current = null)}
+                onBlur={() => (slide.current = null)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+                  e.preventDefault()
+                  setLine(foot + (e.key === 'ArrowDown' ? 1 : -1))
+                }}
+              >
+                <b style={foot < h * 0.1 ? { top: '50%', bottom: 'auto' } : undefined}>↕ 서는 선 {foot}px</b>
+              </button>
+            )}
+            {!done && !hero && <b>오른쪽에 풍경을 적어 주세요</b>}
+          </div>
         </div>
-        <div className="row">
+        <div className="row options">
           <button className="hot" onClick={() => run(!play)}>
             {play ? '멈추기' : '이동해 보기'}
           </button>
@@ -346,6 +318,21 @@ export function Background({
             }}
           />
           <span>{(x / w).toFixed(1)} 화면</span>
+        </div>
+        <div role="group" className="layer-strip" aria-label="뒤에서 앞으로">
+          <small>뒤에서<br />앞으로</small>
+          {planes.map((p, i) => (
+            <button
+              key={p.part}
+              disabled={!!busy}
+              aria-pressed={pick === i}
+              onClick={() => select(i)}
+            >
+              {p.image ? <Picture source={s.image(p.image)!} /> : <em>{i + 1}</em>}
+              <strong>{names[p.part]}</strong>
+              <small>{Math.round(p.speed * 100)}%</small>
+            </button>
+          ))}
         </div>
       </article>
       <aside>
@@ -437,6 +424,23 @@ export function Background({
                 ? `바닥 겹이 ${land.speed ? Math.round(land.speed * 100) + '%' : '고정'}입니다. 걸을 때 발과 땅이 함께 움직이려면 이동 속도를 100%로 맞추세요.`
                 : `바닥 겹에서 서는 선(${foot}px)을 조절하고 방 그림에서 ‘서는 선 맞추기’를 눌러 주세요.`}
         </p>
+        <hr />
+        <h3>게임에서 보기</h3>
+        <b>
+          {w} × {h}
+        </b>
+        <p>{d.game?.name ?? d.game?.folderName ?? '옆모습 게임'} · 가로 한 폭 반복</p>
+        <select aria-label="크기 비교" value={show} onChange={(e) => choose(e.target.value)}>
+          <option value="">캐릭터 숨기기</option>
+          {heroes.map((a) => (
+            <option value={a.id} key={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+        {hero && <p>기준 그림 {hero.height}px · 비교용</p>}
+      </aside>
+      {actions && createPortal(
         <button className="primary" disabled={done < 4 || !!unjoined || !!busy || sent} onClick={send}>
           {busy === '보내는 중'
             ? busy
@@ -445,8 +449,9 @@ export function Background({
               : s.sent
                 ? '고쳐 보내기'
                 : '게임에 보내기'}
-        </button>
-      </aside>
+        </button>,
+        actions
+      )}
     </section>
   )
 }
