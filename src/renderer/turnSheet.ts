@@ -1,4 +1,4 @@
-import { cadence, defaultStride, gait, outline, track } from '../core/walk'
+import { cadence, defaultStride, gait, outline, screenFront, track } from '../core/walk'
 import { clearDraftHaze, clearSheetHaze } from '../core/pixels'
 import { fitWalk, centreQuarterWalk, quarterStep, quarterStand, turnMark, turnSeam, actionHeight, preparationHeight, cycleHeight, turnHeight } from '../core/turn'
 import { facing, type Profile, type MotionData, type View } from '../shared/model'
@@ -154,7 +154,7 @@ export function applyTurn(s: Session, view: View, sheet: HTMLCanvasElement, movi
   if (moving && kind === 'walk') {
     const { width, height: rows } = cuts[0].c
     const shapes = cuts.map(({ c }) => outline(pixels(c).data, c.width, c.height))
-    const body = track(shapes, cuts.map(({ mark }) => [mark.x, mark.y]), width, rows, gait(s.doc.name))
+    const body = track(shapes, cuts.map(({ mark }) => [mark.x, mark.y]), width, rows, gait(s.doc.name), screenFront(view.dir, s.doc.game?.camera === 'quarter'))
     if (!body) throw Error('걷기 그림에 빈 칸이 있습니다.')
     // A rear paw can be far from the centre of a long body. Match the
     // standing silhouette when following that paw would crop the head.

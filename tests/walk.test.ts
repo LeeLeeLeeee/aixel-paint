@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { walkSteps } from '../src/core/jump'
 
 it('registers heads and measures the rear shoe at each handoff, including the loop', () => {
@@ -17,6 +17,8 @@ it('registers heads and measures the rear shoe at each handoff, including the lo
 })
 
 import { balance, cadence, gait, outline } from '../src/core/walk'
+import { walkRepair } from '../src/renderer/jump'
+import { Session } from '../src/renderer/session'
 import { fitWalk } from '../src/core/turn'
 
 const cuts = (strides: number[]) => strides.map(stride => ({ stride, foot: [50, 90] as [number, number] }))
@@ -64,5 +66,70 @@ it('fits both wide heads and tails with the same shift and scale across the loop
     expect(reach[1] + 1 - mark.x).toBeLessThan(height * 0.75)
     expect(mark.y - mark.tip).toBeLessThan(height * 1.25)
     expect(reach[2] + 1 - mark.y).toBeLessThan(height * 0.25)
+  }
+})
+
+// Side view: a narrow walker whose cape or tail is bigger than its trunk.
+const N = 320
+function walker(rise: (i: number) => number, back: (i: number) => [x: number, y: number, a: number, b: number] | undefined, slip = Array(8).fill(0)) {
+  return Array.from({ length: 8 }, (_, i) => {
+    const data = new Uint8ClampedArray(N * N * 4)
+    const swing = 28 * Math.cos(i * Math.PI / 4), up = rise(i), x = 170 + slip[i], tail = back(i)
+    const parts = [[x - 26, 60 - up, 52, 50], [x - 18, 105 - up, 36, 80], [x + swing - 8, 180 - up, 16, 80 + up], [x - swing - 8, 180 - up, 16, 80 + up]]
+    for (let y = 0; y < N; y++)
+      for (let c = 0; c < N; c++)
+        if (parts.some(([l, t, w, h]) => c >= l && c < l + w && y >= t && y < t + h)
+          || tail && ((c - tail[0]) / tail[2]) ** 2 + ((y - tail[1]) / tail[3]) ** 2 < 1) data[(y * N + c) * 4 + 3] = 255
+    return data
+  })
+}
+const standing = () => Array.from({ length: 8 }, () => ({ stride: 10, foot: [170, 259] as [number, number] }))
+const plan = (pictures: Uint8ClampedArray[]) => balance(pictures.map(p => outline(p, N, N)), standing(), N, N, 'walk')!
+const wobble = (v: number[]) => Math.max(...v) - Math.min(...v)
+
+it('follows the trunk, not a bigger cape or tail that swings behind it', () => {
+  const t = (i: number) => Math.sin(i * Math.PI / 4)
+  for (const back of [(i: number) => [85 + 30 * t(i), 165, 70, 85], (i: number) => [75, 130 - 60 * t(i), 80, 45]] as Parameters<typeof walker>[1][]) {
+    const still = plan(walker(() => 0, back)).corrected
+    expect(wobble(still.map(f => f.foot[0]))).toBeLessThanOrEqual(4)
+    expect(wobble(still.map(f => f.foot[1]))).toBeLessThanOrEqual(4)
+    const slip = [0, 9, -8, 12, -5, 3, -11, 6]
+    const fixed = plan(walker(() => 0, back, slip)).corrected
+    expect(wobble(fixed.map((f, i) => f.foot[0] - slip[i]))).toBeLessThanOrEqual(6)
+  }
+})
+
+it('keeps the feet of a bouncy walk on the ground', () => {
+  const { corrected, shaky } = plan(walker(i => 10 - 10 * Math.cos(i * Math.PI / 2), () => undefined))
+  expect(wobble(corrected.map(f => f.foot[1]))).toBeLessThanOrEqual(1)
+  expect(shaky).toBe(false)
+})
+
+it('reads 뱀파이어 as a walker', () => expect(gait('망토를 두른 뱀파이어')).toBe('walk'))
+
+it('changes a saved walk only when asked, and one undo puts it back', () => {
+  vi.stubGlobal('window', { setTimeout: () => 0 })
+  vi.stubGlobal('clearTimeout', () => {})
+  try {
+    const slip = [0, 9, -8, 12, -5, 3, -11, 6]
+    const images = Object.fromEntries(walker(() => 0, () => undefined, slip).map((data, i) => ['p' + i, { getContext: () => ({ getImageData: () => ({ data }) }) }]))
+    const strides = [2, 30, 10, 10, 10, 10, 10, 10]
+    const doc = { name: '꼬마', width: N, height: N, outputWidth: N, outputHeight: N, original: 'p0', layers: [{ image: 'p0' }],
+      motions: [{ kind: 'walk', id: 'w', scale: 100, frames: standing().map((f, i) => ({ ...f, stride: strides[i], id: 'c' + i, image: 'p' + i, ms: 125 })) }] }
+    const s = new Session(doc as never, images as never)
+    s.choose('walk')
+    const saved = structuredClone(doc.motions)
+    const fix = walkRepair(s, s.motion!)!
+    expect(doc.motions).toEqual(saved)
+    expect(s.past).toHaveLength(0)
+    fix()
+    expect(s.motion!.frames.map(f => 'stride' in f && f.stride)).toEqual(Array(8).fill(12))
+    expect(s.motion!.frames[1].foot[0]).not.toBe(170)
+    expect(s.past).toHaveLength(1)
+    expect(walkRepair(s, s.motion!)).toBeUndefined()
+    s.undo()
+    expect(s.doc.motions).toEqual(saved)
+  } finally {
+    vi.unstubAllGlobals()
   }
 })

@@ -1,4 +1,4 @@
-import { scaledStride, walkTimes } from './walk'
+import { scaledStride } from './walk'
 import { piece, dimensions, labels, type Kit, type Piece } from '../shared/ui'
 import { tailOverlap } from './ui'
 import { stageArt } from './stage'
@@ -179,7 +179,7 @@ function characterFiles(doc: Painting, src: Buffer, pictures: Buffer[]) {
       ...strip(name, cells),
       ...(dir && {of: motionNames[action.kind], dir}),
       loop: action.kind === 'walk',
-      durations: strides && !views ? walkTimes(strides).map(n => Math.max(1, Math.round(n))) : action.frames.map((f) => f.ms),
+      durations: action.frames.map((f) => f.ms),
       ...(action.kind === 'jump' && { grounded: [true, false, false, false, true] }),
       ...(strides && { strides }),
       ...(action.kind === 'attack' && {

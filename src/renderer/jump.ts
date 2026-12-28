@@ -1,10 +1,10 @@
-import { balance, cadence, defaultStride, gait, outline, track } from '../core/walk'
+import { balance, cadence, defaultStride, gait, outline, screenFront, track } from '../core/walk'
 import { canvas, decode, type Session } from './session'
 import { clearNeighbours, fitSwings, landmarks, timings, walkMark, walkSteps } from '../core/jump'
 import { sharedShift, upright } from '../core/standing'
 import { clearDraftHaze } from '../core/pixels'
 
-import type { MotionData, Padding, Painting } from '../shared/model'
+import { footLimit, type MotionData, type Padding, type Painting } from '../shared/model'
 export type Sheet = { motion: MotionData; frames: HTMLCanvasElement[]; ground: [number, number] }
 export function originalPixels(c: HTMLCanvasElement, doc: Painting, pad?: Padding) {
   return c.getContext('2d')!.getImageData(pad?.left ?? 0, pad?.top ?? 0, doc.width, doc.height).data
@@ -138,7 +138,8 @@ export function walkRepair(s: Session, motion: MotionData) {
   if (motion.kind !== 'walk') return
   const d = s.doc
   const shapes = motion.frames.map(f => outline(originalPixels(s.image(f.image)!, d, f.pad), d.width, d.height))
-  const plan = balance(shapes, motion.frames, d.outputWidth, d.outputHeight, gait(d.name), motion.scale)
+  const plan = balance(shapes, motion.frames, d.outputWidth, d.outputHeight, gait(d.name), motion.scale,
+    s.view ? screenFront(s.view.dir, d.game?.camera === 'quarter') : 1, motion.frames.map(f => footLimit(d, f.pad)))
   if (!plan?.shaky) return
   return () => {
     s.remember()

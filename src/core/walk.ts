@@ -50,21 +50,65 @@ function shift(a: Shape, b: Shape): Point {
   return [dx, dy]
 }
 
+// A cape or tail can outweigh the trunk, so a walking body follows its head: the leading upper outline, with the
+// clear space around it. `front` is the side it faces on screen: 1 right, -1 left.
+function headShift(a: Shape, b: Shape, front: number): Point {
+  const solid = (s: Shape, x: number, y: number) => x >= 0 && y >= 0 && x < s.w && y < s.h ? s.mask[y * s.w + x] : 0
+  const find = (s: Shape) => {
+    const top = s.bottom - s.height + 1
+    let left = s.w, right = -1
+    for (let y = top + Math.floor(s.height * 0.15); y <= top + s.height * 0.49; y++)
+      for (let x = 0; x < s.w; x++) {
+        if (!solid(s, x, y)) continue
+        left = Math.min(left, x)
+        right = Math.max(right, x)
+      }
+    const deep = Math.round(s.height * 0.3)
+    if (front > 0) left = right - deep
+    else right = left + deep
+    let head = top
+    while (head < s.bottom && !s.mask.subarray(head * s.w + Math.max(0, left), head * s.w + Math.min(s.w, right + 1)).includes(1)) head++
+    return { left, right, x: front > 0 ? right : left, top: head }
+  }
+  const from = find(a), to = find(b)
+  const gap = Math.round(a.height * 0.06)
+  const left = from.left - (front < 0 ? gap : 0), right = from.right + (front > 0 ? gap : 0)
+  const cx = to.x - from.x, cy = to.top - from.top, radius = Math.round(a.height * 0.12)
+  let best = Infinity, dx = cx, dy = cy
+  for (let y = cy - radius; y <= cy + radius; y++)
+    for (let x = cx - radius; x <= cx + radius; x++) {
+      let miss = (Math.abs(x - cx) + Math.abs(y - cy)) / 100
+      for (let row = from.top - gap; row <= from.top + a.height * 0.4 && miss < best; row++)
+        for (let col = left; col <= right; col++) miss += solid(a, col, row) ^ solid(b, col + x, row + y)
+      if (miss >= best) continue
+      best = miss
+      dx = x
+      dy = y
+    }
+  return [dx, dy]
+}
+
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
 export function gait(name: string) {
   if (/날아|비행|파닥|헤엄|물고기|복어|날다|나는 새|유령|공중|swim|fly|fish/i.test(name)) return 'float'
-  if (/기어|뱀|지렁이|슬라임|snake|crawl/i.test(name)) return 'crawl'
+  if (/기어|뱀(?!파이어)|지렁이|슬라임|snake|crawl/i.test(name)) return 'crawl'
   return 'walk'
 }
 
-export function track(shapes: Shape[], feet: Point[], w: number, h: number, mode: ReturnType<typeof gait>) {
+// Only a side view has a clear leading edge. A quarter view from behind shows the tail in front of the head.
+export const screenFront = (dir: 's' | 'e' | 'n' | 'w', quarter: boolean) =>
+  quarter ? 0 : dir === 'e' ? 1 : dir === 'w' ? -1 : 0
+
+export function track(shapes: Shape[], feet: Point[], w: number, h: number, mode: ReturnType<typeof gait>, front = 1, max: Point[] = feet.map(() => [w - 1, h - 1])) {
   if (!shapes.length || shapes.some(s => s.bottom < 0)) return
-  const moves = shapes.map((s, i) => shift(s, shapes[(i + 1) % shapes.length]))
+  const match = (by: typeof shift) => shapes.map((s, i) => by(s, shapes[(i + 1) % shapes.length]))
+  let moves = match(mode === 'walk' && front ? (a, b) => headShift(a, b, front) : shift)
   const size = mean(shapes.map(s => s.height))
   const floating = mode === 'float' || Math.max(...moves.map(([, y], i) =>
     Math.abs(y - shapes[(i + 1) % shapes.length].bottom + shapes[i].bottom))) > size * 0.17
-  function anchors(axis: 0 | 1, length: number) {
-    const step = length * (axis ? shapes[0].dy : shapes[0].dx)
+  if (floating) moves = match(shift)
+  function anchors(axis: 0 | 1) {
+    const step = axis ? h * shapes[0].dy : w * shapes[0].dx
     // Spread the small registration error over the loop, including 8 -> 1.
     const drift = mean(moves.map(m => m[axis]))
     let value = 0
@@ -75,15 +119,17 @@ export function track(shapes: Shape[], feet: Point[], w: number, h: number, mode
     })
     const delta = pos.map((p, i) => p * step - feet[i][axis])
     const mid = mean(delta)
-    // Keep normal rises off a planted foot. Limit only the larger jumps.
-    const limit = size * step * 0.018
+    // A step repeats every four cuts. Seen from the side, keep the rise both steps share, even a bouncy
+    // one, and limit the difference between them.
+    const cut = (n: number, share: number) => Math.max(-size * step * share, Math.min(size * step * share, n))
     return delta.map((v, i) => {
       const d = v - mid
-      const bob = axis && !floating ? Math.max(-limit, Math.min(limit, d)) : 0
-      return Math.min(length - 1, Math.max(0, feet[i][axis] + Math.round(d - bob)))
+      const both = (d + delta[(i + delta.length / 2) % delta.length] - mid) / 2
+      const bob = !axis || floating ? 0 : front ? cut(both, 0.05) + cut(d - both, 0.018) : cut(d, 0.018)
+      return Math.min(max[i][axis], Math.max(0, feet[i][axis] + Math.round(d - bob)))
     })
   }
-  const x = anchors(0, w), y = anchors(1, h)
+  const x = anchors(0), y = anchors(1)
   return { x, y, size, even: floating || mode === 'crawl' }
 }
 
@@ -107,8 +153,8 @@ export function cadence(frames: Cut[], scale: number, fixed?: number) {
   }))
 }
 
-export function balance(shapes: Shape[], frames: Cut[], w: number, h: number, mode: ReturnType<typeof gait>, scale = 100) {
-  const body = track(shapes, frames.map(f => f.foot), w, h, mode)
+export function balance(shapes: Shape[], frames: Cut[], w: number, h: number, mode: ReturnType<typeof gait>, scale = 100, front = 1, max?: Point[]) {
+  const body = track(shapes, frames.map(f => f.foot), w, h, mode, front, max)
   if (!body) return
   const { x, y, size, even } = body
   const corrected = cadence(frames.map((f, i) => ({ foot: [x[i], y[i]], stride: f.stride })), scale, even ? defaultStride(h) : undefined)
